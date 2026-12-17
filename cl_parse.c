@@ -3319,6 +3319,10 @@ selectmode:
 		default:
 			Cvar_SetQuick(&cl_nettimesyncboundmode, cl_nettimesyncboundmode.defstring);
 			goto selectmode;
+		case 0:
+			// no bounding, only the optional gradual correction
+			cl.time += (cl.mtime[1] - cl.time) * bound(0, cl_nettimesyncfactor.value, 1);
+			break;
 		case 1:
 		case 2:
 		case 3:
