@@ -787,6 +787,11 @@ static void VM_CL_R_ClearScene (prvm_prog_t *prog)
 }
 
 //#301 void(float mask) addentities (EXT_CSQC)
+#if defined(__GNUC__) || defined(__clang__)
+# define VM_PREFETCH(p) __builtin_prefetch(p)
+#else
+# define VM_PREFETCH(p) ((void)0)
+#endif
 static void VM_CL_R_AddEntities (prvm_prog_t *prog)
 {
 	double t = Sys_DirtyTime();
@@ -802,6 +807,16 @@ static void VM_CL_R_AddEntities (prvm_prog_t *prog)
 		// so we can easily check if CSQC entity #edictnum is currently drawn
 		cl.csqcrenderentities[i].entitynumber = 0;
 		ed = &prog->edicts[i];
+		// most entities do nothing here, so nearly all of the time would be spent waiting for memory
+		if (i + 8 < prog->num_edicts)
+		{
+			prvm_vec_t *nextfields = prog->edicts[i + 8].fields.fp;
+			VM_PREFETCH(&cl.csqcrenderentities[i + 8].entitynumber);
+			VM_PREFETCH(nextfields + prog->fieldoffsets.think);
+			VM_PREFETCH(nextfields + prog->fieldoffsets.nextthink);
+			VM_PREFETCH(nextfields + prog->fieldoffsets.predraw);
+			VM_PREFETCH(nextfields + prog->fieldoffsets.drawmask);
+		}
 		if(ed->free)
 			continue;
 		CSQC_Think(ed);
