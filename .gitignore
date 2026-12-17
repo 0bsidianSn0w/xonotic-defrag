@@ -50,3 +50,8 @@ emsdk/
 docs/output/
 wasm/preload/*
 !wasm/preload/runhere
+
+# DeFrag build
+/pgo/
+/bin/
+/build.log

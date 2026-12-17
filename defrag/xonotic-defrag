@@ -1,0 +1,23 @@
+#!/bin/sh
+# Starts the DeFrag engine with the installed game data and your normal profile (~/.xonotic).
+# Extra arguments are passed on and win over the settings below.
+root=$(dirname "$(dirname "$(readlink -f "$0")")")
+
+# the settings below end up in config.cfg when the game exits, so keep the original once
+cfg="$HOME/.xonotic/data/config.cfg"
+[ -f "$cfg" ] && [ ! -e "$cfg.before-defrag" ] && cp -p "$cfg" "$cfg.before-defrag"
+
+# LG monitor if present, else the laptop screen (same as ~/.local/bin/xonotic-lg)
+display=$(hyprctl monitors -j 2>/dev/null | jq -r '
+  sort_by(.x, .y)
+  | (map(.make == "LG Electronics") | index(true))
+    // (map(.name | startswith("eDP")) | index(true))
+    // 0' 2>/dev/null)
+
+# r_viewfbo 0              skips an extra full screen copy on the GPU
+# gl_maxframelatency 3     stops finished frames queueing up behind the GPU (input lag)
+# cl_movecliptokeyboard 1  a key press counts fully from its first frame instead of half
+# sys_sleepspin 1          exact frame limiter, only matters if cl_maxfps is set
+exec "$root/bin/xonotic-defrag" -xonotic -basedir /usr/share/xonotic \
+	+vid_display "${display:-0}" \
+	+r_viewfbo 0 +gl_maxframelatency 3 +cl_movecliptokeyboard 1 +sys_sleepspin 1 "$@"
