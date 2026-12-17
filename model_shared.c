@@ -4464,11 +4464,18 @@ void Mod_Mesh_Destroy(model_t *mod)
 // the mesh will be prepared for rendering later using Mod_Mesh_Finalize
 void Mod_Mesh_Reset(model_t *mod)
 {
+	int i;
+	if (mod->surfmesh.data_vertexhash)
+	{
+		// the table only ever grows and this is called several times per frame,
+		// so clearing all of it is much slower than clearing the slots in use
+		for (i = 0; i < mod->surfmesh.num_vertices; i++)
+			if (mod->surfmesh.data_vertexhashslot[i] >= 0)
+				mod->surfmesh.data_vertexhash[mod->surfmesh.data_vertexhashslot[i]] = -1;
+	}
 	mod->num_surfaces = 0;
 	mod->surfmesh.num_vertices = 0;
 	mod->surfmesh.num_triangles = 0;
-	if (mod->surfmesh.data_vertexhash) // UBSan: memset arg 1 isn't allowed to be null, but sometimes this is NULL.
-		memset(mod->surfmesh.data_vertexhash, -1, mod->surfmesh.num_vertexhashsize * sizeof(*mod->surfmesh.data_vertexhash));
 	mod->DrawSky = NULL; // will be set if a texture needs it
 	mod->DrawAddWaterPlanes = NULL; // will be set if a texture needs it
 }
@@ -4570,6 +4577,8 @@ int Mod_Mesh_IndexForVertex(model_t *mod, msurface_t *surf, float x, float y, fl
 		mesh->num_vertexhashsize &= ~(mesh->num_vertexhashsize - 1); // round down to pow2
 		mesh->data_vertexhash = (int *)Mem_Realloc(mod->mempool, mesh->data_vertexhash, mesh->num_vertexhashsize * sizeof(*mesh->data_vertexhash));
 		memset(mesh->data_vertexhash, -1, mesh->num_vertexhashsize * sizeof(*mesh->data_vertexhash));
+		mesh->data_vertexhashslot = (int *)Mem_Realloc(mod->mempool, mesh->data_vertexhashslot, mesh->max_vertices * sizeof(*mesh->data_vertexhashslot));
+		memset(mesh->data_vertexhashslot, -1, mesh->max_vertices * sizeof(*mesh->data_vertexhashslot));
 		mask = mod->surfmesh.num_vertexhashsize - 1;
 		// no need to hash the vertices for the entire model, the latest surface will suffice.
 		for (vnum = surf ? surf->num_firstvertex : 0; vnum < mesh->num_vertices; vnum++)
@@ -4579,6 +4588,7 @@ int Mod_Mesh_IndexForVertex(model_t *mod, msurface_t *surf, float x, float y, fl
 			for (h = hashindex; mesh->data_vertexhash[h] >= 0; h = (h + 1) & mask)
 				; // just iterate until we find the terminator
 			mesh->data_vertexhash[h] = vnum;
+			mesh->data_vertexhashslot[vnum] = h;
 		}
 	}
 	mask = mod->surfmesh.num_vertexhashsize - 1;
@@ -4613,6 +4623,7 @@ int Mod_Mesh_IndexForVertex(model_t *mod, msurface_t *surf, float x, float y, fl
 	}
 	surf->num_vertices = mesh->num_vertices - surf->num_firstvertex;
 	mesh->data_vertexhash[h] = vnum;
+	mesh->data_vertexhashslot[vnum] = h;
 	mesh->data_vertex3f[vnum * 3 + 0] = x;
 	mesh->data_vertex3f[vnum * 3 + 1] = y;
 	mesh->data_vertex3f[vnum * 3 + 2] = z;

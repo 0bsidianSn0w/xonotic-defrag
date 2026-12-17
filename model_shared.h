@@ -144,6 +144,7 @@ typedef struct surfmesh_s
 	// dynamic mesh building support (Mod_Mesh_*)
 	int num_vertexhashsize; // always pow2 for simple masking
 	int *data_vertexhash; // hash table - wrapping buffer for storing index of similar vertex with -1 as terminator
+	int *data_vertexhashslot; // which data_vertexhash slot each vertex occupies (-1 = none), so a reset only has to clear used slots
 	int max_vertices; // preallocated size of data_vertex3f and friends (always >= num_vertices)
 	int max_triangles; // preallocated size of data_element3i
 }
