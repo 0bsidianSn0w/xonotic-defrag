@@ -38,6 +38,13 @@
 #include "thread.h"
 #include "libcurl.h"
 
+#if defined(__SSE2__)
+# include <emmintrin.h>
+# define SYS_CPURELAX() _mm_pause()
+#else
+# define SYS_CPURELAX() do {} while (0)
+#endif
+
 
 sys_t sys;
 
@@ -302,6 +309,7 @@ cvar_t sys_usenoclockbutbenchmark = {CF_SHARED, "sys_usenoclockbutbenchmark", "0
 cvar_t sys_libdir = {CF_READONLY | CF_SHARED, "sys_libdir", "", "Default engine library directory"};
 
 // these are not
+static cvar_t sys_sleepspin = {CF_CLIENT | CF_ARCHIVE, "sys_sleepspin", "0", "when cl_maxfps limits the framerate, busy-wait this many milliseconds at the end of each sleep instead of trusting the OS to wake up in time, samples input at very even intervals at the cost of some CPU time (1 is needed for full effect with normal process priority, max 2)"};
 static cvar_t sys_debugsleep = {CF_SHARED, "sys_debugsleep", "0", "write requested and attained sleep times to standard output, to be used with gnuplot"};
 static cvar_t sys_usesdlgetticks = {CF_SHARED, "sys_usesdlgetticks", "0", "use SDL_GetTicks() timer (low precision, for debugging)"};
 static cvar_t sys_usesdldelay = {CF_SHARED, "sys_usesdldelay", "0", "use SDL_Delay() (low precision, for debugging)"};
@@ -352,6 +360,7 @@ static void Sys_UpdateOutFD_c(cvar_t *var)
 
 void Sys_Init_Commands (void)
 {
+	Cvar_RegisterVariable(&sys_sleepspin);
 	Cvar_RegisterVariable(&sys_debugsleep);
 	Cvar_RegisterVariable(&sys_usenoclockbutbenchmark);
 	Cvar_RegisterVariable(&sys_libdir);
@@ -500,12 +509,20 @@ double Sys_DirtyTime(void)
 double Sys_Sleep(double time)
 {
 	double dt;
+	double spin = 0, requested = time;
 	uint32_t msec, usec, nsec;
 
 	if (time < 1.0/1000000.0 || host.restless)
 		return 0; // not sleeping this frame
 	if (time >= 1)
 		time = 0.999999; // simpler, also ensures values are in range for all platform APIs
+	// wake up a little early and busy-wait the rest, the OS scheduler is not precise enough for even frame times
+	if (cls.state != ca_dedicated && sys_sleepspin.value > 0 && !sys_usenoclockbutbenchmark.integer)
+	{
+		spin = min(sys_sleepspin.value, 2) * 0.001;
+		requested = time;
+		time = max(time - spin, 0);
+	}
 	msec = time * 1000;
 	usec = time * 1000000;
 	nsec = time * 1000000000;
@@ -524,7 +541,11 @@ double Sys_Sleep(double time)
 	dt = Sys_DirtyTime();
 
 	// less important on newer libcurl so no need to disturb dedicated servers
-	if (cls.state != ca_dedicated && Curl_Select(msec))
+	if (usec == 0)
+	{
+		// only spinning
+	}
+	else if (cls.state != ca_dedicated && Curl_Select(msec))
 	{
 		// a transfer is ready or we finished sleeping
 	}
@@ -595,6 +616,13 @@ double Sys_Sleep(double time)
 	else
 		Sys_SDL_Delay(msec);
 #endif
+
+	if (spin > 0)
+	{
+		double elapsed;
+		while ((elapsed = Sys_DirtyTime() - dt) < requested && elapsed >= 0)
+			SYS_CPURELAX();
+	}
 
 	dt = Sys_DirtyTime() - dt;
 	if(sys_debugsleep.integer)
