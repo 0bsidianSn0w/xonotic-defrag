@@ -162,6 +162,7 @@ extern cvar_t vid_sRGB;
 extern cvar_t vid_sRGB_fallback;
 
 extern cvar_t gl_finish;
+extern cvar_t gl_maxframelatency;
 
 extern cvar_t v_gamma;
 extern cvar_t v_contrast;

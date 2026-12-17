@@ -58,6 +58,10 @@ typedef float GLclampf;
 typedef double GLdouble;
 typedef double GLclampd;
 typedef char GLchar;
+typedef unsigned long long GLuint64;
+typedef struct __GLsync *GLsync;
+#define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
+#define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
 typedef ptrdiff_t GLintptr;
 typedef ptrdiff_t GLsizeiptr;
 typedef void (GLAPIENTRY *GLDEBUGPROCARB)(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar* message, const GLvoid* userParam);
@@ -675,6 +679,9 @@ extern void (GLAPIENTRY *qglDrawElements)(GLenum mode, GLsizei count, GLenum typ
 extern void (GLAPIENTRY *qglEnable)(GLenum cap);
 extern void (GLAPIENTRY *qglEnableVertexAttribArray)(GLuint index);
 extern void (GLAPIENTRY *qglEndQuery)(GLenum target);
+extern GLsync (GLAPIENTRY *qglFenceSync)(GLenum condition, GLbitfield flags);
+extern GLenum (GLAPIENTRY *qglClientWaitSync)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+extern void (GLAPIENTRY *qglDeleteSync)(GLsync sync);
 extern void (GLAPIENTRY *qglFinish)(void);
 extern void (GLAPIENTRY *qglFlush)(void);
 extern void (GLAPIENTRY *qglGenBuffers) (GLsizei n, GLuint *buffers);

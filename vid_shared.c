@@ -153,6 +153,7 @@ cvar_t vid_minimize_on_focus_loss = {CF_CLIENT | CF_ARCHIVE, "vid_minimize_on_fo
 cvar_t vid_grabkeyboard = {CF_CLIENT | CF_ARCHIVE, "vid_grabkeyboard", "0", "whether to grab the keyboard when mouse is active (prevents use of volume control keys, music player keys, etc on some keyboards)"};
 cvar_t vid_minwidth = {CF_CLIENT, "vid_minwidth", "0", "minimum vid_width that is acceptable (to be set in default.cfg in mods)"};
 cvar_t vid_minheight = {CF_CLIENT, "vid_minheight", "0", "minimum vid_height that is acceptable (to be set in default.cfg in mods)"};
+cvar_t gl_maxframelatency = {CF_CLIENT | CF_ARCHIVE, "gl_maxframelatency", "0", "limits how many rendered frames may be queued on the graphics processor when input is sampled for the next one, this cuts input lag when the GPU is the bottleneck. 0 = driver decides, 3 = bounded latency at nearly full fps (recommended), 1 and 2 = can halve the fps because the CPU and GPU no longer overlap (max 4)"};
 cvar_t gl_finish = {CF_CLIENT | CF_CLIENT, "gl_finish", "0", "make the cpu wait for the graphics processor at the end of each rendered frame (can help with strange input or video lag problems on some machines)"};
 cvar_t vid_sRGB = {CF_CLIENT | CF_ARCHIVE, "vid_sRGB", "0", "if hardware is capable, modify rendering to be gamma corrected for the sRGB color standard (computer monitors, TVs), recommended"};
 cvar_t vid_sRGB_fallback = {CF_CLIENT | CF_ARCHIVE, "vid_sRGB_fallback", "0", "do an approximate sRGB fallback if not properly supported by hardware (2: also use the fallback if framebuffer is 8bit, 3: always use the fallback even if sRGB is supported)"};
@@ -280,6 +281,9 @@ void (GLAPIENTRY *qglDrawElements)(GLenum mode, GLsizei count, GLenum type, cons
 void (GLAPIENTRY *qglEnable)(GLenum cap);
 void (GLAPIENTRY *qglEnableVertexAttribArray)(GLuint index);
 void (GLAPIENTRY *qglEndQuery)(GLenum target);
+GLsync (GLAPIENTRY *qglFenceSync)(GLenum condition, GLbitfield flags);
+GLenum (GLAPIENTRY *qglClientWaitSync)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+void (GLAPIENTRY *qglDeleteSync)(GLsync sync);
 void (GLAPIENTRY *qglFinish)(void);
 void (GLAPIENTRY *qglFlush)(void);
 void (GLAPIENTRY *qglGenBuffers) (GLsizei n, GLuint *buffers);
@@ -475,6 +479,9 @@ static glfunction_t openglfuncs[] =
 	{"core", "glEnable", (void **) &qglEnable},
 	{"core", "glEnableVertexAttribArray", (void **) &qglEnableVertexAttribArray},
 	{"core", "glEndQuery", (void **) &qglEndQuery},
+	{"core", "glFenceSync", (void **) &qglFenceSync},
+	{"core", "glClientWaitSync", (void **) &qglClientWaitSync},
+	{"core", "glDeleteSync", (void **) &qglDeleteSync},
 	{"core", "glFinish", (void **) &qglFinish},
 	{"core", "glFlush", (void **) &qglFlush},
 	{"core", "glFramebufferRenderbuffer", (void **) &qglFramebufferRenderbuffer},
@@ -1326,6 +1333,7 @@ void VID_Shared_Init(void)
 #endif
 	Cvar_RegisterVariable(&vid_minwidth);
 	Cvar_RegisterVariable(&vid_minheight);
+	Cvar_RegisterVariable(&gl_maxframelatency);
 	Cvar_RegisterVariable(&gl_finish);
 	Cvar_RegisterVariable(&vid_sRGB);
 	Cvar_RegisterVariable(&vid_sRGB_fallback);

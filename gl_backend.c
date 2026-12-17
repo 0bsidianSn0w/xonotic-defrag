@@ -396,6 +396,62 @@ void R_Viewport_TransformToScreen(const r_viewport_t *v, const vec4_t in, vec4_t
 	out[2] = v->z + (out[2] * iw + 1.0f) * v->depth * 0.5f;
 }
 
+#ifndef USE_GLES2
+#define MAXFRAMELATENCY 4
+static GLsync gl_framefences[MAXFRAMELATENCY]; // oldest first
+static int gl_numframefences;
+#endif
+
+/// Forgets all fences, must be called while the context that made them exists.
+void GL_FrameLatency_Reset(void)
+{
+#ifndef USE_GLES2
+	int i;
+	for (i = 0; i < gl_numframefences; i++)
+		qglDeleteSync(gl_framefences[i]);
+	gl_numframefences = 0;
+#endif
+}
+
+/// Called right after a frame was presented.
+void GL_FrameLatency_EndFrame(void)
+{
+#ifndef USE_GLES2
+	if (gl_maxframelatency.integer <= 0 || cls.state == ca_dedicated)
+	{
+		GL_FrameLatency_Reset();
+		return;
+	}
+	// normally there is room because GL_FrameLatency_Wait() was called since the last frame,
+	// but the loading screen is updated without returning to the main loop
+	if (gl_numframefences == MAXFRAMELATENCY)
+	{
+		qglDeleteSync(gl_framefences[0]);
+		memmove(gl_framefences, gl_framefences + 1, (MAXFRAMELATENCY - 1) * sizeof(gl_framefences[0]));
+		gl_numframefences--;
+	}
+	gl_framefences[gl_numframefences] = qglFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	if (gl_framefences[gl_numframefences])
+		gl_numframefences++;
+#endif
+}
+
+/// Called right before input is sampled: blocks until the GPU has caught up.
+void GL_FrameLatency_Wait(void)
+{
+#ifndef USE_GLES2
+	int maxqueued = bound(1, gl_maxframelatency.integer, MAXFRAMELATENCY) - 1;
+	while (gl_numframefences > maxqueued)
+	{
+		// the timeout is only a safety net (GPU reset, compositor weirdness)
+		qglClientWaitSync(gl_framefences[0], GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull);
+		qglDeleteSync(gl_framefences[0]);
+		gl_numframefences--;
+		memmove(gl_framefences, gl_framefences + 1, gl_numframefences * sizeof(gl_framefences[0]));
+	}
+#endif
+}
+
 void GL_Finish(void)
 {
 	switch(vid.renderpath)

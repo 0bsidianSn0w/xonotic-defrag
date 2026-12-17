@@ -1049,6 +1049,10 @@ void Sys_SDL_HandleEvents(void)
 	Uchar unicode;
 	SDL_Event event;
 
+	// let the GPU catch up first so that we get the newest input possible
+	if (context)
+		GL_FrameLatency_Wait();
+
 	VID_EnableJoystick(true);
 
 	while( SDL_PollEvent( &event ) )
@@ -1865,6 +1869,8 @@ void VID_Shutdown (void)
 	VID_EnableJoystick(false);
 	VID_SetMouse(false, false);
 
+	if (context)
+		GL_FrameLatency_Reset();
 	SDL_GL_DeleteContext(context);
 	context = NULL;
 	SDL_DestroyWindow(window);
@@ -1887,6 +1893,7 @@ void VID_Finish (void)
 			if (r_speeds.integer == 2 || gl_finish.integer)
 				GL_Finish();
 			SDL_GL_SwapWindow(window);
+			GL_FrameLatency_EndFrame();
 			break;
 		}
 	}
