@@ -287,6 +287,8 @@ typedef struct model_brush_s
 	// number of actual leafs (including 0 which is solid)
 	int num_leafs;
 	mleaf_t *data_leafs;
+	// copy of mleaf_t::clusterindex for fast PVS checks (created by R_View_WorldVisibility)
+	int *data_leafclusters;
 
 	int num_leafbrushes;
 	int *data_leafbrushes;

@@ -408,7 +408,67 @@ void R_DrawPortals(void)
 	}
 }
 
-static void R_View_WorldVisibility_CullSurfaces(void)
+#ifdef __SSE__
+#include <xmmintrin.h>
+/// the frustum planes R_CullFrustum() uses, transposed so that all can be checked at once
+typedef struct r_frustumsimd_s
+{
+	__m128 n[2][3], d[2];
+	qbool never;
+}
+r_frustumsimd_t;
+
+static void R_FrustumSIMD_Setup(r_frustumsimd_t *f)
+{
+	int i, j, k = 0;
+	float n[3][8], d[8];
+	// unused slots never cull anything: 0 < -1 is false
+	for (i = 0; i < 8; i++)
+	{
+		n[0][i] = n[1][i] = n[2][i] = 0;
+		d[i] = -1;
+	}
+	for (i = 0; i < r_refdef.view.numfrustumplanes; i++)
+	{
+		if (i == 4) // skip nearclip plane like R_CullFrustum()
+			continue;
+		for (j = 0; j < 3; j++)
+			n[j][k] = r_refdef.view.frustum[i].normal[j];
+		d[k++] = r_refdef.view.frustum[i].dist;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		for (j = 0; j < 3; j++)
+			f->n[i][j] = _mm_loadu_ps(n[j] + i * 4);
+		f->d[i] = _mm_loadu_ps(d + i * 4);
+	}
+	f->never = r_trippy.integer != 0;
+}
+
+/// same result as R_CullFrustum()
+static inline qbool R_FrustumSIMD_Cull(const r_frustumsimd_t *f, const vec3_t mins, const vec3_t maxs)
+{
+	int i, j;
+	if (f->never)
+		return false;
+	for (i = 0; i < 2; i++)
+	{
+		// the larger product belongs to the corner that is furthest along the normal
+		__m128 sum[3];
+		for (j = 0; j < 3; j++)
+			sum[j] = _mm_max_ps(_mm_mul_ps(f->n[i][j], _mm_set1_ps(mins[j])), _mm_mul_ps(f->n[i][j], _mm_set1_ps(maxs[j])));
+		if (_mm_movemask_ps(_mm_cmplt_ps(_mm_add_ps(_mm_add_ps(sum[0], sum[1]), sum[2]), f->d[i])))
+			return true;
+	}
+	return false;
+}
+#else
+typedef int r_frustumsimd_t;
+#define R_FrustumSIMD_Setup(f) (*(f) = 0)
+#define R_FrustumSIMD_Cull(f, mins, maxs) R_CullFrustum(mins, maxs)
+#endif
+
+static void R_View_WorldVisibility_CullSurfaces(const r_frustumsimd_t *frustum)
 {
 	int surfaceindex;
 	unsigned char *surfacevisible;
@@ -424,9 +484,20 @@ static void R_View_WorldVisibility_CullSurfaces(void)
 	surfacevisible = r_refdef.viewcache.world_surfacevisible;
 	for (surfaceindex = model->submodelsurfaces_start; surfaceindex < model->submodelsurfaces_end; surfaceindex++)
 	{
+		// most surfaces are not visible, so skip over them quickly
+		if (surfaceindex + 8 <= model->submodelsurfaces_end)
+		{
+			uint64_t any;
+			memcpy(&any, surfacevisible + surfaceindex, sizeof(any));
+			if (!any)
+			{
+				surfaceindex += 7;
+				continue;
+			}
+		}
 		if (surfacevisible[surfaceindex])
 		{
-			if (R_CullFrustum(surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs)
+			if (R_FrustumSIMD_Cull(frustum, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs)
 			 || (r_vis_trace_surfaces.integer && !R_CanSeeBox(r_vis_trace_samples.integer, r_vis_trace_eyejitter.value, r_vis_trace_enlarge.value, r_vis_trace_expand.value, r_vis_trace_pad.value, r_refdef.view.origin, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs)))
 				surfacevisible[surfaceindex] = 0;
 		}
@@ -439,9 +510,12 @@ void R_View_WorldVisibility(qbool forcenovis)
 	mleaf_t *leaf;
 	mleaf_t *viewleaf;
 	model_t *model = r_refdef.scene.worldmodel;
+	r_frustumsimd_t frustum;
 
 	if (!model)
 		return;
+
+	R_FrustumSIMD_Setup(&frustum);
 
 	if (r_lockvisibility.integer)
 		return;
@@ -508,12 +582,20 @@ void R_View_WorldVisibility(qbool forcenovis)
 			// simply check if each leaf is in the Potentially Visible Set,
 			// and cull to frustum (view pyramid)
 			// similar to quake's RecursiveWorldNode but without cache misses
-			for (j = 0, leaf = model->brush.data_leafs;j < model->brush.num_leafs;j++, leaf++)
+			if (!model->brush.data_leafclusters)
 			{
-				if (leaf->clusterindex < 0)
+				model->brush.data_leafclusters = (int *)Mem_Alloc(model->mempool, model->brush.num_leafs * sizeof(int));
+				for (j = 0; j < model->brush.num_leafs; j++)
+					model->brush.data_leafclusters[j] = model->brush.data_leafs[j].clusterindex;
+			}
+			for (j = 0;j < model->brush.num_leafs;j++)
+			{
+				int clusterindex = model->brush.data_leafclusters[j];
+				if (clusterindex < 0 || !CHECKPVSBIT(r_refdef.viewcache.world_pvsbits, clusterindex))
 					continue;
 				// if leaf is in current pvs and on the screen, mark its surfaces
-				if (CHECKPVSBIT(r_refdef.viewcache.world_pvsbits, leaf->clusterindex) && !R_CullFrustum(leaf->mins, leaf->maxs))
+				leaf = model->brush.data_leafs + j;
+				if (!R_FrustumSIMD_Cull(&frustum, leaf->mins, leaf->maxs))
 				{
 					r_refdef.stats[r_stat_world_leafs]++;
 					r_refdef.viewcache.world_leafvisible[j] = true;
@@ -590,7 +672,7 @@ void R_View_WorldVisibility(qbool forcenovis)
 	}
 
 	// Cull the rest
-	R_View_WorldVisibility_CullSurfaces();
+	R_View_WorldVisibility_CullSurfaces(&frustum);
 }
 
 void R_Mod_DrawSky(entity_render_t *ent)
