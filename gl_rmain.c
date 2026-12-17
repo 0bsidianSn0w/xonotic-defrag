@@ -5565,6 +5565,16 @@ void R_UpdateVariables(void)
 
 static r_refdef_scene_type_t r_currentscenetype = RST_CLIENT;
 static r_refdef_scene_t r_scenes_store[ RST_COUNT ];
+
+/// Copies a scene without the unused part of the (very large) templights array.
+/// This happens four times per frame because the menu is drawn every frame.
+static void R_CopyScene(r_refdef_scene_t *out, const r_refdef_scene_t *in)
+{
+	size_t lightsbegin = offsetof(r_refdef_scene_t, templights);
+	size_t lightsend = lightsbegin + sizeof(in->templights);
+	memcpy(out, in, lightsbegin + bound(0, in->numlights, MAX_DLIGHTS) * sizeof(in->templights[0]));
+	memcpy((unsigned char *)out + lightsend, (const unsigned char *)in + lightsend, sizeof(*in) - lightsend);
+}
 /*
 ================
 R_SelectScene
@@ -5573,10 +5583,10 @@ R_SelectScene
 void R_SelectScene( r_refdef_scene_type_t scenetype ) {
 	if( scenetype != r_currentscenetype ) {
 		// store the old scenetype
-		r_scenes_store[ r_currentscenetype ] = r_refdef.scene;
+		R_CopyScene(&r_scenes_store[ r_currentscenetype ], &r_refdef.scene);
 		r_currentscenetype = scenetype;
 		// move in the new scene
-		r_refdef.scene = r_scenes_store[ r_currentscenetype ];
+		R_CopyScene(&r_refdef.scene, &r_scenes_store[ r_currentscenetype ]);
 	}
 }
 
