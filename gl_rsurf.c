@@ -418,7 +418,8 @@ typedef struct r_frustumsimd_s
 }
 r_frustumsimd_t;
 
-static void R_FrustumSIMD_Setup(r_frustumsimd_t *f)
+/// planes: r_refdef.view.frustum, trippy: r_trippy.integer (no culling at all)
+static void R_FrustumSIMD_Setup(r_frustumsimd_t *f, const mplane_t *planes, int numplanes, int trippy)
 {
 	int i, j, k = 0;
 	float n[3][8], d[8];
@@ -428,13 +429,13 @@ static void R_FrustumSIMD_Setup(r_frustumsimd_t *f)
 		n[0][i] = n[1][i] = n[2][i] = 0;
 		d[i] = -1;
 	}
-	for (i = 0; i < r_refdef.view.numfrustumplanes; i++)
+	for (i = 0; i < numplanes; i++)
 	{
 		if (i == 4) // skip nearclip plane like R_CullFrustum()
 			continue;
 		for (j = 0; j < 3; j++)
-			n[j][k] = r_refdef.view.frustum[i].normal[j];
-		d[k++] = r_refdef.view.frustum[i].dist;
+			n[j][k] = planes[i].normal[j];
+		d[k++] = planes[i].dist;
 	}
 	for (i = 0; i < 2; i++)
 	{
@@ -442,7 +443,7 @@ static void R_FrustumSIMD_Setup(r_frustumsimd_t *f)
 			f->n[i][j] = _mm_loadu_ps(n[j] + i * 4);
 		f->d[i] = _mm_loadu_ps(d + i * 4);
 	}
-	f->never = r_trippy.integer != 0;
+	f->never = trippy != 0;
 }
 
 /// same result as R_CullFrustum()
@@ -463,25 +464,109 @@ static inline qbool R_FrustumSIMD_Cull(const r_frustumsimd_t *f, const vec3_t mi
 	return false;
 }
 #else
-typedef int r_frustumsimd_t;
-#define R_FrustumSIMD_Setup(f) (*(f) = 0)
-#define R_FrustumSIMD_Cull(f, mins, maxs) R_CullFrustum(mins, maxs)
+/// without SSE: R_CullFrustum()'s own test (_R_CullBox, ignoring the nearclip plane 4)
+typedef struct r_frustumsimd_s
+{
+	const mplane_t *planes;
+	int numplanes;
+	qbool never;
+}
+r_frustumsimd_t;
+
+static void R_FrustumSIMD_Setup(r_frustumsimd_t *f, const mplane_t *planes, int numplanes, int trippy)
+{
+	f->planes = planes;
+	f->numplanes = numplanes;
+	f->never = trippy != 0;
+}
+
+static inline qbool R_FrustumSIMD_Cull(const r_frustumsimd_t *f, const vec3_t mins, const vec3_t maxs)
+{
+	int i;
+	const mplane_t *p;
+	vec3_t corner;
+	if (f->never)
+		return false;
+	for (i = 0; i < f->numplanes; i++)
+	{
+		if (i == 4)
+			continue;
+		p = f->planes + i;
+		corner[0] = ((p->signbits & 1) ? mins : maxs)[0];
+		corner[1] = ((p->signbits & 2) ? mins : maxs)[1];
+		corner[2] = ((p->signbits & 4) ? mins : maxs)[2];
+		if (DotProduct(p->normal, corner) < p->dist)
+			return true;
+	}
+	return false;
+}
 #endif
 
-static void R_View_WorldVisibility_CullSurfaces(const r_frustumsimd_t *frustum)
+void R_View_WorldVisibility_CullSurfacesFrustum(model_t *model, const mplane_t *planes, int numplanes, int trippy, unsigned char *surfacevisible);
+void R_View_WorldVisibility_MakeClusterLeafs(model_t *model);
+int R_View_WorldVisibility_PVSLeafs(model_t *model, const mplane_t *planes, int numplanes, int trippy, const unsigned char *pvs, unsigned char *leafvisible, unsigned char *surfacevisible);
+#ifdef XRS_RUST
+// xonotic-rs: the three functions below in Rust (crates/xrs/src/vis.rs), same arguments and results
+int xrs_vis_pvs_leafs(model_t *model, const mplane_t *planes, int numplanes, int trippy, const unsigned char *pvs, unsigned char *leafvisible, unsigned char *surfacevisible);
+void xrs_vis_cull_surfaces(model_t *model, const mplane_t *planes, int numplanes, int trippy, unsigned char *surfacevisible);
+void xrs_vis_make_cluster_leafs(model_t *model);
+_Static_assert(sizeof(mleaf_t) == 112 && offsetof(mleaf_t, mins) == 24 && offsetof(mleaf_t, clusterindex) == 52 && offsetof(mleaf_t, numleafsurfaces) == 64 && offsetof(mleaf_t, firstleafsurface) == 72, "mleaf_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(sizeof(mplane_t) == 24 && offsetof(mplane_t, signbits) == 20, "mplane_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(offsetof(msurface_t, mins) == 40 && offsetof(msurface_t, maxs) == 52, "msurface_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(offsetof(model_t, mempool) == 144 && offsetof(model_t, submodelsurfaces_start) == 272 && offsetof(model_t, submodelsurfaces_end) == 276 && offsetof(model_t, data_surfaces) == 592 && offsetof(model_t, brush) == 1168, "model_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(offsetof(model_brush_t, num_leafs) == 76 && offsetof(model_brush_t, data_leafs) == 80 && offsetof(model_brush_t, data_leafclusters) == 88 && offsetof(model_brush_t, data_clusterleafs_start) == 96 && offsetof(model_brush_t, num_pvsclusters) == 208, "model_brush_t layout (crates/xrs/src/sys.rs)");
+#endif
+
+/// frustum culling of the surfaces marked visible (r_vis_trace_surfaces 0): clears the flags of those off screen
+void R_View_WorldVisibility_CullSurfacesFrustum(model_t *model, const mplane_t *planes, int numplanes, int trippy, unsigned char *surfacevisible)
+{
+#ifdef XRS_RUST
+	xrs_vis_cull_surfaces(model, planes, numplanes, trippy, surfacevisible);
+#else
+	int surfaceindex;
+	msurface_t *surfaces = model->data_surfaces;
+	r_frustumsimd_t frustum;
+	R_FrustumSIMD_Setup(&frustum, planes, numplanes, trippy);
+	for (surfaceindex = model->submodelsurfaces_start; surfaceindex < model->submodelsurfaces_end; surfaceindex++)
+	{
+		// most surfaces are not visible, so skip over them quickly
+		if (surfaceindex + 8 <= model->submodelsurfaces_end)
+		{
+			uint64_t any;
+			memcpy(&any, surfacevisible + surfaceindex, sizeof(any));
+			if (!any)
+			{
+				surfaceindex += 7;
+				continue;
+			}
+		}
+		if (surfacevisible[surfaceindex] && R_FrustumSIMD_Cull(&frustum, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs))
+			surfacevisible[surfaceindex] = 0;
+	}
+#endif
+}
+
+static void R_View_WorldVisibility_CullSurfaces(void)
 {
 	int surfaceindex;
 	unsigned char *surfacevisible;
 	msurface_t *surfaces;
 	model_t *model = r_refdef.scene.worldmodel;
+	r_frustumsimd_t frustum;
 	if (!model)
 		return;
 	if (r_trippy.integer)
 		return;
 	if (r_usesurfaceculling.integer < 1)
 		return;
-	surfaces = model->data_surfaces;
 	surfacevisible = r_refdef.viewcache.world_surfacevisible;
+	if (!r_vis_trace_surfaces.integer)
+	{
+		R_View_WorldVisibility_CullSurfacesFrustum(model, r_refdef.view.frustum, r_refdef.view.numfrustumplanes, r_trippy.integer, surfacevisible);
+		return;
+	}
+	R_FrustumSIMD_Setup(&frustum, r_refdef.view.frustum, r_refdef.view.numfrustumplanes, r_trippy.integer);
+	surfaces = model->data_surfaces;
 	for (surfaceindex = model->submodelsurfaces_start; surfaceindex < model->submodelsurfaces_end; surfaceindex++)
 	{
 		// most surfaces are not visible, so skip over them quickly
@@ -497,16 +582,19 @@ static void R_View_WorldVisibility_CullSurfaces(const r_frustumsimd_t *frustum)
 		}
 		if (surfacevisible[surfaceindex])
 		{
-			if (R_FrustumSIMD_Cull(frustum, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs)
-			 || (r_vis_trace_surfaces.integer && !R_CanSeeBox(r_vis_trace_samples.integer, r_vis_trace_eyejitter.value, r_vis_trace_enlarge.value, r_vis_trace_expand.value, r_vis_trace_pad.value, r_refdef.view.origin, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs)))
+			if (R_FrustumSIMD_Cull(&frustum, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs)
+			 || !R_CanSeeBox(r_vis_trace_samples.integer, r_vis_trace_eyejitter.value, r_vis_trace_enlarge.value, r_vis_trace_expand.value, r_vis_trace_pad.value, r_refdef.view.origin, surfaces[surfaceindex].mins, surfaces[surfaceindex].maxs))
 				surfacevisible[surfaceindex] = 0;
 		}
 	}
 }
 
 /// xonotic-rs: the leafs of each PVS cluster as one array (counting sort, leafs in index order within a cluster)
-static void R_View_WorldVisibility_MakeClusterLeafs(model_t *model)
+void R_View_WorldVisibility_MakeClusterLeafs(model_t *model)
 {
+#ifdef XRS_RUST
+	xrs_vis_make_cluster_leafs(model);
+#else
 	int j, c, n = model->brush.num_pvsclusters;
 	int *start, *fill;
 	model->brush.clusterleafs_checked = true;
@@ -528,6 +616,78 @@ static void R_View_WorldVisibility_MakeClusterLeafs(model_t *model)
 			model->brush.data_clusterleafs[start[c] + fill[c]++] = j;
 	Mem_Free(fill);
 	model->brush.data_clusterleafs_start = start;
+#endif
+}
+
+/// the PVS method of R_View_WorldVisibility: marks the leafs of the visible clusters that are on screen and their
+/// surfaces, returns how many leafs it marked
+int R_View_WorldVisibility_PVSLeafs(model_t *model, const mplane_t *planes, int numplanes, int trippy, const unsigned char *pvs, unsigned char *leafvisible, unsigned char *surfacevisible)
+{
+#ifdef XRS_RUST
+	return xrs_vis_pvs_leafs(model, planes, numplanes, trippy, pvs, leafvisible, surfacevisible);
+#else
+	int i, j, *mark, count = 0;
+	mleaf_t *leaf;
+	r_frustumsimd_t frustum;
+	R_FrustumSIMD_Setup(&frustum, planes, numplanes, trippy);
+	if (model->brush.data_clusterleafs_start && pvs)
+	{
+		// xonotic-rs: visit only the clusters in the PVS (most bytes of it are 0), the same leafs as below
+		int nbytes = (model->brush.num_pvsclusters + 7) >> 3, byte, bit, k;
+		for (byte = 0; byte < nbytes; byte++)
+		{
+			if (byte + 8 <= nbytes)
+			{
+				uint64_t any;
+				memcpy(&any, pvs + byte, sizeof(any));
+				if (!any)
+				{
+					byte += 7;
+					continue;
+				}
+			}
+			if (!pvs[byte])
+				continue;
+			for (bit = 0; bit < 8; bit++)
+			{
+				int clusterindex = byte * 8 + bit;
+				if (!(pvs[byte] & (1 << bit)) || clusterindex >= model->brush.num_pvsclusters)
+					continue;
+				for (k = model->brush.data_clusterleafs_start[clusterindex]; k < model->brush.data_clusterleafs_start[clusterindex + 1]; k++)
+				{
+					j = model->brush.data_clusterleafs[k];
+					leaf = model->brush.data_leafs + j;
+					if (!R_FrustumSIMD_Cull(&frustum, leaf->mins, leaf->maxs))
+					{
+						count++;
+						leafvisible[j] = true;
+						if (leaf->numleafsurfaces)
+							for (i = 0, mark = leaf->firstleafsurface;i < leaf->numleafsurfaces;i++, mark++)
+								surfacevisible[*mark] = true;
+					}
+				}
+			}
+		}
+	}
+	else
+	for (j = 0;j < model->brush.num_leafs;j++)
+	{
+		int clusterindex = model->brush.data_leafclusters[j];
+		if (clusterindex < 0 || !CHECKPVSBIT(pvs, clusterindex))
+			continue;
+		// if leaf is in current pvs and on the screen, mark its surfaces
+		leaf = model->brush.data_leafs + j;
+		if (!R_FrustumSIMD_Cull(&frustum, leaf->mins, leaf->maxs))
+		{
+			count++;
+			leafvisible[j] = true;
+			if (leaf->numleafsurfaces)
+				for (i = 0, mark = leaf->firstleafsurface;i < leaf->numleafsurfaces;i++, mark++)
+					surfacevisible[*mark] = true;
+		}
+	}
+	return count;
+#endif
 }
 
 void R_View_WorldVisibility(qbool forcenovis)
@@ -536,12 +696,9 @@ void R_View_WorldVisibility(qbool forcenovis)
 	mleaf_t *leaf;
 	mleaf_t *viewleaf;
 	model_t *model = r_refdef.scene.worldmodel;
-	r_frustumsimd_t frustum;
 
 	if (!model)
 		return;
-
-	R_FrustumSIMD_Setup(&frustum);
 
 	if (r_lockvisibility.integer)
 		return;
@@ -616,63 +773,7 @@ void R_View_WorldVisibility(qbool forcenovis)
 			}
 			if (!model->brush.clusterleafs_checked)
 				R_View_WorldVisibility_MakeClusterLeafs(model);
-			if (model->brush.data_clusterleafs_start && r_refdef.viewcache.world_pvsbits)
-			{
-				// xonotic-rs: visit only the clusters in the PVS (most bytes of it are 0), the same leafs as below
-				const unsigned char *pvs = r_refdef.viewcache.world_pvsbits;
-				int nbytes = (model->brush.num_pvsclusters + 7) >> 3, byte, bit, k;
-				for (byte = 0; byte < nbytes; byte++)
-				{
-					if (byte + 8 <= nbytes)
-					{
-						uint64_t any;
-						memcpy(&any, pvs + byte, sizeof(any));
-						if (!any)
-						{
-							byte += 7;
-							continue;
-						}
-					}
-					if (!pvs[byte])
-						continue;
-					for (bit = 0; bit < 8; bit++)
-					{
-						int clusterindex = byte * 8 + bit;
-						if (!(pvs[byte] & (1 << bit)) || clusterindex >= model->brush.num_pvsclusters)
-							continue;
-						for (k = model->brush.data_clusterleafs_start[clusterindex]; k < model->brush.data_clusterleafs_start[clusterindex + 1]; k++)
-						{
-							j = model->brush.data_clusterleafs[k];
-							leaf = model->brush.data_leafs + j;
-							if (!R_FrustumSIMD_Cull(&frustum, leaf->mins, leaf->maxs))
-							{
-								r_refdef.stats[r_stat_world_leafs]++;
-								r_refdef.viewcache.world_leafvisible[j] = true;
-								if (leaf->numleafsurfaces)
-									for (i = 0, mark = leaf->firstleafsurface;i < leaf->numleafsurfaces;i++, mark++)
-										r_refdef.viewcache.world_surfacevisible[*mark] = true;
-							}
-						}
-					}
-				}
-			}
-			else
-			for (j = 0;j < model->brush.num_leafs;j++)
-			{
-				int clusterindex = model->brush.data_leafclusters[j];
-				if (clusterindex < 0 || !CHECKPVSBIT(r_refdef.viewcache.world_pvsbits, clusterindex))
-					continue;
-				// if leaf is in current pvs and on the screen, mark its surfaces
-				leaf = model->brush.data_leafs + j;
-				if (!R_FrustumSIMD_Cull(&frustum, leaf->mins, leaf->maxs))
-				{
-					r_refdef.stats[r_stat_world_leafs]++;
-					r_refdef.viewcache.world_leafvisible[j] = true;
-					if (leaf->numleafsurfaces)
-						for (i = 0, mark = leaf->firstleafsurface;i < leaf->numleafsurfaces;i++, mark++)
-							r_refdef.viewcache.world_surfacevisible[*mark] = true;
-				}
-			}
+			r_refdef.stats[r_stat_world_leafs] += R_View_WorldVisibility_PVSLeafs(model, r_refdef.view.frustum, r_refdef.view.numfrustumplanes, r_trippy.integer, r_refdef.viewcache.world_pvsbits, r_refdef.viewcache.world_leafvisible, r_refdef.viewcache.world_surfacevisible);
 		}
 		// if desired use a recursive portal flow, culling each portal to
 		// frustum and checking if the leaf the portal leads to is in the pvs
@@ -741,7 +842,7 @@ void R_View_WorldVisibility(qbool forcenovis)
 	}
 
 	// Cull the rest
-	R_View_WorldVisibility_CullSurfaces(&frustum);
+	R_View_WorldVisibility_CullSurfaces();
 }
 
 void R_Mod_DrawSky(entity_render_t *ent)
