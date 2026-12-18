@@ -51,6 +51,8 @@ Uchar utf8_range[5] = {
 	0x10000, // 4-byte minimum
 };
 
+#ifndef XRS_RUST
+// xonotic-rs: under XRS_RUST these functions are Rust (crates/xrs/src/utf8.rs), up to u8_quake2utf8map
 /** Analyze the next character and return various information if requested.
  * @param _s      An utf-8 string.
  * @param _start  Filled with the start byte-offset of the next valid character
@@ -565,6 +567,8 @@ size_t u8_prevbyte(const char *_s, size_t i)
 	return lastofs;
 }
 
+#endif // XRS_RUST
+
 Uchar u8_quake2utf8map[256] = {
 	0xE000, 0xE001, 0xE002, 0xE003, 0xE004, 0xE005, 0xE006, 0xE007, 0xE008, 0xE009, 0xE00A, 0xE00B, 0xE00C, 0xE00D, 0xE00E, 0xE00F, // specials
 	0xE010, 0xE011, 0xE012, 0xE013, 0xE014, 0xE015, 0xE016, 0xE017, 0xE018, 0xE019, 0xE01A, 0xE01B, 0xE01C, 0xE01D, 0xE01E, 0xE01F, // specials
@@ -584,6 +588,8 @@ Uchar u8_quake2utf8map[256] = {
 	0xE0F0, 0xE0F1, 0xE0F2, 0xE0F3, 0xE0F4, 0xE0F5, 0xE0F6, 0xE0F7, 0xE0F8, 0xE0F9, 0xE0FA, 0xE0FB, 0xE0FC, 0xE0FD, 0xE0FE, 0xE0FF,
 };
 
+#ifndef XRS_RUST
+// xonotic-rs: under XRS_RUST these functions are Rust (crates/xrs/src/utf8.rs), up to u8_strpad
 /** Fetch a character from an utf-8 encoded string.
  * @param _s      The start of an utf-8 encoded multi-byte character.
  * @param _end    Will point to after the first multi-byte character.
@@ -868,6 +874,15 @@ u8_COM_StringLengthNoColors(const char *_s, size_t size_s, qbool *valid)
 	}
 	// never get here
 }
+
+#endif // XRS_RUST
+
+#ifdef XRS_RUST
+size_t xrs_u8_strnlen_colorcodes(const char *s, size_t n);
+size_t xrs_u8_bytelen_colorcodes(const char *s, size_t n);
+#define u8_strnlen_colorcodes xrs_u8_strnlen_colorcodes
+#define u8_bytelen_colorcodes xrs_u8_bytelen_colorcodes
+#endif
 
 /** Pads a utf-8 string
  * @param out     The target buffer the utf-8 string is written to.
