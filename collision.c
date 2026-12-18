@@ -1860,10 +1860,26 @@ static void Collision_ClipExtendFinish(extendtraceinfo_t *extendtraceinfo)
 	VectorMA(extendtraceinfo->realstart, trace->fraction, extendtraceinfo->realdelta, trace->endpos);
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the trace front-ends run in crates/xrs/src/clip.rs; they call the model's trace functions through
+// these pointers
+typedef char xrs_model_traces[offsetof(model_t, TraceBox) == 1104 && offsetof(model_t, TraceBrush) == 1112 && offsetof(model_t, TraceLine) == 1120 && offsetof(model_t, TracePoint) == 1128 && offsetof(model_t, TraceLineAgainstSurfaces) == 1144 ? 1 : -1];
+void xrs_clip_to_generic_entity(trace_t *trace, model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, const float *bodymins, const float *bodymaxs, int bodysupercontents, const matrix4x4_t *matrix, const matrix4x4_t *inversematrix, const float *tstart, const float *mins, const float *maxs, const float *tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, float impactnudge);
+void xrs_clip_to_world(trace_t *trace, model_t *model, const float *tstart, const float *mins, const float *maxs, const float *tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend);
+void xrs_clip_line_to_generic_entity(trace_t *trace, model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, const float *bodymins, const float *bodymaxs, int bodysupercontents, const matrix4x4_t *matrix, const matrix4x4_t *inversematrix, const float *tstart, const float *tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitsurfaces, float impactnudge);
+void xrs_clip_line_to_world(trace_t *trace, model_t *model, const float *tstart, const float *tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitsurfaces);
+void xrs_clip_point_to_generic_entity(trace_t *trace, model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, const float *bodymins, const float *bodymaxs, int bodysupercontents, const matrix4x4_t *matrix, const matrix4x4_t *inversematrix, const float *start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+void xrs_clip_point_to_world(trace_t *trace, model_t *model, const float *start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+void xrs_combine_traces(trace_t *cliptrace, const trace_t *trace, void *touch, qbool isbmodel);
+#endif
+
 void Collision_ClipToGenericEntity(trace_t *trace, model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, const vec3_t bodymins, const vec3_t bodymaxs, int bodysupercontents, matrix4x4_t *matrix, matrix4x4_t *inversematrix, const vec3_t tstart, const vec3_t mins, const vec3_t maxs, const vec3_t tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend)
 {
 	vec3_t starttransformed, endtransformed;
 	extendtraceinfo_t extendtraceinfo;
+#ifdef XRS_RUST
+	if (!collision_debug_tracelineasbox.integer) { xrs_clip_to_generic_entity(trace, model, frameblend, skeleton, bodymins, bodymaxs, bodysupercontents, matrix, inversematrix, tstart, mins, maxs, tend, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend, collision_impactnudge.value); return; }
+#endif
 	Collision_ClipExtendPrepare(&extendtraceinfo, trace, tstart, tend, extend);
 
 	Matrix4x4_Transform(inversematrix, extendtraceinfo.extendstart, starttransformed);
@@ -1906,6 +1922,9 @@ void Collision_ClipToGenericEntity(trace_t *trace, model_t *model, const framebl
 void Collision_ClipToWorld(trace_t *trace, model_t *model, const vec3_t tstart, const vec3_t mins, const vec3_t maxs, const vec3_t tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend)
 {
 	extendtraceinfo_t extendtraceinfo;
+#ifdef XRS_RUST
+	xrs_clip_to_world(trace, model, tstart, mins, maxs, tend, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend); return;
+#endif
 	Collision_ClipExtendPrepare(&extendtraceinfo, trace, tstart, tend, extend);
 	// ->TraceBox: TraceBrush not needed here, as worldmodel is never rotated
 	if (model && model->TraceBox)
@@ -1917,6 +1936,9 @@ void Collision_ClipLineToGenericEntity(trace_t *trace, model_t *model, const fra
 {
 	vec3_t starttransformed, endtransformed;
 	extendtraceinfo_t extendtraceinfo;
+#ifdef XRS_RUST
+	if (!collision_debug_tracelineasbox.integer) { xrs_clip_line_to_generic_entity(trace, model, frameblend, skeleton, bodymins, bodymaxs, bodysupercontents, matrix, inversematrix, tstart, tend, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend, hitsurfaces, collision_impactnudge.value); return; }
+#endif
 	Collision_ClipExtendPrepare(&extendtraceinfo, trace, tstart, tend, extend);
 
 	Matrix4x4_Transform(inversematrix, extendtraceinfo.extendstart, starttransformed);
@@ -1942,6 +1964,9 @@ void Collision_ClipLineToGenericEntity(trace_t *trace, model_t *model, const fra
 void Collision_ClipLineToWorld(trace_t *trace, model_t *model, const vec3_t tstart, const vec3_t tend, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitsurfaces)
 {
 	extendtraceinfo_t extendtraceinfo;
+#ifdef XRS_RUST
+	xrs_clip_line_to_world(trace, model, tstart, tend, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend, hitsurfaces); return;
+#endif
 	Collision_ClipExtendPrepare(&extendtraceinfo, trace, tstart, tend, extend);
 
 	if (model && model->TraceLineAgainstSurfaces && hitsurfaces)
@@ -1955,6 +1980,9 @@ void Collision_ClipLineToWorld(trace_t *trace, model_t *model, const vec3_t tsta
 void Collision_ClipPointToGenericEntity(trace_t *trace, model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, const vec3_t bodymins, const vec3_t bodymaxs, int bodysupercontents, matrix4x4_t *matrix, matrix4x4_t *inversematrix, const vec3_t start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
 {
 	float starttransformed[3];
+#ifdef XRS_RUST
+	xrs_clip_point_to_generic_entity(trace, model, frameblend, skeleton, bodymins, bodymaxs, bodysupercontents, matrix, inversematrix, start, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask); return;
+#endif
 	memset(trace, 0, sizeof(*trace));
 	trace->fraction = 1;
 
@@ -1976,6 +2004,9 @@ void Collision_ClipPointToGenericEntity(trace_t *trace, model_t *model, const fr
 
 void Collision_ClipPointToWorld(trace_t *trace, model_t *model, const vec3_t start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
 {
+#ifdef XRS_RUST
+	xrs_clip_point_to_world(trace, model, start, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask); return;
+#endif
 	memset(trace, 0, sizeof(*trace));
 	trace->fraction = 1;
 	if (model && model->TracePoint)
@@ -1985,6 +2016,9 @@ void Collision_ClipPointToWorld(trace_t *trace, model_t *model, const vec3_t sta
 
 void Collision_CombineTraces(trace_t *cliptrace, const trace_t *trace, void *touch, qbool isbmodel)
 {
+#ifdef XRS_RUST
+	xrs_combine_traces(cliptrace, trace, touch, isbmodel); return;
+#endif
 	// take the 'best' answers from the new trace and combine with existing data
 	if (trace->allsolid)
 		cliptrace->allsolid = true;
