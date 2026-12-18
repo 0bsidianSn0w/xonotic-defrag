@@ -18,6 +18,7 @@ typedef char xrs_colbrush_size[sizeof(colbrushf_t) == 120 && offsetof(colbrushf_
 typedef char xrs_texture_flags[offsetof(texture_t, currentmaterialflags) == 76 ? 1 : -1];
 void xrs_collision_traceline_brush(trace_t *trace, const float *linestart, const float *lineend, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
 void xrs_collision_tracebrush_brush(trace_t *trace, const colbrushf_t *trace_start, const colbrushf_t *trace_end, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
+void xrs_collision_tracebrush_triangle(trace_t *trace, const colbrushf_t *thisbrush_start, const colbrushf_t *thisbrush_end, const float *v0, const float *v1, const float *v2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge, int bevelsides, int axialsides);
 void xrs_collision_tracepoint_brush(trace_t *trace, const float *point, const colbrushf_t *brush);
 void xrs_collision_traceline_triangle(trace_t *trace, const float *linestart, const float *lineend, const float *point0, const float *point1, const float *point2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge);
 #endif
@@ -1137,6 +1138,14 @@ void Collision_TraceBrushTriangleFloat(trace_t *trace, const colbrushf_t *thisbr
 	colplanef_t planes[5];
 	colbrushf_t brush;
 	memset(&brush, 0, sizeof(brush));
+#ifdef XRS_RUST
+	// (developer_extra validates the triangle's planes: the C does that)
+	if (!developer_extra.integer)
+	{
+		xrs_collision_tracebrush_triangle(trace, thisbrush_start, thisbrush_end, v0, v1, v2, supercontents, q3surfaceflags, texture, collision_impactnudge.value, collision_triangle_bevelsides.integer, collision_triangle_axialsides.integer);
+		return;
+	}
+#endif
 	brush.isaabb = false;
 	brush.hasaabbplanes = false;
 	brush.numpoints = 3;
