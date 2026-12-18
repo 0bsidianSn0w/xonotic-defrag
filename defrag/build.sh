@@ -44,7 +44,7 @@ if [ -n "$xrs" ] && [ -f "$xrs/crates/xrs/Cargo.toml" ]; then
 	[ "$os" = Windows ] && { target=x86_64-pc-windows-gnu; dir=$target/release; }
 	(cd "$xrs" && nice cargo build --release -p xrs ${target:+--target $target}) > build-rust.log 2>&1 || { tail -30 build-rust.log; exit 1; }
 	# the system libraries Rust's standard library needs on this target, as rustc reports them
-	libs=$(cd "$xrs" && cargo rustc --release -p xrs --lib ${target:+--target $target} -- --print native-static-libs 2>&1 | sed -n 's/.*native-static-libs: //p' | tail -1)
+	libs=$(cd "$xrs" && cargo rustc --color never --release -p xrs --lib ${target:+--target $target} -- --print native-static-libs 2>&1 | sed -n 's/.*native-static-libs: //p' | tail -1 | tr -d '\033' | sed 's/\[[0-9;]*m//g')
 	flags="$flags -DXRS_RUST"
 	# XRS_NOQC=1: the Rust ports without native QuakeC (what Windows and arm64 get)
 	[ -z "$XRS_NOQC" ] && case "$os-$arch" in Windows-*) ;; *-x86_64|*-amd64) flags="$flags -DXRS_QC" ;; esac
