@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "progsvm.h"
+#include "prvm_native.h"
 
 // Should only contain the opcodes DP actually implements, so unknown opcodes
 // are more readably marked as such in disassembly. Thus, best keep this in sync
@@ -1001,6 +1002,9 @@ void MVM_ExecuteProgram (prvm_prog_t *prog, func_t fnum, const char *errormessag
 	CACHE_UNCHANGING();
 	CACHE_CHANGING(DO_DECLARE);
 
+	if (PRVM_Native_Execute(prog, fnum, errormessage, "MVM"))
+		return;
+
 	calltime = Sys_DirtyTime();
 
 	if (!fnum || fnum >= (unsigned int)prog->numfunctions)
@@ -1096,6 +1100,9 @@ void CLVM_ExecuteProgram (prvm_prog_t *prog, func_t fnum, const char *errormessa
 	prvm_vec_t tempfloat;
 	CACHE_UNCHANGING();
 	CACHE_CHANGING(DO_DECLARE);
+
+	if (PRVM_Native_Execute(prog, fnum, errormessage, "CLVM"))
+		return;
 
 	calltime = Sys_DirtyTime();
 
@@ -1196,6 +1203,9 @@ void PRVM_ExecuteProgram (prvm_prog_t *prog, func_t fnum, const char *errormessa
 	prvm_vec_t tempfloat;
 	CACHE_UNCHANGING();
 	CACHE_CHANGING(DO_DECLARE);
+
+	if (PRVM_Native_Execute(prog, fnum, errormessage, "SVVM"))
+		return;
 
 	calltime = Sys_DirtyTime();
 

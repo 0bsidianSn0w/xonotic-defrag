@@ -55,3 +55,4 @@ wasm/preload/*
 /pgo/
 /bin/
 /build.log
+/build-rust.log

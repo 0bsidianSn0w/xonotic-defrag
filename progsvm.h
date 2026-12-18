@@ -600,6 +600,7 @@ typedef struct prvm_prog_s
 
 	/// all memory allocations related to this vm_prog (code, edicts, strings)
 	mempool_t			*progs_mempool; // [INIT]
+	void				*native; ///< native code for this progs (prvm_native.c), NULL = interpreter
 
 	prvm_builtin_t		*builtins; // [INIT]
 	int					numbuiltins; // [INIT]

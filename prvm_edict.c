@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "progsvm.h"
+#include "prvm_native.h"
 #include "csprogs.h"
 #include "prvm_cmds.h"
 
@@ -1956,6 +1957,7 @@ void PRVM_Prog_Reset(prvm_prog_t *prog)
 		prog->tempstringsbuf.cursize = 0;
 		PRVM_LeakTest(prog);
 		prog->reset_cmd(prog);
+		PRVM_Native_Free(prog);
 		Mem_FreePool(&prog->progs_mempool);
 		if(prog->po)
 			PRVM_PO_Destroy((po_t *) prog->po);
@@ -2796,6 +2798,9 @@ fail:
 	// init mempools
 	PRVM_MEM_Alloc(prog);
 
+	// native code (xonotic-rs), needs the final entity field count
+	PRVM_Native_Load(prog);
+
 	Con_Printf("%s: program loaded (crc %i, size %iK)%s\n", prog->name, prog->filecrc, (int)(filesize/1024),
 		prog == CLVM_prog ? (prog->flag & PRVM_CSQC_SIMPLE ? " CSQC_SIMPLE" : " EXT_CSQC") : "");
 
@@ -3257,6 +3262,7 @@ void PRVM_Init (void)
 
 	Cvar_RegisterVariable (&prvm_language);
 	Cvar_RegisterVariable (&prvm_traceqc);
+	PRVM_Native_Init();
 	Cvar_RegisterVariable (&prvm_statementprofiling);
 	Cvar_RegisterVariable (&prvm_timeprofiling);
 	Cvar_RegisterVariable (&prvm_coverage);
