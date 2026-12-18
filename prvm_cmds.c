@@ -7,6 +7,7 @@
 #include "quakedef.h"
 
 #include "prvm_cmds.h"
+#include "prvm_native.h"
 #include "libcurl.h"
 #include <time.h>
 
@@ -2950,6 +2951,13 @@ void VM_gettime(prvm_prog_t *prog)
 	int timer_index;
 
 	VM_SAFEPARMCOUNTRANGE(0,1,VM_gettime);
+
+	if (prvm_statehash.integer && prog == CLVM_prog && (prog->argc == 0 || (int)PRVM_G_FLOAT(OFS_PARM0) != 4))
+	{
+		// xonotic-rs debugging: deterministic clock for run comparisons (prvm_native.h)
+		PRVM_G_FLOAT(OFS_RETURN) = (prvm_vec_t) cl.time;
+		return;
+	}
 
 	if(prog->argc == 0)
 	{

@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "progsvm.h"
 #include "clprogdefs.h"
 #include "csprogs.h"
+#include "prvm_native.h"
 #include "cl_collision.h"
 #include "snd_main.h"
 #include "clvm_cmds.h"
@@ -250,7 +251,7 @@ static void CSQC_SetGlobals (double frametime)
 	prvm_prog_t *prog = CLVM_prog;
 
 	PRVM_clientglobalfloat(time) = cl.time;
-	PRVM_clientglobalfloat(cltime) = host.realtime; // Spike named it that way.
+	PRVM_clientglobalfloat(cltime) = prvm_statehash.integer ? cl.time : host.realtime; // Spike named it that way. (statehash: no wall clock, see prvm_native.h)
 	PRVM_clientglobalfloat(frametime) = frametime;
 	PRVM_clientglobalfloat(servercommandframe) = cls.servermovesequence;
 	PRVM_clientglobalfloat(clientcommandframe) = cl.movecmd[0].sequence;
@@ -528,6 +529,7 @@ qbool CL_VM_UpdateView (double frametime)
 	 */
 	PRVM_G_FLOAT(OFS_PARM2) = key_dest == key_game;
 	prog->ExecuteProgram(prog, PRVM_clientfunction(CSQC_UpdateView), "QC function CSQC_UpdateView is missing");
+	PRVM_Native_StateHash(prog, "UpdateView");
 	//VectorCopy(oldangles, cl.viewangles);
 	// Dresk : Reset Dmg Globals Here
 	CL_VM_UpdateDmgGlobals(0, 0, emptyvector);

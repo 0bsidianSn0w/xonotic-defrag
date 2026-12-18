@@ -13,6 +13,7 @@ including its messages, so nothing observable changes.
 #include <stdint.h>
 
 cvar_t prvm_native = {CF_CLIENT | CF_SERVER, "prvm_native", "1", "run QuakeC as native code compiled when a progs is loaded (bit-identical to the interpreter); 0 = interpreter. Applies to progs loaded afterwards"};
+cvar_t prvm_statehash = {CF_CLIENT, "prvm_statehash", "0", "debugging (xonotic-rs): print a hash of the client VM's globals and entities after every CSQC_UpdateView, to compare runs (tools/compare.sh); N >= 2 also dumps the raw state of frame N to statedump-N.bin (tools/statediff.py)"};
 cvar_t prvm_native_cache = {CF_CLIENT | CF_SERVER, "prvm_native_cache", "1", "keep compiled QuakeC in <userdir>/qcache so each progs is only compiled once"};
 
 extern cvar_t prvm_traceqc, prvm_statementprofiling, prvm_timeprofiling, prvm_coverage, prvm_garbagecollection_enable, prvm_gameplayfix_div0is0;
@@ -225,6 +226,7 @@ void PRVM_Native_Init(void)
 {
 	Cvar_RegisterVariable(&prvm_native);
 	Cvar_RegisterVariable(&prvm_native_cache);
+	Cvar_RegisterVariable(&prvm_statehash);
 }
 
 void PRVM_Native_Load(prvm_prog_t *prog)
@@ -369,4 +371,54 @@ qbool PRVM_Native_Execute(prvm_prog_t *prog, int fnum, const char *errormessage,
 	if (prog == SVVM_prog)
 		SV_FlushBroadcastMessages();
 	return true;
+}
+
+static uint64_t StateHash_Bytes(uint64_t h, const void *data, size_t len)
+{
+	const unsigned char *p = (const unsigned char *)data;
+	size_t i;
+	for (i = 0; i < len; i++)
+		h = (h ^ p[i]) * 0x100000001b3ULL;
+	return h;
+}
+
+void PRVM_Native_StateHash(prvm_prog_t *prog, const char *where)
+{
+	static int frame;
+	char vabuf[64];
+	uint64_t h = 0xcbf29ce484222325ULL;
+	int i;
+	if (!prvm_statehash.integer || !prog->loaded)
+		return;
+	h = StateHash_Bytes(h, prog->globals.ip, prog->numglobals * sizeof(*prog->globals.ip));
+	h = StateHash_Bytes(h, &prog->num_edicts, sizeof(prog->num_edicts));
+	for (i = 0; i < prog->num_edicts; i++)
+	{
+		prvm_edict_t *ed = PRVM_EDICT_NUM(i);
+		unsigned char isfree = ed->free;
+		h = StateHash_Bytes(h, &isfree, 1);
+		if (!isfree)
+			h = StateHash_Bytes(h, ed->fields.ip, prog->entityfields * sizeof(*ed->fields.ip));
+	}
+	if (prvm_statehash.integer >= 2 && frame == prvm_statehash.integer)
+	{
+		// raw dump for finding what differs: globals, then each edict's free flag and fields
+		qfile_t *f = FS_OpenRealFile(va(vabuf, sizeof(vabuf), "statedump-%d.bin", frame), "wb", false);
+		if (f)
+		{
+			FS_Write(f, &prog->numglobals, sizeof(int));
+			FS_Write(f, &prog->entityfields, sizeof(int));
+			FS_Write(f, &prog->num_edicts, sizeof(int));
+			FS_Write(f, prog->globals.ip, prog->numglobals * sizeof(*prog->globals.ip));
+			for (i = 0; i < prog->num_edicts; i++)
+			{
+				prvm_edict_t *ed = PRVM_EDICT_NUM(i);
+				int isfree = ed->free;
+				FS_Write(f, &isfree, sizeof(int));
+				FS_Write(f, ed->fields.ip, prog->entityfields * sizeof(*ed->fields.ip));
+			}
+			FS_Close(f);
+		}
+	}
+	Con_Printf("statehash %s %d %016llx\n", where, frame++, (unsigned long long)h);
 }

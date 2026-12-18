@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_main.c  -- client main loop
 
 #include "quakedef.h"
+#include "prvm_native.h"
 #include "cl_collision.h"
 #include "cl_video.h"
 #include "image.h"
@@ -2859,6 +2860,9 @@ double CL_Frame (double time)
 		if (cls.demoplayback)
 		{
 			clframetime *= host_timescale.value;
+			// xonotic-rs debugging: fixed demo frame time so runs are comparable (prvm_native.h)
+			if (prvm_statehash.integer && host_framerate.value)
+				clframetime = host_framerate.value;
 			// if demo playback is paused, don't advance time at all
 			if (cls.demopaused)
 				clframetime = 0;
