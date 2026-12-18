@@ -15,11 +15,11 @@ exe=; [ "$os" = Windows ] && exe=.exe
 out=bin/xonotic-defrag$exe
 cc=${CC:-cc}
 # float flags on every target; x86 also keeps AVX (and so FMA) out
-flags="-ffp-contract=off -fno-strict-aliasing -fno-semantic-interposition"
+flags="-ffp-contract=off -fno-strict-aliasing"
 case "$arch" in x86_64|amd64|i?86) flags="$flags -mno-avx" ;; esac
 # PORTABLE=1: tune for no particular CPU (release builds for other machines)
 [ -z "$PORTABLE" ] && [ "$os" != Darwin ] && flags="$flags -mtune=native"
-if "$cc" --version 2>/dev/null | grep -qi clang; then gcc=; flags="$flags -flto=thin"; else gcc=1; flags="$flags -flto=auto"; fi
+if "$cc" --version 2>/dev/null | grep -qi clang; then gcc=; flags="$flags -flto=thin"; else gcc=1; flags="$flags -flto=auto -fno-semantic-interposition"; fi
 # MinGW: setjmp/longjmp without SEH unwinding, so a Host_Error longjmp passes Rust frames as it does elsewhere
 [ "$os" = Windows ] && flags="$flags -D__USE_MINGW_SETJMP_NON_SEH"
 if [ "$1" = instrument ]; then
