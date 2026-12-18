@@ -6788,6 +6788,30 @@ static qbool Mod_Q3BSP_TraceLineOfSight(struct model_s *model, const vec3_t star
 	}
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the BIH point and line walks run in crates/xrs/src/bihtrace.rs (exact port; the C is the fallback and the reference
+// of its differential test). It gets what it needs of the model in this struct; layouts it assumes:
+typedef struct xrs_bihmodel_s
+{
+	const bih_t *bih;
+	const q3mbrush_t *brushes;
+	const float *collisionvertex3f;
+	const int *collisionelement3i;
+	const float *rendervertex3f;
+	const int *renderelement3i;
+	const texture_t *textures;
+	float impactnudge;
+	int fullrecursion;
+	int curvecollisions;
+}
+xrs_bihmodel_t;
+typedef char xrs_q3mbrush_layout[sizeof(q3mbrush_t) == 32 && offsetof(q3mbrush_t, colbrushf) == 0 ? 1 : -1];
+typedef char xrs_texture_layout[sizeof(texture_t) == 1096 && offsetof(texture_t, surfaceflags) == 952 && offsetof(texture_t, supercontents) == 956 ? 1 : -1];
+extern cvar_t collision_debug_tracelineasbox;
+void xrs_bih_tracepoint(const xrs_bihmodel_t *m, trace_t *trace, const float *start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+void xrs_bih_traceline(const xrs_bihmodel_t *m, trace_t *trace, const float *start, const float *end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+#endif
+
 void Mod_CollisionBIH_TracePoint(model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, trace_t *trace, const vec3_t start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
 {
 	const bih_t *bih;
@@ -6798,6 +6822,17 @@ void Mod_CollisionBIH_TracePoint(model_t *model, const frameblend_t *frameblend,
 	int nodenum;
 	int nodestackpos = 0;
 	int nodestack[1024];
+
+#ifdef XRS_RUST
+	{
+		xrs_bihmodel_t m;
+		memset(&m, 0, sizeof(m));
+		m.bih = &model->collision_bih;
+		m.brushes = model->brush.data_brushes;
+		xrs_bih_tracepoint(&m, trace, start, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
+		return;
+	}
+#endif
 
 	memset(trace, 0, sizeof(*trace));
 	trace->fraction = 1;
@@ -6857,29 +6892,6 @@ void Mod_CollisionBIH_TracePoint(model_t *model, const frameblend_t *frameblend,
 		}
 	}
 }
-
-#ifdef XRS_RUST
-// xonotic-rs: the line walk runs in crates/xrs/src/bihtrace.rs (exact port; the C is the fallback and the reference
-// of its differential test). It gets what it needs of the model in this struct; layouts it assumes:
-typedef struct xrs_bihmodel_s
-{
-	const bih_t *bih;
-	const q3mbrush_t *brushes;
-	const float *collisionvertex3f;
-	const int *collisionelement3i;
-	const float *rendervertex3f;
-	const int *renderelement3i;
-	const texture_t *textures;
-	float impactnudge;
-	int fullrecursion;
-	int curvecollisions;
-}
-xrs_bihmodel_t;
-typedef char xrs_q3mbrush_layout[sizeof(q3mbrush_t) == 32 && offsetof(q3mbrush_t, colbrushf) == 0 ? 1 : -1];
-typedef char xrs_texture_layout[sizeof(texture_t) == 1096 && offsetof(texture_t, surfaceflags) == 952 && offsetof(texture_t, supercontents) == 956 ? 1 : -1];
-extern cvar_t collision_debug_tracelineasbox;
-void xrs_bih_traceline(const xrs_bihmodel_t *m, trace_t *trace, const float *start, const float *end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
-#endif
 
 static void Mod_CollisionBIH_TraceLineShared(model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, trace_t *trace, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, const bih_t *bih)
 {

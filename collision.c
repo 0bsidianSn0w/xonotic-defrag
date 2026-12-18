@@ -17,6 +17,7 @@ typedef char xrs_trace_size[sizeof(trace_t) == 144 && offsetof(trace_t, plane) =
 typedef char xrs_colbrush_size[sizeof(colbrushf_t) == 120 && offsetof(colbrushf_t, planes) == 40 && sizeof(colplanef_t) == 32 ? 1 : -1];
 typedef char xrs_texture_flags[offsetof(texture_t, currentmaterialflags) == 76 ? 1 : -1];
 void xrs_collision_traceline_brush(trace_t *trace, const float *linestart, const float *lineend, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
+void xrs_collision_tracepoint_brush(trace_t *trace, const float *point, const colbrushf_t *brush);
 void xrs_collision_traceline_triangle(trace_t *trace, const float *linestart, const float *lineend, const float *point0, const float *point1, const float *point2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge);
 #endif
 
@@ -945,6 +946,10 @@ void Collision_TracePointBrushFloat(trace_t *trace, const vec3_t linestart, cons
 	vec3_t startdepthnormal;
 	const texture_t *starttexture = NULL;
 
+#ifdef XRS_RUST
+	xrs_collision_tracepoint_brush(trace, linestart, other_start);
+	return;
+#endif
 	VectorClear(startdepthnormal);
 	Vector4Clear(newimpactplane);
 
