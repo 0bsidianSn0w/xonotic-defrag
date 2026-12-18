@@ -990,6 +990,15 @@ static qbool Font_LoadSize(ft2_font_t *font, float size, qbool check_only)
 					fmap->kerning->kerning[l][r][0] = Font_SnapTo((kernvec.x / 64.0) / fmap->size, 1 / fmap->size);
 					fmap->kerning->kerning[l][r][1] = Font_SnapTo((kernvec.y / 64.0) / fmap->size, 1 / fmap->size);
 				}
+				{
+					unsigned int bx, by;
+					memcpy(&bx, &fmap->kerning->kerning[l][r][0], 4);
+					memcpy(&by, &fmap->kerning->kerning[l][r][1], 4);
+					if (bx | by)
+						fmap->kerning->nonzero[l][r >> 6] |= 1ull << (r & 63);
+					else
+						fmap->kerning->nonzero[l][r >> 6] &= ~(1ull << (r & 63));
+				}
 			}
 		}
 	}
@@ -1096,6 +1105,13 @@ qbool Font_GetKerningForMap(ft2_font_t *font, int map_index, float w, float h, U
 	{
 		//Con_Printf("%g : %f, %f, %f :: %f\n", (w / (float)fmap->size), w, fmap->size, fmap->intSize, Font_VirtualToRealSize(w));
 		// quick-kerning, be aware of the size: scale it
+		if (!((fmap->kerning->nonzero[left][right >> 6] >> (right & 63)) & 1))
+		{
+			// both components are +0.0 in the table
+			if (outx) *outx = 0;
+			if (outy) *outy = 0;
+			return true;
+		}
 		if (outx) *outx = fmap->kerning->kerning[left][right][0];// * (w / (float)fmap->size);
 		if (outy) *outy = fmap->kerning->kerning[left][right][1];// * (h / (float)fmap->size);
 		return true;

@@ -34,6 +34,10 @@ typedef float ft2_kernvec[2];
 typedef struct ft2_kerning_s
 {
 	ft2_kernvec kerning[256][256]; /* kerning[left char][right char] */
+	// xonotic-rs: bit r of nonzero[l] is set if kerning[l][r] has a component that isn't +0.0. The table is 512 KB
+	// (as large as a Zen 2 core's L2) and read in text order, so most lookups missed the cache; nearly all pairs
+	// are 0, and those are now answered from this 8 KB mask with the same values.
+	unsigned long long nonzero[256][4];
 } ft2_kerning_t;
 
 typedef struct ft2_font_s
