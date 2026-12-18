@@ -1,4 +1,24 @@
 /*
+Copyright (C) 1996-1997 Id Software, Inc.
+Copyright (C) 2002-2026 DarkPlaces contributors (CREDITS.md and the git history)
+Copyright (C) 2026 xonotic-rs contributors
+
+Reproduces the QuakeC interpreter of prvm_exec.c and prvm_execprogram.h,
+whose copyright carries over.
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+
+/*
 prvm_native: glue between the QuakeC VM and native code from qcjit. See prvm_native.h.
 
 The helpers below are called from generated code for everything that is rare or needs engine functions

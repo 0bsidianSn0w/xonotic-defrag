@@ -1,4 +1,19 @@
 /*
+Copyright (C) 2026 xonotic-rs contributors
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+*/
+
+/*
 prvm_fieldorder.c (xonotic-rs): renumbers a client program's entity fields at load so the fields read together
 sit in the same cache lines. Each entity's fields are one record (2640 fields, 10.5 KB, in csprogs), far too
 large to stay in the cache, so which fields share a 64-byte line decides how many misses a loop over entities
