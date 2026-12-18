@@ -382,9 +382,11 @@ static uint64_t StateHash_Bytes(uint64_t h, const void *data, size_t len)
 	return h;
 }
 
+int prvm_statehash_frames;
+
 void PRVM_Native_StateHash(prvm_prog_t *prog, const char *where)
 {
-	static int frame;
+	int frame = prvm_statehash_frames;
 	char vabuf[64];
 	uint64_t h = 0xcbf29ce484222325ULL;
 	int i;
@@ -420,5 +422,6 @@ void PRVM_Native_StateHash(prvm_prog_t *prog, const char *where)
 			FS_Close(f);
 		}
 	}
-	Con_Printf("statehash %s %d %016llx\n", where, frame++, (unsigned long long)h);
+	Con_Printf("statehash %s %d %016llx\n", where, frame, (unsigned long long)h);
+	prvm_statehash_frames = frame + 1;
 }

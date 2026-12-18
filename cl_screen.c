@@ -1,5 +1,6 @@
 
 #include "quakedef.h"
+#include "prvm_native.h"
 #include "cl_video.h"
 #include "image.h"
 #include "jpeg.h"
@@ -111,6 +112,8 @@ extern int	con_vislines;
 extern int cl_punchangle_applied;
 
 static void SCR_ScreenShot_f(cmd_state_t *cmd);
+static cvar_t r_shotframes = {CF_CLIENT, "r_shotframes", "", "debugging (xonotic-rs): space-separated statehash frame numbers to save as shots/fNNNNNN.tga (needs prvm_statehash, used by tools/pixels.sh)"};
+static int scr_shotframes_last = -1;
 static void R_Envmap_f(cmd_state_t *cmd);
 
 // backend
@@ -847,6 +850,7 @@ void CL_Screen_Init(void)
 	Cvar_RegisterVariable (&scr_screenshot_jpeg);
 	Cvar_RegisterVariable (&scr_screenshot_jpeg_quality);
 	Cvar_RegisterVariable (&scr_screenshot_png);
+	Cvar_RegisterVariable (&r_shotframes);
 	Cvar_RegisterVariable (&scr_screenshot_gammaboost);
 	Cvar_RegisterVariable (&scr_screenshot_name_in_mapdir);
 	Cvar_RegisterVariable (&scr_screenshot_alpha);
@@ -2132,6 +2136,35 @@ extern cvar_t cl_minfps_qualitymultiply;
 extern cvar_t cl_minfps_qualityhysteresis;
 extern cvar_t cl_minfps_qualitystepmax;
 extern cvar_t cl_minfps_force;
+/// xonotic-rs debugging (pixel comparisons, tools/pixels.sh): with prvm_statehash set, saves the frame whose
+/// statehash number is listed in r_shotframes as shots/fNNNNNN.tga, uncompressed, before it is presented
+static void SCR_ShotFrames(void)
+{
+	char filename[MAX_QPATH];
+	unsigned char *buffer1, *buffer2;
+	int frame = prvm_statehash_frames - 1;
+	const char *p;
+	char *end;
+	if (!prvm_statehash.integer || !r_shotframes.string[0] || frame < 0 || frame == scr_shotframes_last)
+		return;
+	scr_shotframes_last = frame;
+	for (p = r_shotframes.string; ; p = end)
+	{
+		long n = strtol(p, &end, 10);
+		if (end == p)
+			return; // end of list or junk: not listed
+		if (n == frame)
+			break;
+	}
+	dpsnprintf(filename, sizeof(filename), "shots/f%06d.tga", frame);
+	buffer1 = (unsigned char *)Mem_Alloc(tempmempool, vid.mode.width * vid.mode.height * 4);
+	buffer2 = (unsigned char *)Mem_Alloc(tempmempool, vid.mode.width * vid.mode.height * 3);
+	if (!SCR_ScreenShot(filename, buffer1, buffer2, 0, 0, vid.mode.width, vid.mode.height, false, false, false, false, false, true, false))
+		Con_Printf(CON_ERROR "Unable to write %s\n", filename);
+	Mem_Free(buffer1);
+	Mem_Free(buffer2);
+}
+
 void CL_UpdateScreen(void)
 {
 	static double cl_updatescreen_quality = 1;
@@ -2350,6 +2383,7 @@ void CL_UpdateScreen(void)
 #ifdef CONFIG_VIDEO_CAPTURE
 	SCR_CaptureVideo();
 #endif
+	SCR_ShotFrames();
 
 	qglFlush(); // ensure that the commands are submitted to the GPU before we do other things
 	VID_Finish();

@@ -26,6 +26,8 @@ void PRVM_Native_Free(struct prvm_prog_s *prog);
 // debugging: when set, the client VM also sees no wall clock (cltime and gettime() follow cl.time), so runs
 // of the same demo are deterministic and can be compared frame by frame
 extern struct cvar_s prvm_statehash;
+// number of frames hashed so far (frame numbers of the statehash lines)
+extern int prvm_statehash_frames;
 // debugging: prints a hash of the VM's globals and entity fields when prvm_statehash is set
 void PRVM_Native_StateHash(struct prvm_prog_s *prog, const char *where);
 qbool PRVM_Native_Execute(struct prvm_prog_s *prog, int fnum, const char *errormessage, const char *vmname);
