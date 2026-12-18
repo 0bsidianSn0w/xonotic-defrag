@@ -14,9 +14,10 @@
 // xonotic-rs: the line traces against brushes and triangles run in crates/xrs/src/collision.rs (exact ports; the C
 // below stays as the fallback and as the reference of its differential test). Layouts its bindings assume:
 typedef char xrs_trace_size[sizeof(trace_t) == 144 && offsetof(trace_t, plane) == 40 && offsetof(trace_t, startdepth) == 104 ? 1 : -1];
-typedef char xrs_colbrush_size[sizeof(colbrushf_t) == 120 && offsetof(colbrushf_t, planes) == 40 && sizeof(colplanef_t) == 32 ? 1 : -1];
+typedef char xrs_colbrush_size[sizeof(colbrushf_t) == 120 && offsetof(colbrushf_t, planes) == 40 && sizeof(colplanef_t) == 32 && sizeof(colpointf_t) == 12 ? 1 : -1];
 typedef char xrs_texture_flags[offsetof(texture_t, currentmaterialflags) == 76 ? 1 : -1];
 void xrs_collision_traceline_brush(trace_t *trace, const float *linestart, const float *lineend, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
+void xrs_collision_tracebrush_brush(trace_t *trace, const colbrushf_t *trace_start, const colbrushf_t *trace_end, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
 void xrs_collision_tracepoint_brush(trace_t *trace, const float *point, const colbrushf_t *brush);
 void xrs_collision_traceline_triangle(trace_t *trace, const float *linestart, const float *lineend, const float *point0, const float *point1, const float *point2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge);
 #endif
@@ -585,6 +586,11 @@ void Collision_TraceBrushBrushFloat(trace_t *trace, const colbrushf_t *trace_sta
 	vec_t startdepth = 1;
 	vec3_t startdepthnormal;
 	const texture_t *starttexture = NULL;
+
+#ifdef XRS_RUST
+	xrs_collision_tracebrush_brush(trace, trace_start, trace_end, other_start, other_end, collision_impactnudge.value);
+	return;
+#endif
 
 	VectorClear(startdepthnormal);
 	Vector4Clear(newimpactplane);
