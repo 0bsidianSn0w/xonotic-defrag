@@ -74,6 +74,7 @@ typedef struct xrs_qcctx_s
 	const int *gc_enable;
 	// C side only
 	void *handle;
+	prvm_builtin_t *builtinof; // per function: its builtin, NULL for QuakeC functions (dense, unlike prog->functions)
 } xrs_qcctx_t;
 
 #define XRS_STATIC_ASSERT(c, m) typedef char xrs_assert_##m[(c) ? 1 : -1]
@@ -161,7 +162,15 @@ static int XRS_Warn(xrs_qcctx_t *c, int kind, int st, int extra)
 static void XRS_Builtin(xrs_qcctx_t *c, int fnum)
 {
 	prvm_prog_t *prog = c->prog;
-	mfunction_t *f = &prog->functions[fnum];
+	mfunction_t *f;
+	prvm_builtin_t b = c->builtinof[fnum];
+	if (b)
+	{
+		prog->xfunction->builtinsprofile++;
+		b(prog);
+		return;
+	}
+	f = &prog->functions[fnum];
 	if (f->first_statement < 0)
 	{
 		int builtinnumber = -f->first_statement;
@@ -320,6 +329,14 @@ void PRVM_Native_Load(prvm_prog_t *prog)
 	c->h_runaway = XRS_Runaway;
 	c->gc_enable = &prvm_garbagecollection_enable.integer;
 	c->handle = handle;
+	// the builtin of each function, looked up once (XRS_Builtin runs for every builtin call)
+	c->builtinof = (prvm_builtin_t *)Mem_Alloc(prog->progs_mempool, prog->numfunctions * sizeof(prvm_builtin_t));
+	for (i = 0; i < prog->numfunctions; i++)
+	{
+		int n = -prog->functions[i].first_statement;
+		if (n > 0 && n < prog->numbuiltins)
+			c->builtinof[i] = prog->builtins[n];
+	}
 	prog->native = c;
 }
 
