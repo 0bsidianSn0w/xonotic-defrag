@@ -990,6 +990,9 @@ typedef struct client_state_s
 
 	entity_t *entities;
 	entity_render_t *csqcrenderentities;
+	// xonotic-rs: 1 where csqcrenderentities[i].entitynumber may be nonzero (a superset), so the per-frame clear
+	// in VM_CL_R_AddEntities only touches the few entities that were drawn instead of every entity's struct
+	unsigned char *csqcrenderentities_drawn;
 	unsigned char *entities_active;
 	entity_t *static_entities;
 	cl_effect_t *effects;

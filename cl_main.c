@@ -169,6 +169,7 @@ void CL_ClearState(void)
 	cl.num_beams = 0;
 
 	cl.csqcrenderentities = NULL;
+	cl.csqcrenderentities_drawn = NULL;
 	cl.entities = (entity_t *)Mem_Alloc(cls.levelmempool, cl.max_entities * sizeof(entity_t));
 	cl.entities_active = (unsigned char *)Mem_Alloc(cls.levelmempool, cl.max_brushmodel_entities * sizeof(unsigned char));
 	cl.static_entities = (entity_t *)Mem_Alloc(cls.levelmempool, cl.max_static_entities * sizeof(entity_t));
@@ -336,6 +337,15 @@ void CL_ExpandCSQCRenderEntities(int num)
 		oldcsqcrenderentities = cl.csqcrenderentities;
 		cl.max_csqcrenderentities = (num & ~255) + 256;
 		cl.csqcrenderentities = (entity_render_t *)Mem_Alloc(cls.levelmempool, cl.max_csqcrenderentities * sizeof(entity_render_t));
+		{
+			unsigned char *olddrawn = cl.csqcrenderentities_drawn;
+			cl.csqcrenderentities_drawn = (unsigned char *)Mem_Alloc(cls.levelmempool, cl.max_csqcrenderentities);
+			if (olddrawn)
+			{
+				memcpy(cl.csqcrenderentities_drawn, olddrawn, oldmaxcsqcrenderentities);
+				Mem_Free(olddrawn);
+			}
+		}
 		if (oldcsqcrenderentities)
 		{
 			memcpy(cl.csqcrenderentities, oldcsqcrenderentities, oldmaxcsqcrenderentities * sizeof(entity_render_t));

@@ -805,13 +805,17 @@ static void VM_CL_R_AddEntities (prvm_prog_t *prog)
 	for(i=1;i<prog->num_edicts;i++)
 	{
 		// so we can easily check if CSQC entity #edictnum is currently drawn
-		cl.csqcrenderentities[i].entitynumber = 0;
+		// (xonotic-rs: only where it may be nonzero, the others are 0 already and stay out of the cache)
+		if (cl.csqcrenderentities_drawn[i])
+		{
+			cl.csqcrenderentities_drawn[i] = 0;
+			cl.csqcrenderentities[i].entitynumber = 0;
+		}
 		ed = &prog->edicts[i];
 		// most entities do nothing here, so nearly all of the time would be spent waiting for memory
 		if (i + 8 < prog->num_edicts)
 		{
 			prvm_vec_t *nextfields = prog->edicts[i + 8].fields.fp;
-			VM_PREFETCH(&cl.csqcrenderentities[i + 8].entitynumber);
 			VM_PREFETCH(nextfields + prog->fieldoffsets.think);
 			VM_PREFETCH(nextfields + prog->fieldoffsets.nextthink);
 			VM_PREFETCH(nextfields + prog->fieldoffsets.predraw);

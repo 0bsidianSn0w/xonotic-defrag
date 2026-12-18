@@ -330,6 +330,7 @@ qbool CSQC_AddRenderEdict(prvm_edict_t *ed, int edictnum)
 		entrender = cl.csqcrenderentities + edictnum;
 		r_refdef.scene.entities[r_refdef.scene.numentities++] = entrender;
 		entrender->entitynumber = edictnum + MAX_EDICTS;
+		cl.csqcrenderentities_drawn[edictnum] = 1;
 		//entrender->shadertime = 0; // shadertime was set by spawn()
 		entrender->flags = 0;
 		entrender->effects = 0;
