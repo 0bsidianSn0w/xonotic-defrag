@@ -1739,7 +1739,12 @@ static void SCR_DrawScreen (void)
 	SCR_DrawNetGraph ();
 #ifdef CONFIG_MENU
 	if(!scr_loading)
+	{
 		MR_Draw();
+		// xonotic-rs: the only visible difference from stock, on the main menu while not in a game
+		if (key_dest == key_menu && cls.state != ca_connected)
+			DrawQ_String(4, vid_conheight.integer - 12, "xonotic-rs", 0, 8, 8, 1, 1, 1, 0.5f, 0, NULL, true, FONT_DEFAULT);
+	}
 #endif
 	CL_DrawVideo();
 	R_Shadow_EditLights_DrawSelectedLightProperties();

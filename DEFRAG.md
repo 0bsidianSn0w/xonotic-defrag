@@ -18,6 +18,9 @@ Start it with `defrag/xonotic-defrag` (uses the game data in `/usr/share/xonotic
 | `cl_nettimesyncboundmode 0` works again (upstream issue 435) | `cl_parse.c` |
 | Upstream merge requests 166, 167, 169, 170, 171 (crash/memory safety, loading screen, flipped turning) | |
 | Link-time and profile-guided optimisation | `defrag/build.sh` |
+| xonotic-rs: QuakeC runs as native code (Rust crate `qcjit`, cached in `<userdir>/qcache`), `prvm_native 0` = interpreter | `prvm_native.c`, `prvm_exec.c` |
+| xonotic-rs: `prvm_statehash` debug cvar (per-frame client VM hash, deterministic clock while set) | `prvm_native.c`, `csprogs.c`, `cl_main.c`, `prvm_cmds.c` |
+| xonotic-rs: `sys_sleepspin` defaults to 1; "xonotic-rs" in the main menu's corner when not in a game | `sys_shared.c`, `cl_screen.c` |
 
 ## Settings the launcher applies
 
@@ -25,6 +28,9 @@ Start it with `defrag/xonotic-defrag` (uses the game data in `/usr/share/xonotic
 
 For very even input sampling set `cl_maxfps` a little below the fps you always reach (500 is a good
 start on a Ryzen 4650U). `cl_maxfps 0` gives the highest fps instead.
+
+`gl_maxframelatency 3` cost 14% fps uncapped on the real GPU (xdwc2026-5: 585 vs 679), because each fence
+wait drains Mesa's GL thread. It is worth it when the GPU is the limit, not when fps is far above refresh.
 
 Xonotic saves `r_viewfbo`, `gl_maxframelatency` and `sys_sleepspin` to `config.cfg`. The launcher keeps
 your original once as `~/.xonotic/data/config.cfg.before-defrag`.

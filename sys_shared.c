@@ -309,7 +309,7 @@ cvar_t sys_usenoclockbutbenchmark = {CF_SHARED, "sys_usenoclockbutbenchmark", "0
 cvar_t sys_libdir = {CF_READONLY | CF_SHARED, "sys_libdir", "", "Default engine library directory"};
 
 // these are not
-static cvar_t sys_sleepspin = {CF_CLIENT | CF_ARCHIVE, "sys_sleepspin", "0", "when cl_maxfps limits the framerate, busy-wait this many milliseconds at the end of each sleep instead of trusting the OS to wake up in time, samples input at very even intervals at the cost of some CPU time (1 is needed for full effect with normal process priority, max 2)"};
+static cvar_t sys_sleepspin = {CF_CLIENT | CF_ARCHIVE, "sys_sleepspin", "1", "(xonotic-rs: on by default, input lag) when cl_maxfps limits the framerate, busy-wait this many milliseconds at the end of each sleep instead of trusting the OS to wake up in time, samples input at very even intervals at the cost of some CPU time (1 is needed for full effect with normal process priority, max 2)"};
 static cvar_t sys_debugsleep = {CF_SHARED, "sys_debugsleep", "0", "write requested and attained sleep times to standard output, to be used with gnuplot"};
 static cvar_t sys_usesdlgetticks = {CF_SHARED, "sys_usesdlgetticks", "0", "use SDL_GetTicks() timer (low precision, for debugging)"};
 static cvar_t sys_usesdldelay = {CF_SHARED, "sys_usesdldelay", "0", "use SDL_Delay() (low precision, for debugging)"};
