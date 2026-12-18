@@ -470,6 +470,8 @@ typedef struct model_s
 	int				submodelsurfaces_end;
 	/// surface indices of model in an optimal draw order (submodelindex -> texture -> lightmap -> index)
 	int				*modelsurfaces_sorted; // same size as num_surfaces
+	int				*modelsurfaces_sortedpos; // xonotic-rs: inverse of modelsurfaces_sorted over this model's submodel range (R_DrawModelSurfaces, world only)
+	qbool			modelsurfaces_sortedpos_checked; // the above was tried (stays NULL if the range is not a permutation)
 	// range of collision brush numbers in this (sub)model
 	int				firstmodelbrush;
 	int				nummodelbrushes;

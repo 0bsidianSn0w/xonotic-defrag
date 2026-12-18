@@ -10128,6 +10128,89 @@ static void R_DrawDebugModel(void)
 
 int r_maxsurfacelist = 0;
 const msurface_t **r_surfacelist = NULL;
+/// xonotic-rs: sortedpos[j - start] = i where modelsurfaces_sorted[i] == j, if the range maps onto itself
+static void R_MakeSortedSurfacePositions(model_t *model)
+{
+	int i, start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
+	int *pos;
+	model->modelsurfaces_sortedpos_checked = true;
+	if (n <= 0 || !model->modelsurfaces_sorted)
+		return;
+	pos = (int *)Mem_Alloc(model->mempool, n * sizeof(int));
+	for (i = 0; i < n; i++)
+		pos[i] = -1;
+	for (i = 0; i < n; i++)
+	{
+		int j = model->modelsurfaces_sorted[start + i] - start;
+		if (j < 0 || j >= n || pos[j] >= 0)
+		{
+			Mem_Free(pos);
+			return;
+		}
+		pos[j] = i;
+	}
+	model->modelsurfaces_sortedpos = pos;
+}
+
+/// xonotic-rs: the visible world surfaces in modelsurfaces_sorted order, the same list as testing
+/// world_surfacevisible at every sorted position: the mostly-zero flags are scanned in order, the
+/// visible ones set a bit at their sorted position, and the bits are read back in order.
+static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
+{
+	static uint64_t *bits;
+	static int maxwords;
+	int start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
+	int words = (n + 63) >> 6, i, w, count = 0;
+	const unsigned char *visible = r_refdef.viewcache.world_surfacevisible + start;
+	if (maxwords < words)
+	{
+		if (bits)
+			Mem_Free(bits);
+		maxwords = words;
+		bits = (uint64_t *)Mem_Alloc(r_main_mempool, maxwords * sizeof(uint64_t));
+	}
+	memset(bits, 0, words * sizeof(uint64_t));
+	for (i = 0; i < n; i++)
+	{
+		if (i + 8 <= n)
+		{
+			uint64_t any;
+			memcpy(&any, visible + i, sizeof(any));
+			if (!any)
+			{
+				i += 7;
+				continue;
+			}
+		}
+		if (visible[i])
+		{
+			int p = model->modelsurfaces_sortedpos[i];
+			bits[p >> 6] |= (uint64_t)1 << (p & 63);
+		}
+	}
+	for (w = 0; w < words; w++)
+	{
+		uint64_t b = bits[w];
+		while (b)
+		{
+#if defined(__GNUC__) || defined(__clang__)
+			int p = (w << 6) + __builtin_ctzll(b);
+#else
+			int p = w << 6;
+			uint64_t t = b;
+			while (!(t & 1))
+			{
+				t >>= 1;
+				p++;
+			}
+#endif
+			b &= b - 1;
+			r_surfacelist[count++] = surfaces + model->modelsurfaces_sorted[start + p];
+		}
+	}
+	return count;
+}
+
 void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedepth, qbool depthonly, qbool debug, qbool prepass, qbool ui)
 {
 	int i, j, flagsmask;
@@ -10182,6 +10265,11 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 	if (ent == r_refdef.scene.worldentity)
 	{
 		// for the world entity, check surfacevisible
+		if (!model->modelsurfaces_sortedpos_checked)
+			R_MakeSortedSurfacePositions(model);
+		if (model->modelsurfaces_sortedpos)
+			numsurfacelist = R_VisibleSurfacesSorted(model, surfaces);
+		else
 		for (i = model->submodelsurfaces_start;i < model->submodelsurfaces_end;i++)
 		{
 			j = model->modelsurfaces_sorted[i];
