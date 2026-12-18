@@ -19,14 +19,16 @@ elif [ -d pgo ]; then
 else
 	echo "no pgo/ directory: building without profile data (run defrag/train.sh first for the fastest build)"
 fi
-# Rust parts (xonotic-rs, the repository this engine is a submodule of): native QuakeC. Without them the
+# Rust parts (xonotic-rs, the repository this engine is a submodule of). Without them the
 # engine is plain C and interprets QuakeC as before. XRS_DIR= (empty) forces a pure C build.
 xrs=${XRS_DIR-$root/..}
 lib_xrs=
-if [ -n "$xrs" ] && [ -f "$xrs/crates/qcjit/Cargo.toml" ]; then
-	(cd "$xrs" && nice cargo build --release -p qcjit) > build-rust.log 2>&1 || { tail -30 build-rust.log; exit 1; }
-	flags="$flags -DXRS_QC"
-	lib_xrs="$(cd "$xrs" && pwd)/target/release/libqcjit.a -lpthread -ldl -lm"
+# One static library (crates/xrs, which includes qcjit): XRS_QC enables native QuakeC, XRS_RUST compiles out
+# the C subsystems the library replaces (their C stays as the fallback and as the reference for its tests).
+if [ -n "$xrs" ] && [ -f "$xrs/crates/xrs/Cargo.toml" ]; then
+	(cd "$xrs" && nice cargo build --release -p xrs) > build-rust.log 2>&1 || { tail -30 build-rust.log; exit 1; }
+	flags="$flags -DXRS_QC -DXRS_RUST"
+	lib_xrs="$(cd "$xrs" && pwd)/target/release/libxrs.a -lpthread -ldl -lm"
 fi
 rm -rf build-obj
 nice make -j"$(nproc)" CPUOPTIMIZATIONS="$flags" LIB_XRS="$lib_xrs" ${STRIP:+STRIP=$STRIP} sdl-release > build.log 2>&1 || { tail -30 build.log; exit 1; }

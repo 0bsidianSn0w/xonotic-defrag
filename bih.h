@@ -88,6 +88,13 @@ typedef struct bih_s
 }
 bih_t;
 
+#ifdef XRS_RUST
+// layouts mirrored by crates/xrs/src/bih.rs
+typedef char bih_xrs_node_size[sizeof(bih_node_t) == 60 ? 1 : -1];
+typedef char bih_xrs_leaf_size[sizeof(bih_leaf_t) == 40 ? 1 : -1];
+typedef char bih_xrs_bih_size[sizeof(bih_t) == 88 ? 1 : -1];
+#endif
+
 int BIH_Build(bih_t *bih, int numleafs, bih_leaf_t *leafs, int maxnodes, bih_node_t *nodes, int *temp_leafsort, int *temp_leafsortscratch);
 
 int BIH_GetTriangleListForBox(const bih_t *bih, int maxtriangles, int *trianglelist_idx, int *trianglelist_surf, const float *mins, const float *maxs);

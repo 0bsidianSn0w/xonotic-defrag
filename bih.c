@@ -5,6 +5,10 @@
 #include <string.h>
 #include "bih.h"
 
+// xonotic-rs: replaced by crates/xrs/src/bih.rs when the Rust library is linked (XRS_RUST); kept as the pure C
+// fallback and as the reference its differential test compiles (crates/xrs/tests/bih_diff.rs)
+#ifndef XRS_RUST
+
 static int BIH_BuildNode(bih_t *bih, int numchildren, int *leaflist, float *totalmins, float *totalmaxs)
 {
 	int i;
@@ -214,3 +218,5 @@ int BIH_GetTriangleListForBox(const bih_t *bih, int maxtriangles, int *trianglel
 	BIH_GetTriangleListForBox_Node(bih, bih->rootnode, maxtriangles, trianglelist_idx, trianglelist_surf, &numtriangles, mins, maxs);
 	return numtriangles;
 }
+
+#endif // XRS_RUST
