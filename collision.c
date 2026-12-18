@@ -1436,9 +1436,19 @@ void Collision_BoundingBoxOfBrushTraceSegment(const colbrushf_t *start, const co
 
 //===========================================
 
+#ifdef XRS_RUST
+typedef char xrs_matrix_size[sizeof(matrix4x4_t) == 64 ? 1 : -1];
+void xrs_collision_translatebrush(const float *shift, colbrushf_t *brush);
+void xrs_collision_transformbrush(const matrix4x4_t *matrix, colbrushf_t *brush);
+#endif
+
 static void Collision_TranslateBrush(const vec3_t shift, colbrushf_t *brush)
 {
 	int i;
+#ifdef XRS_RUST
+	xrs_collision_translatebrush(shift, brush);
+	return;
+#endif
 	// now we can transform the data
 	for(i = 0; i < brush->numplanes; ++i)
 	{
@@ -1456,6 +1466,10 @@ static void Collision_TransformBrush(const matrix4x4_t *matrix, colbrushf_t *bru
 {
 	int i;
 	vec3_t v;
+#ifdef XRS_RUST
+	xrs_collision_transformbrush(matrix, brush);
+	return;
+#endif
 	// we're breaking any AABB properties here...
 	brush->isaabb = false;
 	brush->hasaabbplanes = false;
