@@ -924,6 +924,7 @@ static int RGBstring_to_colorindex(const char *str)
 	return ind | 0xf; // add costant alpha value
 }
 
+#ifndef XRS_RUST
 // NOTE: this function always draws exactly one character if maxwidth <= 0
 float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *maxlen, float w, float h, float sw, float sh, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt, float maxwidth)
 {
@@ -1080,6 +1081,16 @@ float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *max
 
 	return x;
 }
+#else
+// xonotic-rs: the text width loop is crates/xrs/src/text.rs; it reads the font structs below
+_Static_assert(sizeof(glyph_slot_t) == 44 && offsetof(glyph_slot_t, advance_x) == 36, "glyph_slot_t layout (xrs text.rs)");
+_Static_assert(sizeof(void *) != 8 || offsetof(ft2_font_map_t, glyphs) == 36, "ft2_font_map_t layout (xrs text.rs)");
+float xrs_draw_textwidth(const char *text, size_t *maxlen, float w, float h, float sw, float sh, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt, float maxwidth);
+float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *maxlen, float w, float h, float sw, float sh, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt, float maxwidth)
+{
+	return xrs_draw_textwidth(text, maxlen, w, h, sw, sh, outcolor, ignorecolorcodes, fnt, maxwidth);
+}
+#endif
 
 float DrawQ_Color[4];
 float DrawQ_String_Scale(float startx, float starty, const char *text, size_t maxlen, float w, float h, float sw, float sh, float basered, float basegreen, float baseblue, float basealpha, int flags, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt)
