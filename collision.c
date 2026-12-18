@@ -175,6 +175,16 @@ static void Collision_CalcEdgeDirsForPolygonBrushFloat(colbrushf_t *brush)
 		VectorSubtract(brush->points[i].v, brush->points[j].v, brush->edgedirs[j].v);
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: brushes are built by crates/xrs/src/brushbuild.rs (exact port); it allocates through this
+void *xrs_mem_alloc(void *pool, size_t size);
+void *xrs_mem_alloc(void *pool, size_t size)
+{
+	return Mem_Alloc((mempool_t *)pool, size);
+}
+colbrushf_t *xrs_collision_newbrushfromplanes(void *mempool, int numoriginalplanes, const colplanef_t *originalplanes, int supercontents, int q3surfaceflags, const texture_t *texture, int hasaabbplanes);
+#endif
+
 colbrushf_t *Collision_NewBrushFromPlanes(mempool_t *mempool, int numoriginalplanes, const colplanef_t *originalplanes, int supercontents, int q3surfaceflags, const texture_t *texture, int hasaabbplanes)
 {
 	// TODO: planesbuf could be replaced by a remapping table
@@ -199,6 +209,12 @@ colbrushf_t *Collision_NewBrushFromPlanes(mempool_t *mempool, int numoriginalpla
 	memset(elementsbuf, 0, sizeof(elementsbuf));
 	memset(polypointbuf, 0, sizeof(polypointbuf));
 	memset(p, 0, sizeof(p));
+#endif
+#ifdef XRS_RUST
+	brush = xrs_collision_newbrushfromplanes(mempool, numoriginalplanes, originalplanes, supercontents, q3surfaceflags, texture, hasaabbplanes);
+	if (brush)
+		Collision_ValidateBrush(brush);
+	return brush;
 #endif
 
 	// check if there are too many planes and skip the brush
