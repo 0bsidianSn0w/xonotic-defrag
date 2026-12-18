@@ -21,6 +21,10 @@ Start it with `defrag/xonotic-defrag` (uses the game data in `/usr/share/xonotic
 | xonotic-rs: QuakeC runs as native code (Rust crate `qcjit`, cached in `<userdir>/qcache`), `prvm_native 0` = interpreter | `prvm_native.c`, `prvm_exec.c` |
 | xonotic-rs: `prvm_statehash` debug cvar (per-frame client VM hash, deterministic clock while set) | `prvm_native.c`, `csprogs.c`, `cl_main.c`, `prvm_cmds.c` |
 | xonotic-rs: `sys_sleepspin` defaults to 1; "xonotic-rs" in the main menu's corner when not in a game | `sys_shared.c`, `cl_screen.c` |
+| xonotic-rs: `r_shotframes` (TGA of chosen frames, pixel gate) | `cl_screen.c` |
+| xonotic-rs: render entity markers cleared only where set | `clvm_cmds.c`, `csprogs.c`, `cl_main.c` |
+| xonotic-rs: `prvm_fieldorder`: think/nextthink/predraw/drawmask share a cache line | `prvm_fieldorder.c` |
+| xonotic-rs: `r_bufferdata_persistent`: per-frame vertex/index/uniform data via persistently mapped buffers (no per-upload GL calls, no 5 ms buffer frees) | `gl_rmain.c`, `gl_backend.c`, `vid_shared.c` |
 
 ## Settings the launcher applies
 
