@@ -284,6 +284,8 @@ void (GLAPIENTRY *qglEndQuery)(GLenum target);
 GLsync (GLAPIENTRY *qglFenceSync)(GLenum condition, GLbitfield flags);
 GLenum (GLAPIENTRY *qglClientWaitSync)(GLsync sync, GLbitfield flags, GLuint64 timeout);
 void (GLAPIENTRY *qglDeleteSync)(GLsync sync);
+void (GLAPIENTRY *qglBufferStorage)(GLenum target, GLsizeiptr size, const void *data, GLbitfield flags);
+void *(GLAPIENTRY *qglMapBufferRange)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
 void (GLAPIENTRY *qglFinish)(void);
 void (GLAPIENTRY *qglFlush)(void);
 void (GLAPIENTRY *qglGenBuffers) (GLsizei n, GLuint *buffers);
@@ -482,6 +484,7 @@ static glfunction_t openglfuncs[] =
 	{"core", "glFenceSync", (void **) &qglFenceSync},
 	{"core", "glClientWaitSync", (void **) &qglClientWaitSync},
 	{"core", "glDeleteSync", (void **) &qglDeleteSync},
+	{"core", "glMapBufferRange", (void **) &qglMapBufferRange},
 	{"core", "glFinish", (void **) &qglFinish},
 	{"core", "glFlush", (void **) &qglFlush},
 	{"core", "glFramebufferRenderbuffer", (void **) &qglFramebufferRenderbuffer},
@@ -628,6 +631,7 @@ static glfunction_t openglfuncs[] =
 	{"core", "glVertexAttribPointer", (void **) &qglVertexAttribPointer},
 	{"core", "glViewport", (void **) &qglViewport},
 	{"glBindFragDataLocation", "glBindFragDataLocation", (void **) &qglBindFragDataLocation}, // optional (no preference)
+	{"GL_ARB_buffer_storage", "glBufferStorage", (void **)&qglBufferStorage},
 	{"GL_ARB_debug_output", "glDebugMessageControlARB", (void **)&qglDebugMessageControlARB},
 	{"GL_ARB_debug_output", "glDebugMessageInsertARB", (void **)&qglDebugMessageInsertARB},
 	{"GL_ARB_debug_output", "glDebugMessageCallbackARB", (void **)&qglDebugMessageCallbackARB},
@@ -778,12 +782,16 @@ void GL_Setup(void)
 	vid.support.ext_texture_srgb = true; // GL3 core, but not GLES2
 #endif
 	vid.support.arb_debug_output = GL_CheckExtension("GL_ARB_debug_output", "-nogldebugoutput", false);
+#ifndef USE_GLES2
+	vid.support.arb_buffer_storage = GL_CheckExtension("GL_ARB_buffer_storage", "-nobufferstorage", false);
+#endif
 	vid.allowalphatocoverage = false;
 
 // COMMANDLINEOPTION: GL: -noanisotropy disables GL_EXT_texture_filter_anisotropic (allows higher quality texturing)
 // COMMANDLINEOPTION: GL: -nos3tc disables GL_EXT_texture_compression_s3tc (which allows use of .dds texture caching)
 // COMMANDLINEOPTION: GL: -notexture4 disables GL_AMD_texture_texture4 (which provides fetch4 sampling)
 // COMMANDLINEOPTION: GL: -notexturegather disables GL_ARB_texture_gather (which provides fetch4 sampling)
+// COMMANDLINEOPTION: GL: -nobufferstorage disables GL_ARB_buffer_storage (persistently mapped streaming buffers, r_bufferdata_persistent)
 // COMMANDLINEOPTION: GL: -nogldebugoutput disables GL_ARB_debug_output (which provides the gl_debug feature, if enabled)
 
 #ifdef WIN32

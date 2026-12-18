@@ -1932,6 +1932,59 @@ r_meshbuffer_t *R_Mesh_CreateMeshBuffer(const void *data, size_t size, const cha
 	return buffer;
 }
 
+/// xonotic-rs: a buffer with immutable storage, mapped for writing once for its whole life (GL_ARB_buffer_storage).
+/// Writes through buffer->mapped are seen by commands issued after them; the caller must not overwrite data the
+/// GPU may still read (see R_BufferData_Store). NULL when not supported.
+r_meshbuffer_t *R_Mesh_CreateStreamBuffer(size_t size, const char *name, qbool isindexbuffer, qbool isuniformbuffer, qbool isindex16)
+{
+#ifndef USE_GLES2
+	r_meshbuffer_t *buffer;
+	int target;
+	const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+	if (vid.renderpath != RENDERPATH_GL32 || !vid.support.arb_buffer_storage || !qglBufferStorage || !qglMapBufferRange)
+		return NULL;
+	buffer = (r_meshbuffer_t *)Mem_ExpandableArray_AllocRecord(&gl_state.meshbufferarray);
+	memset(buffer, 0, sizeof(*buffer));
+	buffer->size = size;
+	buffer->isindexbuffer = isindexbuffer;
+	buffer->isuniformbuffer = isuniformbuffer;
+	buffer->isdynamic = true;
+	buffer->isindex16 = isindex16;
+	dp_strlcpy(buffer->name, name, sizeof(buffer->name));
+	CHECKGLERROR
+	qglGenBuffers(1, (GLuint *)&buffer->bufferobject);CHECKGLERROR
+	if (isuniformbuffer)
+	{
+		GL_BindUBO(buffer->bufferobject);
+		target = GL_UNIFORM_BUFFER;
+	}
+	else if (isindexbuffer)
+	{
+		GL_BindEBO(buffer->bufferobject);
+		target = GL_ELEMENT_ARRAY_BUFFER;
+	}
+	else
+	{
+		GL_BindVBO(buffer->bufferobject);
+		target = GL_ARRAY_BUFFER;
+	}
+	qglBufferStorage(target, size, NULL, flags);
+	buffer->mapped = qglGetError() == GL_NO_ERROR ? qglMapBufferRange(target, 0, size, flags) : NULL;
+	if (isuniformbuffer)
+		GL_BindUBO(0);
+	if (!buffer->mapped)
+	{
+		while (qglGetError() != GL_NO_ERROR)
+			;
+		R_Mesh_DestroyMeshBuffer(buffer);
+		return NULL;
+	}
+	return buffer;
+#else
+	return NULL;
+#endif
+}
+
 void R_Mesh_UpdateMeshBuffer(r_meshbuffer_t *buffer, const void *data, size_t size, qbool subdata, size_t offset)
 {
 	if (!buffer)

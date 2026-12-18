@@ -49,6 +49,7 @@ typedef struct viddef_support_s
 	qbool ext_texture_filter_anisotropic;
 	qbool ext_texture_srgb;
 	qbool arb_debug_output;
+	qbool arb_buffer_storage; // xonotic-rs: persistently mapped streaming buffers
 }
 viddef_support_t;
 

@@ -77,6 +77,7 @@ typedef struct r_meshbuffer_s
 	qbool isuniformbuffer;
 	qbool isdynamic;
 	qbool isindex16;
+	void *mapped; // xonotic-rs: persistent write mapping of the whole buffer (R_Mesh_CreateStreamBuffer), else NULL
 	char name[MAX_QPATH];
 }
 r_meshbuffer_t;

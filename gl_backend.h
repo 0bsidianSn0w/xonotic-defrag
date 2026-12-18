@@ -78,6 +78,7 @@ void R_Mesh_Finish(void);
 
 // vertex buffer and index buffer creation/updating/freeing
 r_meshbuffer_t *R_Mesh_CreateMeshBuffer(const void *data, size_t size, const char *name, qbool isindexbuffer, qbool isuniformbuffer, qbool isdynamic, qbool isindex16);
+r_meshbuffer_t *R_Mesh_CreateStreamBuffer(size_t size, const char *name, qbool isindexbuffer, qbool isuniformbuffer, qbool isindex16);
 void R_Mesh_UpdateMeshBuffer(r_meshbuffer_t *buffer, const void *data, size_t size, qbool subdata, size_t offset);
 void R_Mesh_DestroyMeshBuffer(r_meshbuffer_t *buffer);
 void GL_Mesh_ListVBOs(qbool printeach);

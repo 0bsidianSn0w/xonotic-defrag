@@ -246,6 +246,7 @@ cvar_t r_glsl_vertextextureblend_usebothalphas = {CF_CLIENT | CF_ARCHIVE, "r_gls
 
 // FIXME: This cvar would grow to a ridiculous size after several launches and clean exits when used during surface sorting.
 cvar_t r_framedatasize = {CF_CLIENT | CF_ARCHIVE, "r_framedatasize", "0.5", "size of renderer data cache used during one frame (for skeletal animation caching, light processing, etc)"};
+cvar_t r_bufferdata_persistent = {CF_CLIENT, "r_bufferdata_persistent", "1", "xonotic-rs: stream per-frame vertex/index/uniform data through persistently mapped buffers (GL_ARB_buffer_storage) instead of glBufferData/glBufferSubData; removes the per-upload driver calls and the stalls when the driver frees orphaned buffers, no visible change. 0 = upstream path"};
 cvar_t r_buffermegs[R_BUFFERDATA_COUNT] =
 {
 	{CF_CLIENT | CF_ARCHIVE, "r_buffermegs_vertex", "4", "vertex buffer size for one frame"},
@@ -3401,6 +3402,7 @@ void GL_Main_Init(void)
 	Cvar_RegisterVariable(&r_framedatasize);
 	for (i = 0;i < R_BUFFERDATA_COUNT;i++)
 		Cvar_RegisterVariable(&r_buffermegs[i]);
+	Cvar_RegisterVariable(&r_bufferdata_persistent);
 	Cvar_RegisterVariable(&r_batch_dynamicbuffer);
 	Cvar_RegisterVariable(&r_q1bsp_lightmap_updates_enabled);
 	Cvar_RegisterVariable(&r_q1bsp_lightmap_updates_combine);
@@ -3609,11 +3611,152 @@ r_bufferdata_buffer_t;
 static int r_bufferdata_cycle = 0; // incremented and wrapped each frame
 static r_bufferdata_buffer_t *r_bufferdata_buffer[R_BUFFERDATA_CYCLE][R_BUFFERDATA_COUNT];
 
+/*
+xonotic-rs: streaming through persistently mapped buffers.
+
+Each buffer is filled front to back across as many frames as it holds (one 4 MB vertex buffer holds dozens of
+frames), so uploads are a memcpy with no GL call. A full buffer is retired; at the end of that frame it gets
+a fence, after every command that can read it, and it is written again only once that fence has signalled.
+The CPU never waits for the GPU: when no retired buffer is free yet, another buffer is made (up to
+R_STREAM_MAX per type; past that the oldest one is waited for, a case that needs a GPU many frames behind).
+*/
+#define R_STREAM_MAX 16
+typedef struct r_stream_s
+{
+	r_meshbuffer_t *buffer; // buffer->mapped is the write pointer base
+	size_t current; // bytes in use
+	GLsync fence; // set at the end of the frame it was retired in; free again once signalled
+	qbool retired; // full, gets its fence at the end of this frame
+}
+r_stream_t;
+static r_stream_t r_stream[R_BUFFERDATA_COUNT][R_STREAM_MAX];
+static int r_stream_count[R_BUFFERDATA_COUNT];
+static int r_stream_current[R_BUFFERDATA_COUNT] = {-1, -1, -1, -1};
+
+static void R_Stream_Reset(void)
+{
+	int type, i;
+	for (type = 0; type < R_BUFFERDATA_COUNT; type++)
+	{
+		for (i = 0; i < r_stream_count[type]; i++)
+		{
+			r_stream_t *st = &r_stream[type][i];
+			if (st->fence)
+				qglDeleteSync(st->fence);
+			R_Mesh_DestroyMeshBuffer(st->buffer);
+			memset(st, 0, sizeof(*st));
+		}
+		r_stream_count[type] = 0;
+		r_stream_current[type] = -1;
+	}
+}
+
+/// end of frame: fence the buffers retired this frame
+static void R_Stream_EndFrame(void)
+{
+	int type, i;
+	for (type = 0; type < R_BUFFERDATA_COUNT; type++)
+	{
+		for (i = 0; i < r_stream_count[type]; i++)
+		{
+			r_stream_t *st = &r_stream[type][i];
+			if (st->retired)
+			{
+				st->fence = qglFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+				st->retired = false;
+				if (!st->fence) // can't know when it is free: drop it (GL keeps the storage while in use)
+				{
+					R_Mesh_DestroyMeshBuffer(st->buffer);
+					*st = r_stream[type][--r_stream_count[type]];
+					memset(&r_stream[type][r_stream_count[type]], 0, sizeof(*st));
+					if (r_stream_current[type] == r_stream_count[type])
+						r_stream_current[type] = i;
+					i--;
+				}
+			}
+		}
+	}
+}
+
+static qbool R_Stream_Signalled(r_stream_t *st, GLuint64 timeout)
+{
+	GLenum r;
+	if (!st->fence)
+		return true;
+	r = qglClientWaitSync(st->fence, timeout ? GL_SYNC_FLUSH_COMMANDS_BIT : 0, timeout);
+	if (r != GL_ALREADY_SIGNALED && r != GL_CONDITION_SATISFIED)
+		return false;
+	qglDeleteSync(st->fence);
+	st->fence = NULL;
+	st->current = 0;
+	return true;
+}
+
+/// a buffer of this type with room for minsize bytes, -1 when none can be had
+static int R_Stream_Acquire(r_bufferdata_type_t type, size_t minsize)
+{
+	static const char *names[R_BUFFERDATA_COUNT] = {"streamvertex", "streamindex16", "streamindex32", "streamuniform"};
+	int i, oldest = -1;
+	size_t size;
+	r_meshbuffer_t *b;
+	for (i = 0; i < r_stream_count[type]; i++)
+	{
+		r_stream_t *st = &r_stream[type][i];
+		if (i == r_stream_current[type] || st->retired || st->buffer->size < minsize)
+			continue;
+		if (R_Stream_Signalled(st, 0))
+			return i;
+		if (oldest < 0) // one in flight, for the case that all are
+			oldest = i;
+	}
+	if (r_stream_count[type] < R_STREAM_MAX)
+	{
+		size = (size_t)(bound(0.25f, r_buffermegs[type].value, 256.0f) * 1024 * 1024);
+		while (size < minsize)
+			size *= 2;
+		b = R_Mesh_CreateStreamBuffer(size, names[type], type == R_BUFFERDATA_INDEX16 || type == R_BUFFERDATA_INDEX32, type == R_BUFFERDATA_UNIFORM, type == R_BUFFERDATA_INDEX16);
+		if (!b)
+			return -1;
+		i = r_stream_count[type]++;
+		memset(&r_stream[type][i], 0, sizeof(r_stream[type][i]));
+		r_stream[type][i].buffer = b;
+		return i;
+	}
+	// every buffer is in flight: wait for the oldest (needs the GPU R_STREAM_MAX buffers behind)
+	if (oldest >= 0 && R_Stream_Signalled(&r_stream[type][oldest], 1000000000ull))
+		return oldest;
+	return -1;
+}
+
+/// stores data in a stream buffer; NULL when streaming is not available (the caller uses the upstream path)
+static r_meshbuffer_t *R_Stream_Store(size_t datasize, size_t padsize, const void *data, r_bufferdata_type_t type, int *returnbufferoffset)
+{
+	int cur = r_stream_current[type];
+	r_stream_t *st;
+	if (cur < 0 || r_stream[type][cur].current + padsize > r_stream[type][cur].buffer->size)
+	{
+		if (cur >= 0)
+			r_stream[type][cur].retired = true;
+		cur = r_stream_current[type] = R_Stream_Acquire(type, padsize);
+		if (cur < 0)
+			return NULL;
+	}
+	st = &r_stream[type][cur];
+	if (data)
+		memcpy((unsigned char *)st->buffer->mapped + st->current, data, datasize);
+	*returnbufferoffset = (int)st->current;
+	st->current += padsize;
+	r_refdef.stats[r_stat_bufferdatacurrent_vertex + type] = max(r_refdef.stats[r_stat_bufferdatacurrent_vertex + type], (int)st->current);
+	r_refdef.stats[r_stat_bufferdatasize_vertex + type] = max(r_refdef.stats[r_stat_bufferdatasize_vertex + type], (int)st->buffer->size);
+	return st->buffer;
+}
+
 /// frees all dynamic buffers
 void R_BufferData_Reset(void)
 {
 	int cycle, type;
 	r_bufferdata_buffer_t **p, *mem;
+	R_Stream_Reset();
 	for (cycle = 0;cycle < R_BUFFERDATA_CYCLE;cycle++)
 	{
 		for (type = 0;type < R_BUFFERDATA_COUNT;type++)
@@ -3679,6 +3822,7 @@ void R_BufferData_NewFrame(void)
 {
 	int type;
 	r_bufferdata_buffer_t **p, *mem;
+	R_Stream_EndFrame();
 	// cycle to the next frame's buffers
 	r_bufferdata_cycle = (r_bufferdata_cycle + 1) % R_BUFFERDATA_CYCLE;
 	// if we ran out of space on the last time we used these buffers, free the old memory now
@@ -3718,6 +3862,13 @@ r_meshbuffer_t *R_BufferData_Store(size_t datasize, const void *data, r_bufferda
 		padsize = (datasize + r_uniformbufferalignment - 1) & ~(r_uniformbufferalignment - 1);
 	else
 		padsize = (datasize + 15) & ~15;
+
+	if (r_bufferdata_persistent.integer && vid.support.arb_buffer_storage)
+	{
+		r_meshbuffer_t *b = R_Stream_Store(datasize, padsize, data, type, returnbufferoffset);
+		if (b)
+			return b;
+	}
 
 	// if we ran out of space in this buffer we must allocate a new one
 	if (!r_bufferdata_buffer[r_bufferdata_cycle][type] || r_bufferdata_buffer[r_bufferdata_cycle][type]->current + padsize > r_bufferdata_buffer[r_bufferdata_cycle][type]->size)

@@ -61,6 +61,18 @@ typedef char GLchar;
 typedef unsigned long long GLuint64;
 typedef struct __GLsync *GLsync;
 #define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
+// xonotic-rs: GL_ARB_buffer_storage / GL 3.0 map range
+#ifndef GL_MAP_WRITE_BIT
+#define GL_MAP_WRITE_BIT 0x0002
+#endif
+#ifndef GL_MAP_PERSISTENT_BIT
+#define GL_MAP_PERSISTENT_BIT 0x0040
+#define GL_MAP_COHERENT_BIT 0x0080
+#endif
+#ifndef GL_ALREADY_SIGNALED
+#define GL_ALREADY_SIGNALED 0x911A
+#define GL_CONDITION_SATISFIED 0x911C
+#endif
 #define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
 typedef ptrdiff_t GLintptr;
 typedef ptrdiff_t GLsizeiptr;
@@ -682,6 +694,8 @@ extern void (GLAPIENTRY *qglEndQuery)(GLenum target);
 extern GLsync (GLAPIENTRY *qglFenceSync)(GLenum condition, GLbitfield flags);
 extern GLenum (GLAPIENTRY *qglClientWaitSync)(GLsync sync, GLbitfield flags, GLuint64 timeout);
 extern void (GLAPIENTRY *qglDeleteSync)(GLsync sync);
+extern void (GLAPIENTRY *qglBufferStorage)(GLenum target, GLsizeiptr size, const void *data, GLbitfield flags); // xonotic-rs, GL_ARB_buffer_storage
+extern void *(GLAPIENTRY *qglMapBufferRange)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
 extern void (GLAPIENTRY *qglFinish)(void);
 extern void (GLAPIENTRY *qglFlush)(void);
 extern void (GLAPIENTRY *qglGenBuffers) (GLsizei n, GLuint *buffers);
