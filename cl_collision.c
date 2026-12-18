@@ -2,6 +2,67 @@
 #include "quakedef.h"
 #include "cl_collision.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: the client traces are crates/xrs/src/cltrace.rs (exact port, differential test); the layouts and
+// constants it relies on:
+_Static_assert(sizeof(client_state_t) == 2276264, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(entity_t) == 1440, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(entity_render_t) == 808, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(scoreboard_t) == 1576, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(prvm_edict_t) == 32, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(prvm_prog_t) == 377208, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(struct edict_engineprivate_s) == 904, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(world_t) == 393536, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, worldmodel) == 1757880, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, num_brushmodel_entities) == 1792608, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, brushmodel_entities) == 1792576, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, entities) == 1792504, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, entities_active) == 1792528, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, maxclients) == 1757772, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, playerentity) == 1757768, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, scores) == 1759336, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, playerstandmins) == 1792412, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, playerstandmaxs) == 1792424, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(client_state_t, world) == 1882672, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_t, render) == 632, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, matrix) == 0, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, inversematrix) == 64, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, model) == 144, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, mins) == 296, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, maxs) == 308, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, frameblend) == 320, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(entity_render_t, skeleton) == 384, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(scoreboard_t, name) == 0, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(scoreboard_t, frags) == 128, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_edict_t, free) == 0, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_edict_t, priv) == 16, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_edict_t, fields) == 24, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_t, max_edicts) == 375500, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_t, edicts) == 375512, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_t, fieldoffsets) == 375540, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(struct edict_engineprivate_s, frameblend) == 824, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(struct edict_engineprivate_s, skeleton) == 888, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(model_t, brush) == 1168, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(sizeof(prvm_prog_list) / sizeof(prvm_prog_list[0]) == 3, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, solid) == 648, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, owner) == 560, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, clipgroup) == 200, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, mins) == 488, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, maxs) == 480, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, flags) == 328, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, origin) == 556, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, angles) == 72, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(prvm_prog_fieldoffsets_t, dphitcontentsmask) == 296, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(offsetof(struct model_brush_s, RoundUpToHullSize) == 360, "layout crates/xrs/src/cltrace.rs relies on");
+_Static_assert(MAX_EDICTS == 32768 && PRVM_PROG_CLIENT == 1 && FL_MONSTER == 32, "constants cltrace.rs relies on");
+_Static_assert(SOLID_TRIGGER == 1 && SOLID_BBOX == 2 && SOLID_SLIDEBOX == 3 && SOLID_BSP == 4 && SOLID_CORPSE == 5, "constants cltrace.rs relies on");
+_Static_assert(MOVE_NOMONSTERS == 1 && MOVE_MISSILE == 2 && MOVE_WORLDONLY == 3 && MOVE_HITMODEL == 4, "constants cltrace.rs relies on");
+_Static_assert(SUPERCONTENTS_SOLID == 1 && SUPERCONTENTS_BODY == 0x20 && SUPERCONTENTS_CORPSE == 0x40 && SUPERCONTENTS_PLAYERCLIP == 0x100 && SUPERCONTENTS_MONSTERCLIP == 0x200, "constants cltrace.rs relies on");
+_Static_assert(sizeof(prvm_vec_t) == 4 && sizeof(prvm_int_t) == 4, "cltrace.rs reads fields as float and int");
+void xrs_cl_trace(trace_t *out, int mode, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities, qbool hitsurfaces);
+int xrs_cl_generic_hit_supercontents_mask(const prvm_edict_t *passedict);
+#endif
+
 float CL_SelectTraceLine(const vec3_t start, const vec3_t end, vec3_t impact, vec3_t normal, int *hitent, entity_render_t *ignoreent)
 {
 	float maxfrac;
@@ -174,6 +235,9 @@ void CL_LinkEdict(prvm_edict_t *ent)
 
 int CL_GenericHitSuperContentsMask(const prvm_edict_t *passedict)
 {
+#ifdef XRS_RUST
+	return xrs_cl_generic_hit_supercontents_mask(passedict);
+#endif
 	prvm_prog_t *prog = CLVM_prog;
 	if (passedict)
 	{
@@ -205,6 +269,13 @@ CL_Move
 */
 trace_t CL_TracePoint(const vec3_t start, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities)
 {
+#ifdef XRS_RUST
+	{
+		trace_t t;
+		xrs_cl_trace(&t, 0, start, start, start, start, type, passedict, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, 0, hitnetworkbrushmodels, hitnetworkplayers, hitnetworkentity, hitcsqcentities, false);
+		return t;
+	}
+#endif
 	prvm_prog_t *prog = CLVM_prog;
 	int i, bodysupercontents;
 	int passedictprog;
@@ -426,6 +497,13 @@ CL_TraceLine
 */
 trace_t CL_TraceLine(const vec3_t start, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities, qbool hitsurfaces)
 {
+#ifdef XRS_RUST
+	{
+		trace_t t;
+		xrs_cl_trace(&t, 1, start, start, start, end, type, passedict, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend, hitnetworkbrushmodels, hitnetworkplayers, hitnetworkentity, hitcsqcentities, hitsurfaces);
+		return t;
+	}
+#endif
 	prvm_prog_t *prog = CLVM_prog;
 	int i, bodysupercontents;
 	int passedictprog;
@@ -650,6 +728,13 @@ CL_Move
 */
 trace_t CL_TraceBox(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities)
 {
+#ifdef XRS_RUST
+	{
+		trace_t t;
+		xrs_cl_trace(&t, 2, start, mins, maxs, end, type, passedict, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend, hitnetworkbrushmodels, hitnetworkplayers, hitnetworkentity, hitcsqcentities, false);
+		return t;
+	}
+#endif
 	prvm_prog_t *prog = CLVM_prog;
 	vec3_t hullmins, hullmaxs;
 	int i, bodysupercontents;
