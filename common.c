@@ -171,6 +171,7 @@ Wrapped lines get the isContinuation flag set and are continuationWidth less wid
 The sum of the return values of the processLine function will be returned.
 ==============
 */
+#ifndef XRS_RUST
 int COM_Wordwrap(const char *string, size_t length, float continuationWidth, float maxWidth, COM_WordWidthFunc_t wordWidth, void *passthroughCW, COM_LineProcessorFunc processLine, void *passthroughPL)
 {
 	// Logic is as follows:
@@ -451,6 +452,14 @@ int COM_Wordwrap(const char *string, size_t length, float continuationWidth, flo
 	return result;
 */
 }
+#else
+// xonotic-rs: COM_Wordwrap is crates/xrs/src/text.rs (xrs_com_wordwrap)
+int xrs_com_wordwrap(const char *string, size_t length, float continuationWidth, float maxWidth, COM_WordWidthFunc_t wordWidth, void *passthroughCW, COM_LineProcessorFunc processLine, void *passthroughPL);
+int COM_Wordwrap(const char *string, size_t length, float continuationWidth, float maxWidth, COM_WordWidthFunc_t wordWidth, void *passthroughCW, COM_LineProcessorFunc processLine, void *passthroughPL)
+{
+	return xrs_com_wordwrap(string, length, continuationWidth, maxWidth, wordWidth, passthroughCW, processLine, passthroughPL);
+}
+#endif
 
 /*
 ==============
