@@ -1,16 +1,18 @@
 /*
-prvm_fieldorder.c (xonotic-rs): moves a few entity fields that the engine reads for every entity every frame
-next to each other, so each entity costs one cache miss instead of several.
+prvm_fieldorder.c (xonotic-rs): renumbers a client program's entity fields at load so the fields read together
+sit in the same cache lines. Each entity's fields are one record (2640 fields, 10.5 KB, in csprogs), far too
+large to stay in the cache, so which fields share a 64-byte line decides how many misses a loop over entities
+costs.
 
-Each entity's fields are one record (2640 fields, 10.5 KB, in csprogs), far too large to stay in the cache.
-VM_CL_R_AddEntities reads drawmask, predraw and think (nextthink when think is set) of all ~3000 CSQC entities
-every frame; upstream they sit in two different 64-byte lines. This swaps think and nextthink with two plain
-fields that share an aligned 16-byte block with drawmask and predraw.
+prvm_fieldorder 1: VM_CL_R_AddEntities reads drawmask, predraw and think (nextthink when think is set) of all
+~3000 CSQC entities every frame; upstream they sit in two lines. Think and nextthink are swapped with two plain
+fields of the 16-byte block holding drawmask and predraw.
+Tried and dropped: also ordering all other fields by how many statements read them was 6% slower, because
+upstream declaration order already keeps fields that are used together (same module) in the same lines.
 
 QuakeC only copies, compares and dereferences field references, so renumbering every field reference the same
-way cannot change behaviour. The swap is skipped (nothing changes) when any check fails: a field is missing or
-is part of a vector, or an untyped constant holds one of the slot numbers involved, so it cannot be told apart
-from a field reference.
+way cannot change behaviour. Nothing changes when a check fails: a field is missing or is part of a vector, or
+an untyped constant holds a slot number that moves, so it can't be told apart from a field reference.
 */
 #include "quakedef.h"
 #include "progsvm.h"
@@ -38,69 +40,84 @@ static int FieldOrder_Find(prvm_prog_t *prog, const char *name, int *type)
 	return -1;
 }
 
-/// true when slot is a whole field on its own: no vector covers it
-static qbool FieldOrder_Single(prvm_prog_t *prog, int slot)
+/// group[slot] = first slot of the field the slot belongs to (vectors span 3 slots, everything else 1)
+static int *FieldOrder_Groups(prvm_prog_t *prog)
 {
-	int i;
+	int i, n = prog->entityfields;
+	int *group = (int *)Mem_Alloc(tempmempool, n * sizeof(int));
+	for (i = 0; i < n; i++)
+		group[i] = i;
 	for (i = 0; i < prog->numfielddefs; i++)
 	{
 		int o = prog->fielddefs[i].ofs;
-		if ((prog->fielddefs[i].type & ~DEF_SAVEGLOBAL) == ev_vector && slot >= o && slot <= o + 2)
-			return false;
+		if ((prog->fielddefs[i].type & ~DEF_SAVEGLOBAL) == ev_vector && o > 0 && o + 2 < n)
+			group[o + 1] = group[o + 2] = group[o];
 	}
-	return slot > 0 && slot < prog->entityfields;
+	return group;
 }
 
-void PRVM_FieldOrder_Apply(prvm_prog_t *prog)
+static qbool FieldOrder_Single(const int *group, int n, int slot)
 {
-	int t_think, t_nextthink, t_predraw, t_drawmask;
-	int think, nextthink, predraw, drawmask, block, i, k, nswap = 0;
-	int from[2], to[2], *map;
-	unsigned char *isfieldglobal;
+	return slot > 0 && slot < n && group[slot] == slot && (slot + 1 >= n || group[slot + 1] != slot);
+}
 
-	prog->fieldorder_inv = NULL;
-	prog->fieldorder_isref = NULL;
-	if (!prvm_fieldorder.integer || prog != CLVM_prog)
-		return;
-
-	think = FieldOrder_Find(prog, "think", &t_think);
-	nextthink = FieldOrder_Find(prog, "nextthink", &t_nextthink);
-	predraw = FieldOrder_Find(prog, "predraw", &t_predraw);
-	drawmask = FieldOrder_Find(prog, "drawmask", &t_drawmask);
+/// swap think/nextthink into the 16-byte block of drawmask/predraw; false when not possible
+static qbool FieldOrder_PlanSwap(prvm_prog_t *prog, const int *group, int *map)
+{
+	int t, think, nextthink, predraw, drawmask, block, i, k = 0, nswap = 0, n = prog->entityfields;
+	int from[2], to[2];
+	think = FieldOrder_Find(prog, "think", &t);
+	nextthink = FieldOrder_Find(prog, "nextthink", &t);
+	predraw = FieldOrder_Find(prog, "predraw", &t);
+	drawmask = FieldOrder_Find(prog, "drawmask", &t);
 	if (think < 0 || nextthink < 0 || predraw < 0 || drawmask < 0)
-		return;
-	if (t_think == ev_vector || t_nextthink == ev_vector || t_predraw == ev_vector || t_drawmask == ev_vector)
-		return;
-	// the 4-slot (16 byte) block holding drawmask must also hold predraw
+		return false;
+	if (!FieldOrder_Single(group, n, think) || !FieldOrder_Single(group, n, nextthink) || !FieldOrder_Single(group, n, predraw) || !FieldOrder_Single(group, n, drawmask))
+		return false;
 	block = drawmask & ~3;
 	if ((predraw & ~3) != block)
-		return;
-	// fields to move in (think, nextthink when outside the block), slots to give up (other single fields)
-	for (i = 0, k = 0; i < 2; i++)
+		return false;
+	for (i = 0; i < 2; i++)
 	{
 		int f = i ? nextthink : think;
 		if ((f & ~3) != block)
-		{
-			if (!FieldOrder_Single(prog, f))
-				return;
 			from[nswap++] = f;
-		}
 	}
 	for (i = block; i < block + 4 && k < nswap; i++)
-		if (i != drawmask && i != predraw && i != think && i != nextthink && FieldOrder_Single(prog, i))
+		if (i != drawmask && i != predraw && i != think && i != nextthink && FieldOrder_Single(group, n, i))
 			to[k++] = i;
-	if (k < nswap)
-		return; // no room
-	if (!nswap)
-		return; // already together
-
-	map = (int *)Mem_Alloc(prog->progs_mempool, prog->entityfields * sizeof(int));
-	for (i = 0; i < prog->entityfields; i++)
+	if (k < nswap || !nswap)
+		return false;
+	for (i = 0; i < n; i++)
 		map[i] = i;
 	for (i = 0; i < nswap; i++)
 	{
 		map[from[i]] = to[i];
 		map[to[i]] = from[i];
+	}
+	return true;
+}
+
+void PRVM_FieldOrder_Apply(prvm_prog_t *prog)
+{
+	int i, n = prog->entityfields;
+	int *map, *inv, *group;
+	unsigned char *isfieldglobal;
+	qbool ok;
+
+	prog->fieldorder_map = prog->fieldorder_inv = NULL;
+	prog->fieldorder_isref = NULL;
+	if (!prvm_fieldorder.integer || prog != CLVM_prog || n < 16)
+		return;
+
+	group = FieldOrder_Groups(prog);
+	map = (int *)Mem_Alloc(prog->progs_mempool, n * sizeof(int));
+	ok = FieldOrder_PlanSwap(prog, group, map);
+	Mem_Free(group);
+	if (!ok)
+	{
+		Mem_Free(map);
+		return;
 	}
 
 	// every global holding a field reference: field-typed defs, gmqcc's '.name' defs, and initialised
@@ -119,7 +136,7 @@ void PRVM_FieldOrder_Apply(prvm_prog_t *prog)
 		if (st->op >= OP_LOAD_F && st->op <= OP_ADDRESS && st->operand[1] >= 0 && st->operand[1] < prog->numglobals && prog->globals.ip[st->operand[1]])
 			isfieldglobal[st->operand[1]] = 1;
 	}
-	// refuse when an untyped constant holds a slot number involved: it might be a field reference we can't see
+	// refuse when an untyped constant holds a slot number that moves: it might be a field reference
 	{
 		unsigned char *typed = (unsigned char *)Mem_Alloc(tempmempool, prog->numglobals);
 		qbool ambiguous = false;
@@ -129,9 +146,8 @@ void PRVM_FieldOrder_Apply(prvm_prog_t *prog)
 		for (i = 0; i < prog->numglobals && !ambiguous; i++)
 		{
 			int v = prog->globals.ip[i];
-			if (isfieldglobal[i] || typed[i] || v <= 0 || v >= prog->entityfields || map[v] == v)
-				continue;
-			ambiguous = true;
+			if (!isfieldglobal[i] && !typed[i] && v > 0 && v < n && map[v] != v)
+				ambiguous = true;
 		}
 		Mem_Free(typed);
 		if (ambiguous)
@@ -144,21 +160,25 @@ void PRVM_FieldOrder_Apply(prvm_prog_t *prog)
 	}
 
 	for (i = 0; i < prog->numglobals; i++)
-		if (isfieldglobal[i] && prog->globals.ip[i] > 0 && prog->globals.ip[i] < prog->entityfields)
+		if (isfieldglobal[i] && prog->globals.ip[i] > 0 && prog->globals.ip[i] < n)
 			prog->globals.ip[i] = map[prog->globals.ip[i]];
 	for (i = 0; i < prog->numfielddefs; i++)
-		if (prog->fielddefs[i].ofs < (unsigned int)prog->entityfields)
+		if (prog->fielddefs[i].ofs < (unsigned int)n)
 			prog->fielddefs[i].ofs = map[prog->fielddefs[i].ofs];
 
-	// the swap is its own inverse; kept for prvm_statehash, which hashes the upstream layout
-	prog->fieldorder_inv = map;
+	// kept for prvm_statehash, which hashes the upstream layout
+	inv = (int *)Mem_Alloc(prog->progs_mempool, n * sizeof(int));
+	for (i = 0; i < n; i++)
+		inv[map[i]] = i;
+	prog->fieldorder_map = map;
+	prog->fieldorder_inv = inv;
 	prog->fieldorder_isref = isfieldglobal;
-	Con_DPrintf("%s: grouped think/nextthink/predraw/drawmask in entity slots %d-%d\n", prog->name, block, block + 3);
+	Con_DPrintf("%s: think/nextthink/predraw/drawmask grouped in one cache line\n", prog->name);
 }
 
 void PRVM_FieldOrder_Free(prvm_prog_t *prog)
 {
-	// both live in progs_mempool, freed with it
-	prog->fieldorder_inv = NULL;
+	// all live in progs_mempool, freed with it
+	prog->fieldorder_map = prog->fieldorder_inv = NULL;
 	prog->fieldorder_isref = NULL;
 }

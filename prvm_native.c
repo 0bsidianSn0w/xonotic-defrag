@@ -404,7 +404,7 @@ static const int *StateHash_Fields(prvm_prog_t *prog, const int *fields, int *bu
 	if (!prog->fieldorder_inv)
 		return fields;
 	for (j = 0; j < prog->entityfields; j++)
-		buf[j] = fields[prog->fieldorder_inv[j]];
+		buf[j] = fields[prog->fieldorder_map[j]];
 	return buf;
 }
 
