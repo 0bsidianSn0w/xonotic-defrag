@@ -6858,6 +6858,29 @@ void Mod_CollisionBIH_TracePoint(model_t *model, const frameblend_t *frameblend,
 	}
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the line walk runs in crates/xrs/src/bihtrace.rs (exact port; the C is the fallback and the reference
+// of its differential test). It gets what it needs of the model in this struct; layouts it assumes:
+typedef struct xrs_bihmodel_s
+{
+	const bih_t *bih;
+	const q3mbrush_t *brushes;
+	const float *collisionvertex3f;
+	const int *collisionelement3i;
+	const float *rendervertex3f;
+	const int *renderelement3i;
+	const texture_t *textures;
+	float impactnudge;
+	int fullrecursion;
+	int curvecollisions;
+}
+xrs_bihmodel_t;
+typedef char xrs_q3mbrush_layout[sizeof(q3mbrush_t) == 32 && offsetof(q3mbrush_t, colbrushf) == 0 ? 1 : -1];
+typedef char xrs_texture_layout[sizeof(texture_t) == 1096 && offsetof(texture_t, surfaceflags) == 952 && offsetof(texture_t, supercontents) == 956 ? 1 : -1];
+extern cvar_t collision_debug_tracelineasbox;
+void xrs_bih_traceline(const xrs_bihmodel_t *m, trace_t *trace, const float *start, const float *end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+#endif
+
 static void Mod_CollisionBIH_TraceLineShared(model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, trace_t *trace, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, const bih_t *bih)
 {
 	const bih_leaf_t *leaf;
@@ -6877,6 +6900,25 @@ static void Mod_CollisionBIH_TraceLineShared(model_t *model, const frameblend_t 
 		Mod_CollisionBIH_TracePoint(model, frameblend, skeleton, trace, start, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
 		return;
 	}
+
+#ifdef XRS_RUST
+	if (!collision_debug_tracelineasbox.integer)
+	{
+		xrs_bihmodel_t m;
+		m.bih = bih;
+		m.brushes = model->brush.data_brushes;
+		m.collisionvertex3f = model->brush.data_collisionvertex3f;
+		m.collisionelement3i = model->brush.data_collisionelement3i;
+		m.rendervertex3f = model->surfmesh.data_vertex3f;
+		m.renderelement3i = model->surfmesh.data_element3i;
+		m.textures = model->data_textures;
+		m.impactnudge = collision_impactnudge.value;
+		m.fullrecursion = collision_bih_fullrecursion.integer;
+		m.curvecollisions = mod_q3bsp_curves_collisions.integer;
+		xrs_bih_traceline(&m, trace, start, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
+		return;
+	}
+#endif
 
 	nodenum = bih->rootnode;
 
