@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "progsvm.h"
 #include "prvm_native.h"
+#include "prvm_fieldorder.h"
 #include "csprogs.h"
 #include "prvm_cmds.h"
 
@@ -1958,6 +1959,7 @@ void PRVM_Prog_Reset(prvm_prog_t *prog)
 		PRVM_LeakTest(prog);
 		prog->reset_cmd(prog);
 		PRVM_Native_Free(prog);
+		PRVM_FieldOrder_Free(prog);
 		Mem_FreePool(&prog->progs_mempool);
 		if(prog->po)
 			PRVM_PO_Destroy((po_t *) prog->po);
@@ -2570,6 +2572,9 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 			prog->error_cmd("%s: program may fall off the edge (does not end with RETURN, GOTO or DONE) in %s", __func__, prog->name);
 			break;
 	}
+
+	// xonotic-rs: engine-hot entity fields in one cache line (client program only)
+	PRVM_FieldOrder_Apply(prog);
 
 	// we're done with the file now
 	if(!data)
@@ -3263,6 +3268,7 @@ void PRVM_Init (void)
 	Cvar_RegisterVariable (&prvm_language);
 	Cvar_RegisterVariable (&prvm_traceqc);
 	PRVM_Native_Init();
+	PRVM_FieldOrder_Init();
 	Cvar_RegisterVariable (&prvm_statementprofiling);
 	Cvar_RegisterVariable (&prvm_timeprofiling);
 	Cvar_RegisterVariable (&prvm_coverage);

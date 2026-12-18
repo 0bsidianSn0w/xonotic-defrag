@@ -601,6 +601,8 @@ typedef struct prvm_prog_s
 	/// all memory allocations related to this vm_prog (code, edicts, strings)
 	mempool_t			*progs_mempool; // [INIT]
 	void				*native; ///< native code for this progs (prvm_native.c), NULL = interpreter
+	int					*fieldorder_inv; ///< xonotic-rs prvm_fieldorder.c: slot swap applied at load (its own inverse), NULL = upstream layout
+	unsigned char		*fieldorder_isref; ///< which globals hold field references (with fieldorder_inv)
 
 	prvm_builtin_t		*builtins; // [INIT]
 	int					numbuiltins; // [INIT]

@@ -384,15 +384,51 @@ static uint64_t StateHash_Bytes(uint64_t h, const void *data, size_t len)
 
 int prvm_statehash_frames;
 
+/// state in the upstream field layout (undoes prvm_fieldorder.c), so runs with and without it compare equal
+static const int *StateHash_Globals(prvm_prog_t *prog, int *buf)
+{
+	int i;
+	if (!prog->fieldorder_inv)
+		return prog->globals.ip;
+	for (i = 0; i < prog->numglobals; i++)
+	{
+		int v = prog->globals.ip[i];
+		buf[i] = (prog->fieldorder_isref[i] && v > 0 && v < prog->entityfields) ? prog->fieldorder_inv[v] : v;
+	}
+	return buf;
+}
+
+static const int *StateHash_Fields(prvm_prog_t *prog, const int *fields, int *buf)
+{
+	int j;
+	if (!prog->fieldorder_inv)
+		return fields;
+	for (j = 0; j < prog->entityfields; j++)
+		buf[j] = fields[prog->fieldorder_inv[j]];
+	return buf;
+}
+
 void PRVM_Native_StateHash(prvm_prog_t *prog, const char *where)
 {
+	static int *gbuf, *fbuf;
+	static int gbufsize, fbufsize;
 	int frame = prvm_statehash_frames;
 	char vabuf[64];
 	uint64_t h = 0xcbf29ce484222325ULL;
 	int i;
 	if (!prvm_statehash.integer || !prog->loaded)
 		return;
-	h = StateHash_Bytes(h, prog->globals.ip, prog->numglobals * sizeof(*prog->globals.ip));
+	if (gbufsize < prog->numglobals)
+	{
+		gbuf = (int *)Mem_Realloc(tempmempool, gbuf, prog->numglobals * sizeof(int));
+		gbufsize = prog->numglobals;
+	}
+	if (fbufsize < prog->entityfields)
+	{
+		fbuf = (int *)Mem_Realloc(tempmempool, fbuf, prog->entityfields * sizeof(int));
+		fbufsize = prog->entityfields;
+	}
+	h = StateHash_Bytes(h, StateHash_Globals(prog, gbuf), prog->numglobals * sizeof(int));
 	h = StateHash_Bytes(h, &prog->num_edicts, sizeof(prog->num_edicts));
 	for (i = 0; i < prog->num_edicts; i++)
 	{
@@ -400,7 +436,7 @@ void PRVM_Native_StateHash(prvm_prog_t *prog, const char *where)
 		unsigned char isfree = ed->free;
 		h = StateHash_Bytes(h, &isfree, 1);
 		if (!isfree)
-			h = StateHash_Bytes(h, ed->fields.ip, prog->entityfields * sizeof(*ed->fields.ip));
+			h = StateHash_Bytes(h, StateHash_Fields(prog, ed->fields.ip, fbuf), prog->entityfields * sizeof(int));
 	}
 	if (prvm_statehash.integer >= 2 && frame == prvm_statehash.integer)
 	{
@@ -411,13 +447,13 @@ void PRVM_Native_StateHash(prvm_prog_t *prog, const char *where)
 			FS_Write(f, &prog->numglobals, sizeof(int));
 			FS_Write(f, &prog->entityfields, sizeof(int));
 			FS_Write(f, &prog->num_edicts, sizeof(int));
-			FS_Write(f, prog->globals.ip, prog->numglobals * sizeof(*prog->globals.ip));
+			FS_Write(f, StateHash_Globals(prog, gbuf), prog->numglobals * sizeof(int));
 			for (i = 0; i < prog->num_edicts; i++)
 			{
 				prvm_edict_t *ed = PRVM_EDICT_NUM(i);
 				int isfree = ed->free;
 				FS_Write(f, &isfree, sizeof(int));
-				FS_Write(f, ed->fields.ip, prog->entityfields * sizeof(*ed->fields.ip));
+				FS_Write(f, StateHash_Fields(prog, ed->fields.ip, fbuf), prog->entityfields * sizeof(int));
 			}
 			FS_Close(f);
 		}

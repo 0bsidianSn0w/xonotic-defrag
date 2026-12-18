@@ -89,6 +89,7 @@ OBJ_COMMON= \
 	prvm_edict.o \
 	prvm_exec.o \
 	prvm_native.o \
+	prvm_fieldorder.o \
 	r_explosion.o \
 	r_lightning.o \
 	r_modules.o \
