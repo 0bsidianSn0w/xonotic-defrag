@@ -1517,6 +1517,7 @@ static void Collision_TransformBrush(const matrix4x4_t *matrix, colbrushf_t *bru
 	}
 }
 
+#ifndef XRS_RUST
 typedef struct collision_cachedtrace_parameters_s
 {
 	model_t *model;
@@ -1789,6 +1790,31 @@ void Collision_Cache_ClipLineToWorldSurfaces(trace_t *trace, model_t *model, con
 
 	cached->result = *trace;
 }
+
+#else
+// xonotic-rs: the trace cache is crates/xrs/src/tracecache.rs (exact port, but locked: see there)
+void xrs_cache_init(mempool_t *mempool);
+void xrs_cache_reset(qbool resetlimits);
+void xrs_cache_newframe(void);
+void xrs_cache_clip_line_to_generic_entity_surfaces(trace_t *trace, model_t *model, matrix4x4_t *matrix, matrix4x4_t *inversematrix, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+void xrs_cache_clip_line_to_world_surfaces(trace_t *trace, model_t *model, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+void xrs_stat_photoncache(int cached);
+void xrs_stat_photoncache(int cached)
+{
+	r_refdef.stats[cached ? r_stat_photoncache_cached : r_stat_photoncache_traced]++;
+}
+void Collision_Cache_Reset(qbool resetlimits) { xrs_cache_reset(resetlimits); }
+void Collision_Cache_Init(mempool_t *mempool) { xrs_cache_init(mempool); }
+void Collision_Cache_NewFrame(void) { xrs_cache_newframe(); }
+void Collision_Cache_ClipLineToGenericEntitySurfaces(trace_t *trace, model_t *model, matrix4x4_t *matrix, matrix4x4_t *inversematrix, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
+{
+	xrs_cache_clip_line_to_generic_entity_surfaces(trace, model, matrix, inversematrix, start, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
+}
+void Collision_Cache_ClipLineToWorldSurfaces(trace_t *trace, model_t *model, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
+{
+	xrs_cache_clip_line_to_world_surfaces(trace, model, start, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
+}
+#endif
 
 typedef struct extendtraceinfo_s
 {
