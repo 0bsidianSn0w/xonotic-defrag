@@ -289,6 +289,12 @@ typedef struct model_brush_s
 	mleaf_t *data_leafs;
 	// copy of mleaf_t::clusterindex for fast PVS checks (created by R_View_WorldVisibility)
 	int *data_leafclusters;
+	// xonotic-rs: leafs of each PVS cluster, data_clusterleafs[data_clusterleafs_start[c] .. start[c + 1]) (created by
+	// R_View_WorldVisibility); data_clusterleafs_start is NULL until made, and stays NULL when a leaf's cluster is
+	// past num_pvsclusters (then the per-leaf loop runs)
+	int *data_clusterleafs_start;
+	int *data_clusterleafs;
+	qbool clusterleafs_checked;
 
 	int num_leafbrushes;
 	int *data_leafbrushes;

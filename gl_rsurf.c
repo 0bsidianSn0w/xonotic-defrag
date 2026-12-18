@@ -504,6 +504,32 @@ static void R_View_WorldVisibility_CullSurfaces(const r_frustumsimd_t *frustum)
 	}
 }
 
+/// xonotic-rs: the leafs of each PVS cluster as one array (counting sort, leafs in index order within a cluster)
+static void R_View_WorldVisibility_MakeClusterLeafs(model_t *model)
+{
+	int j, c, n = model->brush.num_pvsclusters;
+	int *start, *fill;
+	model->brush.clusterleafs_checked = true;
+	if (n <= 0 || !model->brush.num_pvsclusterbytes || model->brush.num_pvsclusterbytes < ((n + 7) >> 3))
+		return;
+	for (j = 0; j < model->brush.num_leafs; j++)
+		if (model->brush.data_leafs[j].clusterindex >= n)
+			return; // the per-leaf loop reads such bits past the clusters; keep it exactly
+	start = (int *)Mem_Alloc(model->mempool, (n + 1) * sizeof(int));
+	fill = (int *)Mem_Alloc(tempmempool, n * sizeof(int));
+	for (j = 0; j < model->brush.num_leafs; j++)
+		if ((c = model->brush.data_leafs[j].clusterindex) >= 0)
+			start[c + 1]++;
+	for (c = 0; c < n; c++)
+		start[c + 1] += start[c];
+	model->brush.data_clusterleafs = (int *)Mem_Alloc(model->mempool, max(start[n], 1) * sizeof(int));
+	for (j = 0; j < model->brush.num_leafs; j++)
+		if ((c = model->brush.data_leafs[j].clusterindex) >= 0)
+			model->brush.data_clusterleafs[start[c] + fill[c]++] = j;
+	Mem_Free(fill);
+	model->brush.data_clusterleafs_start = start;
+}
+
 void R_View_WorldVisibility(qbool forcenovis)
 {
 	int i, j, *mark;
@@ -588,6 +614,49 @@ void R_View_WorldVisibility(qbool forcenovis)
 				for (j = 0; j < model->brush.num_leafs; j++)
 					model->brush.data_leafclusters[j] = model->brush.data_leafs[j].clusterindex;
 			}
+			if (!model->brush.clusterleafs_checked)
+				R_View_WorldVisibility_MakeClusterLeafs(model);
+			if (model->brush.data_clusterleafs_start && r_refdef.viewcache.world_pvsbits)
+			{
+				// xonotic-rs: visit only the clusters in the PVS (most bytes of it are 0), the same leafs as below
+				const unsigned char *pvs = r_refdef.viewcache.world_pvsbits;
+				int nbytes = (model->brush.num_pvsclusters + 7) >> 3, byte, bit, k;
+				for (byte = 0; byte < nbytes; byte++)
+				{
+					if (byte + 8 <= nbytes)
+					{
+						uint64_t any;
+						memcpy(&any, pvs + byte, sizeof(any));
+						if (!any)
+						{
+							byte += 7;
+							continue;
+						}
+					}
+					if (!pvs[byte])
+						continue;
+					for (bit = 0; bit < 8; bit++)
+					{
+						int clusterindex = byte * 8 + bit;
+						if (!(pvs[byte] & (1 << bit)) || clusterindex >= model->brush.num_pvsclusters)
+							continue;
+						for (k = model->brush.data_clusterleafs_start[clusterindex]; k < model->brush.data_clusterleafs_start[clusterindex + 1]; k++)
+						{
+							j = model->brush.data_clusterleafs[k];
+							leaf = model->brush.data_leafs + j;
+							if (!R_FrustumSIMD_Cull(&frustum, leaf->mins, leaf->maxs))
+							{
+								r_refdef.stats[r_stat_world_leafs]++;
+								r_refdef.viewcache.world_leafvisible[j] = true;
+								if (leaf->numleafsurfaces)
+									for (i = 0, mark = leaf->firstleafsurface;i < leaf->numleafsurfaces;i++, mark++)
+										r_refdef.viewcache.world_surfacevisible[*mark] = true;
+							}
+						}
+					}
+				}
+			}
+			else
 			for (j = 0;j < model->brush.num_leafs;j++)
 			{
 				int clusterindex = model->brush.data_leafclusters[j];
