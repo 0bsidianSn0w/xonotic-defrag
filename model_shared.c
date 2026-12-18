@@ -4558,8 +4558,21 @@ msurface_t *Mod_Mesh_AddSurface(model_t *mod, texture_t *tex, qbool batchwithpre
 	return surf;
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: vertex welding and triangles of dynamic meshes are crates/xrs/src/mesh.rs (exact port)
+int xrs_mesh_index_for_vertex(model_t *mod, msurface_t *surf, float x, float y, float z, float nx, float ny, float nz, float s, float t, float u, float v, float r, float g, float b, float a);
+void xrs_mesh_add_triangle(model_t *mod, msurface_t *surf, int e0, int e1, int e2);
+void *xrs_mem_realloc(void *pool, void *data, size_t size);
+void *xrs_mem_realloc(void *pool, void *data, size_t size)
+{
+	return Mem_Realloc((mempool_t *)pool, data, size);
+}
+#endif
 int Mod_Mesh_IndexForVertex(model_t *mod, msurface_t *surf, float x, float y, float z, float nx, float ny, float nz, float s, float t, float u, float v, float r, float g, float b, float a)
 {
+#ifdef XRS_RUST
+	return xrs_mesh_index_for_vertex(mod, surf, x, y, z, nx, ny, nz, s, t, u, v, r, g, b, a);
+#endif
 	int hashindex, h, vnum, mask;
 	surfmesh_t *mesh = &mod->surfmesh;
 	if (mesh->max_vertices == mesh->num_vertices)
@@ -4643,6 +4656,10 @@ int Mod_Mesh_IndexForVertex(model_t *mod, msurface_t *surf, float x, float y, fl
 
 void Mod_Mesh_AddTriangle(model_t *mod, msurface_t *surf, int e0, int e1, int e2)
 {
+#ifdef XRS_RUST
+	xrs_mesh_add_triangle(mod, surf, e0, e1, e2);
+	return;
+#endif
 	surfmesh_t *mesh = &mod->surfmesh;
 	if (mesh->max_triangles == mesh->num_triangles)
 	{
