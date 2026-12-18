@@ -277,7 +277,8 @@ LDFLAGS_WASM=$(LDFLAGS_UNIXCOMMON) -s USE_SDL=2 \
 
 # Link
 LDFLAGS_MACOSXSV=$(LDFLAGS_UNIXCOMMON) -ldl
-LDFLAGS_MACOSXSDL=$(LDFLAGS_UNIXCOMMON) -ldl -framework IOKit $(SDLCONFIG_STATICLIBS) #../../../SDLMain.m
+# xonotic-rs: SDL as DP_LINK_SDL says (shared by default; Homebrew's sdl2-config, now sdl2-compat, has no --static-libs)
+LDFLAGS_MACOSXSDL=$(LDFLAGS_UNIXCOMMON) -ldl -framework IOKit -framework CoreFoundation $(SDL_LIBS) #../../../SDLMain.m
 
 
 ##### SunOS specific variables #####
