@@ -10,6 +10,16 @@
 #define COLLISION_SNAP2 (2.0f / COLLISION_SNAPSCALE)
 #define COLLISION_PLANE_DIST_EPSILON (2.0f / COLLISION_SNAPSCALE)
 
+#ifdef XRS_RUST
+// xonotic-rs: the line traces against brushes and triangles run in crates/xrs/src/collision.rs (exact ports; the C
+// below stays as the fallback and as the reference of its differential test). Layouts its bindings assume:
+typedef char xrs_trace_size[sizeof(trace_t) == 144 && offsetof(trace_t, plane) == 40 && offsetof(trace_t, startdepth) == 104 ? 1 : -1];
+typedef char xrs_colbrush_size[sizeof(colbrushf_t) == 120 && offsetof(colbrushf_t, planes) == 40 && sizeof(colplanef_t) == 32 ? 1 : -1];
+typedef char xrs_texture_flags[offsetof(texture_t, currentmaterialflags) == 76 ? 1 : -1];
+void xrs_collision_traceline_brush(trace_t *trace, const float *linestart, const float *lineend, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
+void xrs_collision_traceline_triangle(trace_t *trace, const float *linestart, const float *lineend, const float *point0, const float *point1, const float *point2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge);
+#endif
+
 cvar_t collision_impactnudge = {CF_CLIENT | CF_SERVER, "collision_impactnudge", "0.03125", "how much to back off from the impact"};
 cvar_t collision_extendmovelength = {CF_CLIENT | CF_SERVER, "collision_extendmovelength", "16", "internal bias on trace length to ensure detection of collisions within the collision_impactnudge distance so that short moves do not degrade across frames (this does not alter the final trace length)"};
 cvar_t collision_extendtraceboxlength = {CF_CLIENT | CF_SERVER, "collision_extendtraceboxlength", "1", "internal bias for tracebox() qc builtin to account for collision_impactnudge (this does not alter the final trace length)"};
@@ -778,6 +788,10 @@ void Collision_TraceLineBrushFloat(trace_t *trace, const vec3_t linestart, const
 		Collision_TraceBrushBrushFloat(trace, &thisbrush_start.brush, &thisbrush_end.brush, other_start, other_end);
 		return;
 	}
+#ifdef XRS_RUST
+	xrs_collision_traceline_brush(trace, linestart, lineend, other_start, other_end, collision_impactnudge.value);
+	return;
+#endif
 
 	VectorClear(startdepthnormal);
 	Vector4Clear(newimpactplane);
@@ -1252,6 +1266,10 @@ void Collision_TraceLineTriangleFloat(trace_t *trace, const vec3_t linestart, co
 {
 	float d1, d2, d, f, f2, impact[3], edgenormal[3], faceplanenormal[3], faceplanedist, faceplanenormallength2, edge01[3], edge21[3], edge02[3];
 
+#ifdef XRS_RUST
+	xrs_collision_traceline_triangle(trace, linestart, lineend, point0, point1, point2, supercontents, q3surfaceflags, texture, collision_impactnudge.value);
+	return;
+#endif
 	// this function executes:
 	// 32 ops when line starts behind triangle
 	// 38 ops when line ends infront of triangle
