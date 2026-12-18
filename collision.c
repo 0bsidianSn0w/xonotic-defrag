@@ -15,10 +15,12 @@
 // below stays as the fallback and as the reference of its differential test). Layouts its bindings assume:
 typedef char xrs_trace_size[sizeof(trace_t) == 144 && offsetof(trace_t, plane) == 40 && offsetof(trace_t, startdepth) == 104 ? 1 : -1];
 typedef char xrs_colbrush_size[sizeof(colbrushf_t) == 120 && offsetof(colbrushf_t, planes) == 40 && sizeof(colplanef_t) == 32 && sizeof(colpointf_t) == 12 ? 1 : -1];
+typedef char xrs_boxbrush_size[sizeof(colboxbrushf_t) == 480 ? 1 : -1];
 typedef char xrs_texture_flags[offsetof(texture_t, currentmaterialflags) == 76 ? 1 : -1];
 void xrs_collision_traceline_brush(trace_t *trace, const float *linestart, const float *lineend, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
 void xrs_collision_tracebrush_brush(trace_t *trace, const colbrushf_t *trace_start, const colbrushf_t *trace_end, const colbrushf_t *other_start, const colbrushf_t *other_end, float impactnudge);
 void xrs_collision_tracebrush_triangle(trace_t *trace, const colbrushf_t *thisbrush_start, const colbrushf_t *thisbrush_end, const float *v0, const float *v1, const float *v2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge, int bevelsides, int axialsides);
+void xrs_collision_brushforbox(colboxbrushf_t *boxbrush, const float *mins, const float *maxs, int supercontents, int q3surfaceflags, const texture_t *texture);
 void xrs_collision_tracepoint_brush(trace_t *trace, const float *point, const colbrushf_t *brush);
 void xrs_collision_traceline_triangle(trace_t *trace, const float *linestart, const float *lineend, const float *point0, const float *point1, const float *point2, int supercontents, int q3surfaceflags, const texture_t *texture, float impactnudge);
 #endif
@@ -1175,6 +1177,10 @@ void Collision_TraceBrushTriangleFloat(trace_t *trace, const colbrushf_t *thisbr
 void Collision_BrushForBox(colboxbrushf_t *boxbrush, const vec3_t mins, const vec3_t maxs, int supercontents, int q3surfaceflags, const texture_t *texture)
 {
 	int i;
+#ifdef XRS_RUST
+	xrs_collision_brushforbox(boxbrush, mins, maxs, supercontents, q3surfaceflags, texture);
+	return;
+#endif
 	memset(boxbrush, 0, sizeof(*boxbrush));
 	boxbrush->brush.isaabb = true;
 	boxbrush->brush.hasaabbplanes = true;
