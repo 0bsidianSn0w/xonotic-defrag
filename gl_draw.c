@@ -1093,6 +1093,37 @@ float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *max
 #endif
 
 float DrawQ_Color[4];
+#ifdef XRS_RUST
+// xonotic-rs: the glyph loop of DrawQ_String_Scale is crates/xrs/src/text.rs (xrs_draw_string); the C computes
+// sizes and snapping and hands over this record (text.rs mirrors it), and the Rust calls back for text colors and
+// mesh textures
+typedef struct xrs_drawstring_s
+{
+	model_t *mod;
+	const dp_font_t *fnt;
+	ft2_font_map_t *fontmap;
+	const float *width_of;
+	const char *text;
+	size_t maxlen;
+	int *outcolor;
+	float startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, textshadow;
+	float basered, basegreen, baseblue, basealpha;
+	int map_index, flags, nearest_conchars, tw, th;
+	qbool ignorecolorcodes;
+} xrs_drawstring_t;
+_Static_assert(sizeof(void *) != 8 || sizeof(xrs_drawstring_t) == 136, "xrs_drawstring_t layout (xrs text.rs)");
+float xrs_draw_string(const xrs_drawstring_t *p);
+void xrs_draw_textcolor(float color[4], int colorindex, float r, float g, float b, float a, qbool shadow);
+texture_t *xrs_draw_pictexture(model_t *mod, cachepic_t *pic, int flags);
+void xrs_draw_textcolor(float color[4], int colorindex, float r, float g, float b, float a, qbool shadow)
+{
+	DrawQ_GetTextColor(color, colorindex, r, g, b, a, shadow);
+}
+texture_t *xrs_draw_pictexture(model_t *mod, cachepic_t *pic, int flags)
+{
+	return Mod_Mesh_GetTexture(mod, pic->name, flags, TEXF_ALPHA | TEXF_CLAMP, MATERIALFLAG_WALL | MATERIALFLAG_VERTEXCOLOR | MATERIALFLAG_ALPHAGEN_VERTEX | MATERIALFLAG_ALPHA | MATERIALFLAG_BLENDED | MATERIALFLAG_NOSHADOW);
+}
+#endif
 float DrawQ_String_Scale(float startx, float starty, const char *text, size_t maxlen, float w, float h, float sw, float sh, float basered, float basegreen, float baseblue, float basealpha, int flags, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt)
 {
 	int shadow, colorindex = STRING_COLOR_DEFAULT;
@@ -1167,6 +1198,12 @@ float DrawQ_String_Scale(float startx, float starty, const char *text, size_t ma
 	else
 		width_of = fnt->width_of;
 
+#ifdef XRS_RUST
+	{
+		xrs_drawstring_t p = {mod, fnt, fontmap, width_of, text, maxlen, outcolor, startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, r_textshadow.value, basered, basegreen, baseblue, basealpha, map_index, flags, r_nearest_conchars.integer, tw, th, ignorecolorcodes};
+		return xrs_draw_string(&p);
+	}
+#endif
 	for (shadow = r_textshadow.value != 0 && basealpha > 0;shadow >= 0;shadow--)
 	{
 		prevch = 0;
