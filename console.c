@@ -1892,11 +1892,14 @@ static int Con_DrawNotifyRect(unsigned mask_must, unsigned mask_mustnot, float m
 		con_lineinfo_t *l = &CON_LINES(i);
 		int mylines;
 
+		// xonotic-rs: addtime never decreases along the buffer (each line gets cl.time after ConBuffer_FixTimes,
+		// which shifts all lines by the same amount when time goes back), so once a line is too old, every
+		// earlier one is too: stop instead of scanning the whole history every frame. Same lines result.
+		if(maxage && (l->addtime < t - maxage))
+			break;
 		if((l->mask & mask_must) != mask_must)
 			continue;
 		if(l->mask & mask_mustnot)
-			continue;
-		if(maxage && (l->addtime < t - maxage))
 			continue;
 
 		// WE FOUND ONE!
