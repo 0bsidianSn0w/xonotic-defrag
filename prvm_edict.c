@@ -3389,6 +3389,32 @@ const char *PRVM_GetString(prvm_prog_t *prog, int num)
 	}
 }
 
+/*
+xonotic-rs: PRVM_SetEngineString searched all known strings (thousands in Xonotic's csprogs) for the address each
+time CSQC sets a model. A small table remembers, per address, the index the search found. That index is the
+lowest holding the address, and stays so until the address is stored again somewhere: every store of a string
+address into knownstrings (PRVM_NewKnownString, PRVM_ChangeEngineString) drops the address's entry first. A
+use checks the index is in range and still holds the address, otherwise the search runs as before. Stores of
+NULL (frees) or of other addresses can't make a lower index hold it. Per thread.
+*/
+#define PRVM_KNOWNLOOKUP_ENTRIES 1024
+typedef struct prvm_knownlookup_s
+{
+	prvm_prog_t *prog;
+	const char *s;
+	int i;
+} prvm_knownlookup_t;
+static _Thread_local prvm_knownlookup_t prvm_knownlookup[PRVM_KNOWNLOOKUP_ENTRIES];
+static unsigned PRVM_KnownLookup_Slot(const char *s)
+{
+	uintptr_t a = (uintptr_t)s;
+	return (unsigned)((a ^ (a >> 10) ^ (a >> 20)) % PRVM_KNOWNLOOKUP_ENTRIES);
+}
+static void PRVM_KnownLookup_Forget(const char *s)
+{
+	prvm_knownlookup[PRVM_KnownLookup_Slot(s)].s = NULL;
+}
+
 const char *PRVM_ChangeEngineString(prvm_prog_t *prog, int i, const char *s)
 {
 	const char *old;
@@ -3398,6 +3424,7 @@ const char *PRVM_ChangeEngineString(prvm_prog_t *prog, int i, const char *s)
 	else if ((prog->knownstrings_flags[i] & KNOWNSTRINGFLAG_ENGINE) == 0)
 		prog->error_cmd("PRVM_ChangeEngineString: string index %i is not an engine string", i);
 	old = prog->knownstrings[i];
+	PRVM_KnownLookup_Forget(s);
 	prog->knownstrings[i] = s;
 	return old;
 }
@@ -3427,6 +3454,7 @@ static void PRVM_NewKnownString(prvm_prog_t *prog, int i, int flags, const char 
 		prog->numknownstrings++;
 	}
 	prog->firstfreeknownstring = i + 1;
+	PRVM_KnownLookup_Forget(s);
 	prog->knownstrings[i] = s;
 	// it's in use right now, spare it until the next gc pass - that said, it is not freeable so this is probably moot
 	prog->knownstrings_flags[i] = flags;
@@ -3446,9 +3474,20 @@ int PRVM_SetEngineString(prvm_prog_t *prog, const char *s)
 	if (s >= (char *)prog->tempstringsbuf.data && s < (char *)prog->tempstringsbuf.data + prog->tempstringsbuf.maxsize)
 		return prog->stringssize + (s - (char *)prog->tempstringsbuf.data);
 	// see if it's a known string address
-	for (i = 0;i < prog->numknownstrings;i++)
-		if (prog->knownstrings[i] == s)
-			return PRVM_KNOWNSTRINGBASE + i;
+	{
+		// xonotic-rs: remembered from the last search for it, if it is still there
+		prvm_knownlookup_t *e = &prvm_knownlookup[PRVM_KnownLookup_Slot(s)];
+		if (e->prog == prog && e->s == s && e->i < prog->numknownstrings && prog->knownstrings[e->i] == s)
+			return PRVM_KNOWNSTRINGBASE + e->i;
+		for (i = 0;i < prog->numknownstrings;i++)
+			if (prog->knownstrings[i] == s)
+			{
+				e->prog = prog;
+				e->s = s;
+				e->i = i;
+				return PRVM_KNOWNSTRINGBASE + i;
+			}
+	}
 	// new unknown engine string
 	if (developer_insane.integer)
 		Con_DPrintf("new engine string %p = \"%s\"\n", (void *)s, s);
