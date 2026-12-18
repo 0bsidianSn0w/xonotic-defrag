@@ -1050,11 +1050,25 @@ static int Mod_Q1BSP_PointSuperContents(struct model_s *model, int frame, const 
 	return Mod_Q1BSP_SuperContentsFromNativeContents(num);
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: entity box traces in crates/xrs/src/collision.rs (exact ports, the C is the fallback and the reference)
+extern cvar_t collision_debug_tracelineasbox;
+void xrs_collision_cliptrace_box(trace_t *trace, const float *cmins, const float *cmaxs, const float *start, const float *mins, const float *maxs, const float *end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, int boxsupercontents, int boxq3surfaceflags, const texture_t *boxtexture, float impactnudge);
+void xrs_collision_cliptrace_point(trace_t *trace, const float *cmins, const float *cmaxs, const float *start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, int boxsupercontents);
+#endif
+
 void Collision_ClipTrace_Box(trace_t *trace, const vec3_t cmins, const vec3_t cmaxs, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, int boxsupercontents, int boxq3surfaceflags, const texture_t *boxtexture)
 {
 #if 1
 	colbrushf_t cbox;
 	colplanef_t cbox_planes[6];
+#ifdef XRS_RUST
+	if (!collision_debug_tracelineasbox.integer)
+	{
+		xrs_collision_cliptrace_box(trace, cmins, cmaxs, start, mins, maxs, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, boxsupercontents, boxq3surfaceflags, boxtexture, collision_impactnudge.value);
+		return;
+	}
+#endif
 	cbox.isaabb = true;
 	cbox.hasaabbplanes = true;
 	cbox.supercontents = boxsupercontents;
@@ -1160,6 +1174,10 @@ void Collision_ClipTrace_Box(trace_t *trace, const vec3_t cmins, const vec3_t cm
 
 void Collision_ClipTrace_Point(trace_t *trace, const vec3_t cmins, const vec3_t cmaxs, const vec3_t start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, int boxsupercontents, int boxq3surfaceflags, const texture_t *boxtexture)
 {
+#ifdef XRS_RUST
+	xrs_collision_cliptrace_point(trace, cmins, cmaxs, start, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, boxsupercontents);
+	return;
+#endif
 	memset(trace, 0, sizeof(trace_t));
 	trace->fraction = 1;
 	trace->hitsupercontentsmask = hitsupercontentsmask;

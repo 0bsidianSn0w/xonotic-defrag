@@ -1776,8 +1776,18 @@ typedef struct extendtraceinfo_s
 }
 extendtraceinfo_t;
 
+#ifdef XRS_RUST
+typedef char xrs_extendtraceinfo_size[sizeof(extendtraceinfo_t) == 96 ? 1 : -1];
+void xrs_collision_clipextend_prepare(extendtraceinfo_t *info, trace_t *trace, const float *tstart, const float *tend, float textend);
+void xrs_collision_clipextend_finish(const extendtraceinfo_t *info);
+#endif
+
 static void Collision_ClipExtendPrepare(extendtraceinfo_t *extendtraceinfo, trace_t *trace, const vec3_t tstart, const vec3_t tend, float textend)
 {
+#ifdef XRS_RUST
+	xrs_collision_clipextend_prepare(extendtraceinfo, trace, tstart, tend, textend);
+	return;
+#endif
 	memset(trace, 0, sizeof(*trace));
 	trace->fraction = 1;
 
@@ -1806,6 +1816,10 @@ static void Collision_ClipExtendPrepare(extendtraceinfo_t *extendtraceinfo, trac
 static void Collision_ClipExtendFinish(extendtraceinfo_t *extendtraceinfo)
 {
 	trace_t *trace = extendtraceinfo->trace;
+#ifdef XRS_RUST
+	xrs_collision_clipextend_finish(extendtraceinfo);
+	return;
+#endif
 
 	if (trace->fraction != 1.0f)
 	{
