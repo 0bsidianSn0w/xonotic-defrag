@@ -6803,12 +6803,30 @@ typedef struct xrs_bihmodel_s
 	float impactnudge;
 	int fullrecursion;
 	int curvecollisions;
+	int trianglebevelsides;
+	int triangleaxialsides;
 }
 xrs_bihmodel_t;
+static void XRS_BIHModel(xrs_bihmodel_t *m, model_t *model, const bih_t *bih)
+{
+	m->bih = bih;
+	m->brushes = model->brush.data_brushes;
+	m->collisionvertex3f = model->brush.data_collisionvertex3f;
+	m->collisionelement3i = model->brush.data_collisionelement3i;
+	m->rendervertex3f = model->surfmesh.data_vertex3f;
+	m->renderelement3i = model->surfmesh.data_element3i;
+	m->textures = model->data_textures;
+	m->impactnudge = collision_impactnudge.value;
+	m->fullrecursion = collision_bih_fullrecursion.integer;
+	m->curvecollisions = mod_q3bsp_curves_collisions.integer;
+	m->trianglebevelsides = collision_triangle_bevelsides.integer;
+	m->triangleaxialsides = collision_triangle_axialsides.integer;
+}
 typedef char xrs_q3mbrush_layout[sizeof(q3mbrush_t) == 32 && offsetof(q3mbrush_t, colbrushf) == 0 ? 1 : -1];
 typedef char xrs_texture_layout[sizeof(texture_t) == 1096 && offsetof(texture_t, surfaceflags) == 952 && offsetof(texture_t, supercontents) == 956 ? 1 : -1];
-extern cvar_t collision_debug_tracelineasbox;
+extern cvar_t collision_debug_tracelineasbox, collision_triangle_bevelsides, collision_triangle_axialsides;
 void xrs_bih_tracepoint(const xrs_bihmodel_t *m, trace_t *trace, const float *start, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+void xrs_bih_tracebrush(const xrs_bihmodel_t *m, trace_t *trace, const colbrushf_t *thisbrush_start, const colbrushf_t *thisbrush_end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
 void xrs_bih_traceline(const xrs_bihmodel_t *m, trace_t *trace, const float *start, const float *end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
 #endif
 
@@ -6826,9 +6844,7 @@ void Mod_CollisionBIH_TracePoint(model_t *model, const frameblend_t *frameblend,
 #ifdef XRS_RUST
 	{
 		xrs_bihmodel_t m;
-		memset(&m, 0, sizeof(m));
-		m.bih = &model->collision_bih;
-		m.brushes = model->brush.data_brushes;
+		XRS_BIHModel(&m, model, &model->collision_bih);
 		xrs_bih_tracepoint(&m, trace, start, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
 		return;
 	}
@@ -6917,16 +6933,7 @@ static void Mod_CollisionBIH_TraceLineShared(model_t *model, const frameblend_t 
 	if (!collision_debug_tracelineasbox.integer)
 	{
 		xrs_bihmodel_t m;
-		m.bih = bih;
-		m.brushes = model->brush.data_brushes;
-		m.collisionvertex3f = model->brush.data_collisionvertex3f;
-		m.collisionelement3i = model->brush.data_collisionelement3i;
-		m.rendervertex3f = model->surfmesh.data_vertex3f;
-		m.renderelement3i = model->surfmesh.data_element3i;
-		m.textures = model->data_textures;
-		m.impactnudge = collision_impactnudge.value;
-		m.fullrecursion = collision_bih_fullrecursion.integer;
-		m.curvecollisions = mod_q3bsp_curves_collisions.integer;
+		XRS_BIHModel(&m, model, bih);
 		xrs_bih_traceline(&m, trace, start, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
 		return;
 	}
@@ -7169,6 +7176,17 @@ void Mod_CollisionBIH_TraceBrush(model_t *model, const frameblend_t *frameblend,
 	if(!bih->nodes)
 		return;
 	nodenum = bih->rootnode;
+
+#ifdef XRS_RUST
+	// (developer_extra validates triangle brushes: the C does that)
+	if (!developer_extra.integer)
+	{
+		xrs_bihmodel_t m;
+		XRS_BIHModel(&m, model, bih);
+		xrs_bih_tracebrush(&m, trace, thisbrush_start, thisbrush_end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
+		return;
+	}
+#endif
 
 	// box trace, performed as brush trace
 	memset(trace, 0, sizeof(*trace));
