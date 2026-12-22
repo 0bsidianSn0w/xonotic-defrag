@@ -1201,6 +1201,8 @@ static qbool Mod_Q1BSP_TraceLineOfSight(struct model_s *model, const vec3_t star
 	return trace.fraction == 1 || BoxesOverlap(trace.endpos, trace.endpos, acceptmins, acceptmaxs);
 }
 
+#ifndef XRS_RUST
+// xonotic-rs: under XRS_RUST the LightPoint functions are Rust (crates/xrs/src/light.rs)
 static int Mod_BSP_LightPoint_RecursiveBSPNode(model_t *model, vec3_t ambientcolor, vec3_t diffusecolor, vec3_t diffusenormal, const mnode_t *node, float x, float y, float startz, float endz)
 {
 	int side;
@@ -1359,6 +1361,61 @@ static void Mod_BSP_LightPoint(model_t *model, const vec3_t p, vec3_t ambientcol
 
 	Mod_BSP_LightPoint_RecursiveBSPNode(model, ambientcolor, diffusecolor, diffusenormal, model->brush.data_nodes + model->brushq1.hulls[0].firstclipnode, p[0], p[1], p[2] + 0.125, p[2] - 65536);
 }
+#else
+_Static_assert(sizeof(model_t) == 3272, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_t, num_surfaces) == 580, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_t, data_surfaces) == 592, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_t, brush) == 1168, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_t, brushq1) == 1704, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_t, brushq3) == 2888, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(model_brush_t) == 536, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brush_t, data_nodes) == 64, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(model_brushq1_t) == 1184, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brushq1_t, hulls) == 88, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brushq1_t, lightdata) == 1136, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(model_brushq3_t) == 368, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brushq3_t, num_lightgrid) == 136, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brushq3_t, data_lightgrid) == 144, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brushq3_t, num_lightgrid_isize) == 200, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(model_brushq3_t, num_lightgrid_indexfromworld) == 212, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(q3dlightgrid_t) == 8, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(q3dlightgrid_t, ambientrgb) == 0, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(q3dlightgrid_t, diffusergb) == 3, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(q3dlightgrid_t, diffusepitch) == 6, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(q3dlightgrid_t, diffuseyaw) == 7, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(mnode_t) == 80, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mnode_t, plane) == 0, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mnode_t, children) == 56, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mnode_t, firstsurface) == 72, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mnode_t, numsurfaces) == 76, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(mplane_t) == 24, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mplane_t, normal) == 0, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mplane_t, dist) == 12, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mplane_t, type) == 16, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(hull_t) == 64, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(hull_t, firstclipnode) == 16, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(msurface_t) == 96, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_t, texture) == 16, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_t, lightmapinfo) == 64, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(texture_t) == 1096, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(texture_t, basematerialflags) == 72, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(msurface_lightmapinfo_t) == 64, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_lightmapinfo_t, texinfo) == 0, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_lightmapinfo_t, styles) == 8, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_lightmapinfo_t, samples) == 16, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_lightmapinfo_t, texturemins) == 40, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(msurface_lightmapinfo_t, extents) == 48, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(mtexinfo_t) == 84, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(mtexinfo_t, vecs) == 0, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(MATERIALFLAG_WALL == 0x40 && MAXLIGHTMAPS == 4 && MAX_LIGHTSTYLES == 256 && PLANE_X == 0 && PLANE_Y == 1 && PLANE_Z == 2, "constants crates/xrs/src/light.rs relies on");
+void xrs_bsp_lightpoint(const model_t *model, const float *p, float *ambientcolor, float *diffusecolor, float *diffusenormal, const float *rtlightstylevalue);
+void xrs_q3bsp_lightpoint(const model_t *model, const float *p, float *ambientcolor, float *diffusecolor, float *diffusenormal, const float *sintable);
+
+static void Mod_BSP_LightPoint(model_t *model, const vec3_t p, vec3_t ambientcolor, vec3_t diffusecolor, vec3_t diffusenormal)
+{
+	xrs_bsp_lightpoint(model, p, ambientcolor, diffusecolor, diffusenormal, r_refdef.scene.rtlightstylevalue);
+}
+#endif // XRS_RUST
 
 static const texture_t *Mod_Q1BSP_TraceLineAgainstSurfacesFindTextureOnNode(RecursiveHullCheckTraceInfo_t *t, const model_t *model, const mnode_t *node, double mid[3])
 {
@@ -6658,6 +6715,7 @@ static void Mod_Q3BSP_LoadPVS(lump_t *l)
 	memcpy(loadmodel->brush.data_pvsclusters, (unsigned char *)(in + 1), totalchains);
 }
 
+#ifndef XRS_RUST
 static void Mod_Q3BSP_LightPoint(model_t *model, const vec3_t p, vec3_t ambientcolor, vec3_t diffusecolor, vec3_t diffusenormal)
 {
 	int i, j, k, index[3];
@@ -6724,6 +6782,12 @@ static void Mod_Q3BSP_LightPoint(model_t *model, const vec3_t p, vec3_t ambientc
 	VectorNormalize(diffusenormal);
 	//Con_Printf("result: ambient %f %f %f diffuse %f %f %f diffusenormal %f %f %f\n", ambientcolor[0], ambientcolor[1], ambientcolor[2], diffusecolor[0], diffusecolor[1], diffusecolor[2], diffusenormal[0], diffusenormal[1], diffusenormal[2]);
 }
+#else
+static void Mod_Q3BSP_LightPoint(model_t *model, const vec3_t p, vec3_t ambientcolor, vec3_t diffusecolor, vec3_t diffusenormal)
+{
+	xrs_q3bsp_lightpoint(model, p, ambientcolor, diffusecolor, diffusenormal, mod_md3_sin);
+}
+#endif // XRS_RUST
 
 static int Mod_Q3BSP_TraceLineOfSight_RecursiveNodeCheck(mnode_t *node, double p1[3], double p2[3], double endpos[3])
 {

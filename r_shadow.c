@@ -6011,6 +6011,7 @@ LIGHT SAMPLING
 =============================================================================
 */
 
+#ifndef XRS_RUST
 void R_CompleteLightPoint(float *ambient, float *diffuse, float *lightdir, const vec3_t p, const int flags, float lightmapintensity, float ambientintensity)
 {
 	int i, numlights, flag, q;
@@ -6140,3 +6141,67 @@ void R_CompleteLightPoint(float *ambient, float *diffuse, float *lightdir, const
 		ambient[q] = sa[q] + -0.333f * diffuse[q] + ambientintensity;
 	}
 }
+#else
+// xonotic-rs: the sums are crates/xrs/src/light.rs
+/// what the Rust side reads (LightSources there)
+typedef struct xrs_lightsources_s
+{
+	model_t *worldmodel;
+	void (*lightpoint)(model_t *model, const vec3_t p, vec3_t ambientcolor, vec3_t diffusecolor, vec3_t diffusenormal); // NULL: fullbright
+	const memexpandablearray_t *worldlights;
+	rtlight_t **lights;
+	bool (*blocked)(const float *p, const float *lightorigin);
+	int numlights;
+	int worldlightflag;
+	float linearscale;
+	float dividebias;
+	float intensityscale;
+	float lightmapintensity;
+	float ambientintensity;
+}
+xrs_lightsources_t;
+_Static_assert(sizeof(xrs_lightsources_t) == 72 && offsetof(xrs_lightsources_t, numlights) == 40, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(rtlight_t) == 720, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(rtlight_t, radius) == 140, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(rtlight_t, shadow) == 212, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(rtlight_t, flags) == 236, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(rtlight_t, shadoworigin) == 240, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(rtlight_t, currentcolor) == 288, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(dlight_t) == 976, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(dlight_t, rtlight) == 256, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(memexpandablearray_t) == 48, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_t, recordsize) == 8, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_t, numrecordsperarray) == 16, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_t, numarrays) == 24, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_t, arrays) == 40, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(sizeof(memexpandablearray_array_t) == 24, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_array_t, data) == 0, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_array_t, allocflags) == 8, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(offsetof(memexpandablearray_array_t, numflaggedrecords) == 16, "layout crates/xrs/src/light.rs relies on");
+_Static_assert(LP_LIGHTMAP == 1 && LP_RTWORLD == 2 && LP_DYNLIGHT == 4, "constants crates/xrs/src/light.rs relies on");
+void xrs_completelightpoint(const xrs_lightsources_t *src, float *ambient, float *diffuse, float *lightdir, const float *p, int flags);
+
+static bool R_LightPoint_Blocked(const float *p, const float *lightorigin)
+{
+	return CL_TraceLine(p, lightorigin, MOVE_NOMONSTERS, NULL, SUPERCONTENTS_SOLID, 0, MATERIALFLAGMASK_TRANSLUCENT, collision_extendmovelength.value, true, false, NULL, false, true).fraction < 1;
+}
+
+void R_CompleteLightPoint(float *ambient, float *diffuse, float *lightdir, const vec3_t p, const int flags, float lightmapintensity, float ambientintensity)
+{
+	xrs_lightsources_t src;
+	model_t *world = r_refdef.scene.worldmodel;
+	src.worldmodel = world;
+	src.lightpoint = world && world->lit ? world->brush.LightPoint : NULL;
+	src.worldlights = &r_shadow_worldlightsarray;
+	src.lights = r_refdef.scene.lights;
+	src.blocked = R_LightPoint_Blocked;
+	src.numlights = r_refdef.scene.numlights;
+	src.worldlightflag = r_refdef.scene.rtworld ? LIGHTFLAG_REALTIMEMODE : LIGHTFLAG_NORMALMODE;
+	src.linearscale = r_shadow_lightattenuationlinearscale.value;
+	src.dividebias = r_shadow_lightattenuationdividebias.value;
+	src.intensityscale = r_shadow_lightintensityscale.value;
+	src.lightmapintensity = lightmapintensity;
+	src.ambientintensity = ambientintensity;
+	xrs_completelightpoint(&src, ambient, diffuse, lightdir, p, flags);
+}
+#endif // XRS_RUST

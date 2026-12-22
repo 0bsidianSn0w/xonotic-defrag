@@ -4639,6 +4639,15 @@ static void VM_CL_skel_create(prvm_prog_t *prog)
 		skeleton->relativetransforms[i] = identitymatrix;
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the bone loop of skel_build is crates/xrs/src/skelbuild.rs (shared by client and server)
+_Static_assert(sizeof(matrix4x4_t) == 64, "layout crates/xrs/src/skelbuild.rs relies on");
+_Static_assert(sizeof(frameblend_t) == 8, "layout crates/xrs/src/skelbuild.rs relies on");
+_Static_assert(offsetof(frameblend_t, subframe) == 0, "layout crates/xrs/src/skelbuild.rs relies on");
+_Static_assert(offsetof(frameblend_t, lerp) == 4, "layout crates/xrs/src/skelbuild.rs relies on");
+void xrs_skel_build(matrix4x4_t *relativetransforms, int firstbone, int lastbone, const short *poses7s, int num_poses, int num_bones, float posescale, const frameblend_t *frameblend, int numblends, float retainfrac);
+#endif
+
 // #264 float(float skel, entity ent, float modlindex, float retainfrac, float firstbone, float lastbone) skel_build = #264; // (FTE_CSQC_SKELETONOBJECTS) blend in a percentage of standard animation, 0 replaces entirely, 1 does nothing, 0.5 blends half, etc, and this only alters the bones in the specified range for which out of bounds values like 0,100000 are safe (uses .frame, .frame2, .frame3, .frame4, .lerpfrac, .lerpfrac3, .lerpfrac4, .frame1time, .frame2time, .frame3time, .frame4time), returns skel on success, 0 on failure
 static void VM_CL_skel_build(prvm_prog_t *prog)
 {
@@ -4651,12 +4660,14 @@ static void VM_CL_skel_build(prvm_prog_t *prog)
 	int lastbone = PRVM_G_FLOAT(OFS_PARM5) - 1;
 	model_t *model = CL_GetModelByIndex(modelindex);
 	int numblends;
+#ifndef XRS_RUST
 	int bonenum;
 	int blendindex;
-	framegroupblend_t framegroupblend[MAX_FRAMEGROUPBLENDS];
-	frameblend_t frameblend[MAX_FRAMEBLENDS];
 	matrix4x4_t bonematrix;
 	matrix4x4_t matrix;
+#endif
+	framegroupblend_t framegroupblend[MAX_FRAMEGROUPBLENDS];
+	frameblend_t frameblend[MAX_FRAMEBLENDS];
 	PRVM_G_FLOAT(OFS_RETURN) = 0;
 	if (skeletonindex < 0 || skeletonindex >= MAX_EDICTS || !(skeleton = prog->skeletons[skeletonindex]))
 		return;
@@ -4667,6 +4678,9 @@ static void VM_CL_skel_build(prvm_prog_t *prog)
 	VM_FrameBlendFromFrameGroupBlend(frameblend, framegroupblend, model, cl.time);
 	for (numblends = 0;numblends < MAX_FRAMEBLENDS && frameblend[numblends].lerp;numblends++)
 		;
+#ifdef XRS_RUST
+	xrs_skel_build(skeleton->relativetransforms, firstbone, lastbone, model->data_poses7s, model->num_poses, model->num_bones, model->num_posescale, frameblend, numblends, retainfrac);
+#else
 	for (bonenum = firstbone;bonenum <= lastbone;bonenum++)
 	{
 		memset(&bonematrix, 0, sizeof(bonematrix));
@@ -4678,6 +4692,7 @@ static void VM_CL_skel_build(prvm_prog_t *prog)
 		Matrix4x4_Normalize3(&bonematrix, &bonematrix);
 		Matrix4x4_Interpolate(&skeleton->relativetransforms[bonenum], &bonematrix, &skeleton->relativetransforms[bonenum], retainfrac);
 	}
+#endif
 	PRVM_G_FLOAT(OFS_RETURN) = skeletonindex + 1;
 }
 
