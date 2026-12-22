@@ -721,8 +721,58 @@ static void Mod_Precache_f(cmd_state_t *cmd)
 		Con_Print("usage: modelprecache <filename>\n");
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the mesh building functions below (Mod_Build*, Mod_ValidateElements, Mod_RemoveDegenerateTriangles and
+// the Mod_Mesh_* parts of Mod_Mesh_Finalize) are crates/xrs/src/meshbuild/ (exact port)
+#define XRS_LAYOUT(t, f, o) _Static_assert(offsetof(t, f) == (o), "layout crates/xrs/src/meshbuild relies on")
+_Static_assert(sizeof(model_t) == 3272 && sizeof(surfmesh_t) == 400 && sizeof(msurface_t) == 96, "layout crates/xrs/src/meshbuild relies on");
+XRS_LAYOUT(model_t, normalmins, 176);
+XRS_LAYOUT(model_t, normalmaxs, 188);
+XRS_LAYOUT(model_t, yawmins, 200);
+XRS_LAYOUT(model_t, yawmaxs, 212);
+XRS_LAYOUT(model_t, rotatedmins, 224);
+XRS_LAYOUT(model_t, rotatedmaxs, 236);
+XRS_LAYOUT(model_t, radius, 248);
+XRS_LAYOUT(model_t, radius2, 252);
+XRS_LAYOUT(model_t, submodelsurfaces_start, 272);
+XRS_LAYOUT(model_t, submodelsurfaces_end, 276);
+XRS_LAYOUT(model_t, modelsurfaces_sorted, 280);
+XRS_LAYOUT(model_t, num_surfaces, 580);
+XRS_LAYOUT(model_t, data_surfaces, 592);
+XRS_LAYOUT(model_t, surfmesh, 608);
+XRS_LAYOUT(surfmesh_t, data_element3i, 8);
+XRS_LAYOUT(surfmesh_t, num_vertices, 16);
+XRS_LAYOUT(surfmesh_t, data_vertex3f, 24);
+XRS_LAYOUT(msurface_t, num_triangles, 0);
+XRS_LAYOUT(msurface_t, num_firsttriangle, 4);
+XRS_LAYOUT(msurface_t, num_vertices, 8);
+XRS_LAYOUT(msurface_t, num_firstvertex, 12);
+XRS_LAYOUT(msurface_t, texture, 16);
+XRS_LAYOUT(msurface_t, included, 92);
+#undef XRS_LAYOUT
+// what Mod_ValidateElements prints
+typedef struct xrs_elementreport_s
+{
+	int invalid_count, invalid_example, invalid_value, short_value;
+	int mismatch_count, mismatch_example, mismatch_short, mismatch_int;
+}
+xrs_elementreport_t;
+_Static_assert(sizeof(xrs_elementreport_t) == 32 && offsetof(xrs_elementreport_t, mismatch_int) == 28, "layout crates/xrs/src/meshbuild/elements.rs relies on");
+int xrs_mod_buildvertexremaptable(int numelements, const int *elements, int numvertices, int *remapvertices);
+qbool xrs_mod_validateelements(int *element3i, unsigned short *element3s, int numtriangles, int firstvertex, int numvertices, xrs_elementreport_t *report);
+void xrs_mod_buildnormals(int firstvertex, int numvertices, int numtriangles, const float *vertex3f, const int *elements, float *normal3f, qbool areaweighting);
+void xrs_mod_buildtexturevectorsfromnormals(int firstvertex, int numvertices, int numtriangles, const float *vertex3f, const float *texcoord2f, const float *normal3f, const int *elements, float *svector3f, float *tvector3f, qbool areaweighting);
+int xrs_mod_removedegeneratetriangles(int numtriangles, const int *inelement3i, int *outelement3i, const float *vertex3f);
+void xrs_mod_mesh_makesortedsurfaces(model_t *mod);
+void xrs_mod_mesh_computebounds(model_t *mod);
+qbool xrs_mod_mesh_validate(model_t *mod);
+#endif
+
 int Mod_BuildVertexRemapTableFromElements(int numelements, const int *elements, int numvertices, int *remapvertices)
 {
+#ifdef XRS_RUST
+	return xrs_mod_buildvertexremaptable(numelements, elements, numvertices, remapvertices);
+#else
 	int i, count;
 	unsigned char *used;
 	used = (unsigned char *)Mem_Alloc(tempmempool, numvertices);
@@ -733,10 +783,23 @@ int Mod_BuildVertexRemapTableFromElements(int numelements, const int *elements, 
 		remapvertices[i] = used[i] ? count++ : -1;
 	Mem_Free(used);
 	return count;
+#endif
 }
 
 qbool Mod_ValidateElements(int *element3i, unsigned short *element3s, int numtriangles, int firstvertex, int numvertices, const char *filename, int fileline)
 {
+#ifdef XRS_RUST
+	xrs_elementreport_t r;
+	int first = firstvertex, last = first + numvertices - 1, numelements = numtriangles * 3;
+	if (xrs_mod_validateelements(element3i, element3s, numtriangles, firstvertex, numvertices, &r))
+		return true;
+	Con_Printf("Mod_ValidateElements(%i, %i, %i, %p, %p) called at %s:%d", numelements, first, last, (void *)element3i, (void *)element3s, filename, fileline);
+	Con_Printf(", %i elements are invalid in element3i (example: element3i[%i] == %i)", r.invalid_count, r.invalid_example, r.invalid_value);
+	Con_Printf(", %i elements are invalid in element3s (example: element3s[%i] == %i)", 0, 0, r.short_value);
+	Con_Printf(", %i elements mismatch between element3i and element3s (example: element3s[%i] is %i and element3i[%i] is %i)", r.mismatch_count, r.mismatch_example, r.mismatch_short, r.mismatch_example, r.mismatch_int);
+	Con_Print(".  Please debug the engine code - these elements have been modified to not crash, but nothing more.\n");
+	return false;
+#else
 	int first = firstvertex, last = first + numvertices - 1, numelements = numtriangles * 3;
 	int i;
 	int invalidintcount = 0, invalidintexample = 0;
@@ -800,11 +863,15 @@ qbool Mod_ValidateElements(int *element3i, unsigned short *element3s, int numtri
 		return false;
 	}
 	return true;
+#endif
 }
 
 // warning: this is an expensive function!
 void Mod_BuildNormals(int firstvertex, int numvertices, int numtriangles, const float *vertex3f, const int *elements, float *normal3f, qbool areaweighting)
 {
+#ifdef XRS_RUST
+	xrs_mod_buildnormals(firstvertex, numvertices, numtriangles, vertex3f, elements, normal3f, areaweighting);
+#else
 	int i, j;
 	const int *element;
 	float *vectorNormal;
@@ -841,6 +908,7 @@ void Mod_BuildNormals(int firstvertex, int numvertices, int numtriangles, const 
 	vectorNormal = normal3f + 3 * firstvertex;
 	for (i = 0; i < numvertices; i++, vectorNormal += 3)
 		VectorNormalize(vectorNormal);
+#endif
 }
 
 #if 0
@@ -892,6 +960,9 @@ static void Mod_BuildBumpVectors(const float *v0, const float *v1, const float *
 // warning: this is a very expensive function!
 void Mod_BuildTextureVectorsFromNormals(int firstvertex, int numvertices, int numtriangles, const float *vertex3f, const float *texcoord2f, const float *normal3f, const int *elements, float *svector3f, float *tvector3f, qbool areaweighting)
 {
+#ifdef XRS_RUST
+	xrs_mod_buildtexturevectorsfromnormals(firstvertex, numvertices, numtriangles, vertex3f, texcoord2f, normal3f, elements, svector3f, tvector3f, areaweighting);
+#else
 	int i, tnum;
 	float sdir[3], tdir[3], normal[3], *svec, *tvec;
 	const float *v0, *v1, *v2, *tc0, *tc1, *tc2, *n;
@@ -968,6 +1039,7 @@ void Mod_BuildTextureVectorsFromNormals(int firstvertex, int numvertices, int nu
 		VectorMA(tvec, f, n, tvec);
 		VectorNormalize(tvec);
 	}
+#endif
 }
 
 void Mod_AllocSurfMesh(mempool_t *mempool, int numvertices, int numtriangles, qbool lightmapoffsets, qbool vertexcolors)
@@ -2840,6 +2912,9 @@ void Mod_SnapVertices(int numcomponents, int numvertices, float *vertices, float
 
 int Mod_RemoveDegenerateTriangles(int numtriangles, const int *inelement3i, int *outelement3i, const float *vertex3f)
 {
+#ifdef XRS_RUST
+	return xrs_mod_removedegeneratetriangles(numtriangles, inelement3i, outelement3i, vertex3f);
+#else
 	int i, outtriangles;
 	float edgedir1[3], edgedir2[3], temp[3];
 	// a degenerate triangle is one with no width (thickness, surface area)
@@ -2860,6 +2935,7 @@ int Mod_RemoveDegenerateTriangles(int numtriangles, const int *inelement3i, int 
 		outtriangles++;
 	}
 	return outtriangles;
+#endif
 }
 
 void Mod_VertexRangeFromElements(int numelements, const int *elements, int *firstvertexpointer, int *lastvertexpointer)
@@ -4679,6 +4755,9 @@ void Mod_Mesh_AddTriangle(model_t *mod, msurface_t *surf, int e0, int e1, int e2
 
 static void Mod_Mesh_MakeSortedSurfaces(model_t *mod)
 {
+#ifdef XRS_RUST
+	xrs_mod_mesh_makesortedsurfaces(mod);
+#else
 	int i, j;
 	texture_t *tex;
 
@@ -4703,10 +4782,14 @@ static void Mod_Mesh_MakeSortedSurfaces(model_t *mod)
 			}
 		}
 	}
+#endif
 }
 
 static void Mod_Mesh_ComputeBounds(model_t *mod)
 {
+#ifdef XRS_RUST
+	xrs_mod_mesh_computebounds(mod);
+#else
 	int i;
 	vec_t x2a, x2b, y2a, y2b, z2a, z2b, x2, y2, z2, yawradius, rotatedradius;
 
@@ -4759,10 +4842,15 @@ static void Mod_Mesh_ComputeBounds(model_t *mod)
 		mod->radius = 0;
 		mod->radius2 = 0;
 	}
+#endif
 }
 
 void Mod_Mesh_Validate(model_t *mod)
 {
+#ifdef XRS_RUST
+	if (xrs_mod_mesh_validate(mod))
+		Con_DPrintf(CON_WARN "Mod_Mesh_Validate: detected corrupt surface - debug me!\n");
+#else
 	int i;
 	qbool warned = false;
 	for (i = 0; i < mod->num_surfaces; i++)
@@ -4783,6 +4871,7 @@ void Mod_Mesh_Validate(model_t *mod)
 			}
 		}
 	}
+#endif
 }
 
 static void Mod_Mesh_UploadDynamicBuffers(model_t *mod)
