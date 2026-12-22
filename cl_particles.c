@@ -2621,22 +2621,85 @@ void R_Particles_Init (void)
 	R_RegisterModule("R_Particles", r_part_start, r_part_shutdown, r_part_newmap, NULL, NULL);
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the vertices of the transparent callback and the simulation loop of R_DrawParticles are
+// crates/xrs/src/particles.rs. Both records below are mirrored there; whatever needs the rest of the engine
+// (traces, stains, decals, fog, light, the mesh queue) is called back through them.
+typedef struct xrs_particleverts_s
+{
+	const particle_t *particles;
+	const int *list;
+	const particletexture_t *textures;
+	const particletype_t *types;
+	float *vertex3f, *texcoord2f, *color4f;
+	float (*fog)(const float *v); // NULL without fog
+	void (*light)(const float *org, float *ambient, float *diffuse);
+	void (*edge)(float *start, float *end); // NULL unless r_showparticleedges
+	int num;
+	float vieworigin[3], forward[3], left[3], up[3];
+	float fogcolor[3];
+	float colormultiplier[4];
+	float spintime, size, fadestart, fadeend;
+}
+xrs_particleverts_t;
+typedef struct xrs_particlesim_s
+{
+	particle_t *particles;
+	int *num_particles, *free_particle;
+	double time;
+	const int *palette, *ramp1, *ramp2, *tex_blooddecal;
+	model_t *worldmodel; // NULL unless particles are culled by the PVS
+	const unsigned char *pvsbits;
+	int (*pointcontents)(const float *p);
+	void (*traceline)(const float *start, const float *end, int hitsupercontentsmask, trace_t *trace, int *hitent);
+	void (*stain)(const vec3_t origin, float radius, int cr1, int cg1, int cb1, int ca1, int cr2, int cg2, int cb2, int ca2);
+	void (*decal)(int hitent, const vec3_t org, const vec3_t normal, int color1, int color2, int texnum, float size, float alpha);
+	void (*queue)(const particle_t *particles, const int *list, int num); // draw these, in this order
+	float frametime, gravity, nearclip, drawdist2;
+	float vieworigin[3], forward[3];
+	float blood_scalemin, blood_scalemax, blood_alpha;
+	qbool update, draw, collisions, decals, bloodsmears, useperspective;
+}
+xrs_particlesim_t;
+_Static_assert(sizeof(particle_t) == 108 && offsetof(particle_t, org) == 12 && offsetof(particle_t, vel) == 24 && offsetof(particle_t, size) == 36 && offsetof(particle_t, stainsize) == 48 && offsetof(particle_t, stainalpha) == 52 && offsetof(particle_t, sizeincrease) == 56 && offsetof(particle_t, alphafade) == 60 && offsetof(particle_t, time2) == 64 && offsetof(particle_t, bounce) == 68 && offsetof(particle_t, gravity) == 72 && offsetof(particle_t, airfriction) == 76 && offsetof(particle_t, liquidfriction) == 80 && offsetof(particle_t, delayedspawn) == 84 && offsetof(particle_t, die) == 88 && offsetof(particle_t, angle) == 92 && offsetof(particle_t, spin) == 94 && offsetof(particle_t, color) == 96 && offsetof(particle_t, typeindex) == 100 && offsetof(particle_t, blendmode) == 101 && offsetof(particle_t, orientation) == 102 && offsetof(particle_t, texnum) == 103 && offsetof(particle_t, staincolor) == 104 && offsetof(particle_t, staintexnum) == 107, "particle_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(offsetof(particle_t, alpha) == 40 && offsetof(particle_t, stretch) == 44, "particle_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(sizeof(particletype_t) == 12 && offsetof(particletype_t, lighting) == 8, "particletype_t layout (crates/xrs/src/particles.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(particletexture_t) == 24 && offsetof(particletexture_t, s1) == 8 && offsetof(particletexture_t, t1) == 12 && offsetof(particletexture_t, s2) == 16 && offsetof(particletexture_t, t2) == 20), "particletexture_t layout (crates/xrs/src/particles.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(trace_t) == 144 && offsetof(trace_t, fraction) == 8 && offsetof(trace_t, endpos) == 16 && offsetof(trace_t, plane) == 40 && offsetof(trace_t, startsupercontents) == 76 && offsetof(trace_t, hitsupercontents) == 80 && offsetof(trace_t, hitq3surfaceflags) == 84), "trace_t layout (crates/xrs/src/sys.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particleverts_t) == 176 && offsetof(xrs_particleverts_t, num) == 80 && offsetof(xrs_particleverts_t, colormultiplier) == 144 && offsetof(xrs_particleverts_t, fadeend) == 172), "xrs_particleverts_t layout (crates/xrs/src/particles.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particlesim_t) == 184 && offsetof(xrs_particlesim_t, time) == 24 && offsetof(xrs_particlesim_t, frametime) == 120 && offsetof(xrs_particlesim_t, blood_scalemin) == 160 && offsetof(xrs_particlesim_t, update) == 172), "xrs_particlesim_t layout (crates/xrs/src/particles.rs)");
+_Static_assert(PARTICLE_BILLBOARD == 0 && PARTICLE_SPARK == 1 && PARTICLE_ORIENTED_DOUBLESIDED == 2 && PARTICLE_VBEAM == 3 && PARTICLE_HBEAM == 4 && PBLEND_ALPHA == 0 && PBLEND_ADD == 1 && PBLEND_INVMOD == 2, "constants crates/xrs/src/particles.rs relies on");
+_Static_assert(pt_static == 2 && pt_beam == 4 && pt_rain == 5 && pt_snow == 7 && pt_bubble == 8 && pt_blood == 9 && pt_entityparticle == 12 && pt_explode == 13 && pt_explode2 == 14 && pt_total == 15, "constants crates/xrs/src/particles.rs relies on");
+_Static_assert(SUPERCONTENTS_SOLID == 1 && SUPERCONTENTS_WATER == 2 && SUPERCONTENTS_SLIME == 4 && SUPERCONTENTS_LAVA == 8 && SUPERCONTENTS_NODROP == 0x80 && Q3SURFACEFLAG_NOIMPACT == 16 && Q3SURFACEFLAG_NOMARKS == 32, "constants crates/xrs/src/particles.rs relies on");
+void xrs_particle_verts(const xrs_particleverts_t *v);
+void xrs_particle_sim(const xrs_particlesim_t *s);
+
+static void R_Particle_Light(const float *org, float *ambient, float *diffuse)
+{
+	float dir[3];
+	R_CompleteLightPoint(ambient, diffuse, dir, org, LP_LIGHTMAP | LP_RTWORLD | LP_DYNLIGHT, r_refdef.scene.lightmapintensity, r_refdef.scene.ambientintensity);
+}
+#endif
+
 static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const rtlight_t *rtlight, int numsurfaces, int *surfacelist)
 {
-	vec3_t vecorg, vecvel, baseright, baseup;
 	int surfacelistindex;
 	int batchstart, batchcount;
 	const particle_t *p;
-	pblend_t blendmode;
 	rtexture_t *texture;
+	float spintime;
+	vec4_t colormultiplier;
+	float minparticledist_start, minparticledist_end;
+#ifndef XRS_RUST
+	vec3_t vecorg, vecvel, baseright, baseup;
+	pblend_t blendmode;
 	float *v3f, *t2f, *c4f;
 	particletexture_t *tex;
 	float up2[3], v[3], right[3], up[3], fog, ifog, size, len, lenfactor, alpha;
 //	float ambient[3], diffuse[3], diffusenormal[3];
-	float palpha, spintime, spinrad, spincos, spinsin, spinm1, spinm2, spinm3, spinm4;
-	vec4_t colormultiplier;
-	float minparticledist_start, minparticledist_end;
+	float palpha, spinrad, spincos, spinsin, spinm1, spinm2, spinm3, spinm4;
 	qbool dofade;
+#endif
 
 	RSurf_ActiveModelEntity(r_refdef.scene.worldentity, false, false, false);
 
@@ -2654,9 +2717,36 @@ static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const
 
 	minparticledist_start = DotProduct(r_refdef.view.origin, r_refdef.view.forward) + r_drawparticles_nearclip_min.value;
 	minparticledist_end = DotProduct(r_refdef.view.origin, r_refdef.view.forward) + r_drawparticles_nearclip_max.value;
-	dofade = (minparticledist_start < minparticledist_end);
 
 	// first generate all the vertices at once
+#ifdef XRS_RUST
+	{
+		xrs_particleverts_t x;
+		x.particles = cl.particles;
+		x.list = surfacelist;
+		x.textures = particletexture;
+		x.types = particletype;
+		x.vertex3f = particle_vertex3f;
+		x.texcoord2f = particle_texcoord2f;
+		x.color4f = particle_color4f;
+		x.fog = r_refdef.fogenabled ? RSurf_FogVertex : NULL;
+		x.light = R_Particle_Light;
+		x.edge = r_showparticleedges.integer ? R_DebugLine : NULL;
+		x.num = numsurfaces;
+		VectorCopy(r_refdef.view.origin, x.vieworigin);
+		VectorCopy(r_refdef.view.forward, x.forward);
+		VectorCopy(r_refdef.view.left, x.left);
+		VectorCopy(r_refdef.view.up, x.up);
+		VectorCopy(r_refdef.fogcolor, x.fogcolor);
+		Vector4Copy(colormultiplier, x.colormultiplier);
+		x.spintime = spintime;
+		x.size = cl_particles_size.value;
+		x.fadestart = minparticledist_start;
+		x.fadeend = minparticledist_end;
+		xrs_particle_verts(&x);
+	}
+#else
+	dofade = (minparticledist_start < minparticledist_end);
 	for (surfacelistindex = 0, v3f = particle_vertex3f, t2f = particle_texcoord2f, c4f = particle_color4f;surfacelistindex < numsurfaces;surfacelistindex++, v3f += 3*4, t2f += 2*4, c4f += 4*4)
 	{
 		p = cl.particles + surfacelist[surfacelistindex];
@@ -2854,9 +2944,9 @@ static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const
 			R_DebugLine(v3f + 9, v3f);
 		}
 	}
+#endif
 
 	// now render batches of particles based on blendmode and texture
-	blendmode = PBLEND_INVALID;
 	texture = NULL;
 	batchstart = 0;
 	batchcount = 0;
@@ -2904,19 +2994,41 @@ static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const
 	}
 }
 
+#ifdef XRS_RUST
+static int R_Particle_PointContents(const float *p)
+{
+	return CL_PointSuperContents(p);
+}
+
+static void R_Particle_TraceLine(const float *start, const float *end, int hitsupercontentsmask, trace_t *trace, int *hitent)
+{
+	*trace = CL_TraceLine(start, end, MOVE_NORMAL, NULL, hitsupercontentsmask, 0, 0, collision_extendmovelength.value, true, false, hitent, false, false);
+}
+
+static void R_Particle_Queue(const particle_t *particles, const int *list, int num)
+{
+	int k;
+	for (k = 0;k < num;k++)
+		R_MeshQueue_AddTransparent(TRANSPARENTSORT_DISTANCE, particles[list[k]].sortorigin, R_DrawParticle_TransparentCallback, NULL, list[k], NULL);
+}
+#endif
+
 void R_DrawParticles (void)
 {
-	int i, a;
 	int drawparticles = r_drawparticles.integer;
 	float minparticledist_start;
-	particle_t *p;
-	float gravity, frametime, f, dist, oldorg[3], decaldir[3];
+	float gravity, frametime;
 	float drawdist2;
+	qbool update;
+#ifndef XRS_RUST
+	int i, a;
+	particle_t *p;
+	float f, dist, oldorg[3], decaldir[3];
 	int hitent;
 	trace_t trace;
-	qbool update;
 	float pt_explode_frame_interval, pt_explode2_frame_interval;
 	int color;
+#endif
 
 	frametime = bound(0, cl.time - cl.particles_updatetime, 1);
 	cl.particles_updatetime = bound(cl.time - 1, cl.particles_updatetime + frametime, cl.time + 1);
@@ -2925,15 +3037,53 @@ void R_DrawParticles (void)
 	if (!cl.num_particles)
 		return;
 
-	// Handling of the colour ramp for pt_explode and pt_explode2
-	pt_explode_frame_interval = frametime * 10;
-	pt_explode2_frame_interval = frametime * 15;
-
 	minparticledist_start = DotProduct(r_refdef.view.origin, r_refdef.view.forward) + r_drawparticles_nearclip_min.value;
 	gravity = frametime * cl.movevars_gravity;
 	update = frametime > 0;
 	drawdist2 = r_drawparticles_drawdistance.value * r_refdef.view.quality;
 	drawdist2 = drawdist2*drawdist2;
+
+#ifdef XRS_RUST
+	{
+		xrs_particlesim_t x;
+		x.particles = cl.particles;
+		x.num_particles = &cl.num_particles;
+		x.free_particle = &cl.free_particle;
+		x.time = cl.time;
+		x.palette = particlepalette;
+		x.ramp1 = ramp1;
+		x.ramp2 = ramp2;
+		x.tex_blooddecal = tex_blooddecal;
+		x.worldmodel = NULL;
+		if (cl_particles_visculling.integer && !r_refdef.viewcache.world_novis && r_refdef.scene.worldmodel && r_refdef.scene.worldmodel->brush.PointInLeaf)
+			x.worldmodel = r_refdef.scene.worldmodel;
+		x.pvsbits = r_refdef.viewcache.world_pvsbits;
+		x.pointcontents = R_Particle_PointContents;
+		x.traceline = R_Particle_TraceLine;
+		x.stain = R_Stain;
+		x.decal = CL_SpawnDecalParticleForSurface;
+		x.queue = R_Particle_Queue;
+		x.frametime = frametime;
+		x.gravity = gravity;
+		x.nearclip = minparticledist_start;
+		x.drawdist2 = drawdist2;
+		VectorCopy(r_refdef.view.origin, x.vieworigin);
+		VectorCopy(r_refdef.view.forward, x.forward);
+		x.blood_scalemin = cl_particles_blood_decal_scalemin.value;
+		x.blood_scalemax = cl_particles_blood_decal_scalemax.value;
+		x.blood_alpha = cl_particles_blood_decal_alpha.value;
+		x.update = update;
+		x.draw = drawparticles != 0;
+		x.collisions = cl_particles_collisions.integer != 0;
+		x.decals = cl_decals.integer != 0;
+		x.bloodsmears = cl_decals_newsystem_bloodsmears.integer != 0;
+		x.useperspective = r_refdef.view.useperspective;
+		xrs_particle_sim(&x);
+	}
+#else
+	// Handling of the colour ramp for pt_explode and pt_explode2
+	pt_explode_frame_interval = frametime * 10;
+	pt_explode2_frame_interval = frametime * 15;
 
 	for (i = 0, p = cl.particles;i < cl.num_particles;i++, p++)
 	{
@@ -3166,6 +3316,7 @@ killparticle:
 		if (cl.free_particle > i)
 			cl.free_particle = i;
 	}
+#endif
 
 	// reduce cl.num_particles if possible
 	while (cl.num_particles > 0 && cl.particles[cl.num_particles - 1].typeindex == 0)
