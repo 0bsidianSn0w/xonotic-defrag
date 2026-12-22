@@ -44,6 +44,49 @@ double bsplinesample(int dimensions, double t, double *param)
 #include <math.h>
 #include "curves.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: this file is crates/xrs/src/meshbuild/curves.rs (exact port); the C below is the fallback and the
+// reference for its test
+_Static_assert(sizeof(patchinfo_t) == 24 && offsetof(patchinfo_t, ysize) == 4 && offsetof(patchinfo_t, lods) == 8 && offsetof(patchinfo_t, lods[1].ytess) == 20, "layout crates/xrs/src/meshbuild/curves.rs relies on");
+int xrs_q3patch_dimfortess(int size, int tess);
+void xrs_q3patch_tesselatefloat(int numcomponents, int outputstride, float *outputvertices, int patchwidth, int patchheight, int inputstride, const float *patchvertices, int tesselationwidth, int tesselationheight);
+int xrs_q3patch_tesselationonx(int patchwidth, int patchheight, int components, const float *in, float tolerance);
+int xrs_q3patch_tesselationony(int patchwidth, int patchheight, int components, const float *in, float tolerance);
+int xrs_q3patch_adjusttesselation(int numcomponents, patchinfo_t *patch1, const float *patchvertices1, patchinfo_t *patch2, const float *patchvertices2);
+void xrs_q3patch_triangleelements(int *elements, int width, int height, int firstvertex);
+
+int Q3PatchDimForTess(int size, int tess)
+{
+	return xrs_q3patch_dimfortess(size, tess);
+}
+
+void Q3PatchTesselateFloat(int numcomponents, int outputstride, float *outputvertices, int patchwidth, int patchheight, int inputstride, float *patchvertices, int tesselationwidth, int tesselationheight)
+{
+	xrs_q3patch_tesselatefloat(numcomponents, outputstride, outputvertices, patchwidth, patchheight, inputstride, patchvertices, tesselationwidth, tesselationheight);
+}
+
+int Q3PatchTesselationOnX(int patchwidth, int patchheight, int components, const float *in, float tolerance)
+{
+	return xrs_q3patch_tesselationonx(patchwidth, patchheight, components, in, tolerance);
+}
+
+int Q3PatchTesselationOnY(int patchwidth, int patchheight, int components, const float *in, float tolerance)
+{
+	return xrs_q3patch_tesselationony(patchwidth, patchheight, components, in, tolerance);
+}
+
+int Q3PatchAdjustTesselation(int numcomponents, patchinfo_t *patch1, float *patchvertices1, patchinfo_t *patch2, float *patchvertices2)
+{
+	return xrs_q3patch_adjusttesselation(numcomponents, patch1, patchvertices1, patch2, patchvertices2);
+}
+
+void Q3PatchTriangleElements(int *elements, int width, int height, int firstvertex)
+{
+	xrs_q3patch_triangleelements(elements, width, height, firstvertex);
+}
+#endif // XRS_RUST
+
+#ifndef XRS_RUST
 // Calculate number of resulting vertex rows/columns by given patch size and tesselation factor
 // tess=0 means that we reduce detalization of base 3x3 patches by removing middle row and column of vertices
 // "DimForTess" is "DIMension FOR TESSelation factor"
@@ -436,4 +479,4 @@ void Q3PatchTriangleElements(int *elements, int width, int height, int firstvert
 		}
 	}
 }
-
+#endif // XRS_RUST
