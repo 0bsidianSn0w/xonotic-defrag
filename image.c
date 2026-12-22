@@ -11,6 +11,7 @@ int		image_height;
 
 static unsigned char *Image_GetEmbeddedPicBGRA(const char *name);
 
+#ifndef XRS_RUST
 static void Image_CopyAlphaFromBlueBGRA(unsigned char *outpixels, const unsigned char *inpixels, int w, int h)
 {
 	int i, n;
@@ -171,6 +172,7 @@ void Image_Copy8bitBGRA(const unsigned char *in, unsigned char *out, int pixels,
 =================================================================
 */
 
+#endif
 typedef struct pcx_s
 {
     char	manufacturer;
@@ -186,6 +188,7 @@ typedef struct pcx_s
     unsigned short	palette_type;
     char	filler[58];
 } pcx_t;
+#ifndef XRS_RUST
 
 /*
 ============
@@ -751,6 +754,7 @@ unsigned char *LoadTGA_BGRA (const unsigned char *f, int filesize, int *miplevel
 	return image_buffer;
 }
 
+#endif
 typedef struct q2wal_s
 {
 	char		name[32];
@@ -761,6 +765,7 @@ typedef struct q2wal_s
 	int			contents;
 	int			value;
 } q2wal_t;
+#ifndef XRS_RUST
 
 static unsigned char *LoadWAL_BGRA (const unsigned char *f, int filesize, int *miplevel)
 {
@@ -909,6 +914,106 @@ static unsigned char *LoadConChars_BGRA(const unsigned char *f, int filesize, in
 
 	return image_buffer;
 }
+#else
+// xonotic-rs: the pixel routines and file decoders of this file are Rust (crates/xrs/src/image.rs and image/),
+// exact ports; the original C is above and at the other #ifndef XRS_RUST in this file. The decoders allocate and
+// print through these two.
+void *xrs_image_alloc(size_t size);
+void *xrs_image_alloc(size_t size)
+{
+	return Mem_Alloc(tempmempool, size);
+}
+void xrs_image_print(const char *msg);
+void xrs_image_print(const char *msg)
+{
+	Con_Print(msg);
+}
+
+// decode.rs reads these file headers by offset
+_Static_assert(sizeof(pcx_t) == 128 && offsetof(pcx_t, xmin) == 4 && offsetof(pcx_t, ymin) == 6 && offsetof(pcx_t, xmax) == 8 && offsetof(pcx_t, ymax) == 10, "pcx_t layout (xrs image/decode.rs)");
+_Static_assert(sizeof(q2wal_t) == 100 && offsetof(q2wal_t, width) == 32 && offsetof(q2wal_t, height) == 36 && offsetof(q2wal_t, offsets) == 40 && offsetof(q2wal_t, animname) == 56 && offsetof(q2wal_t, flags) == 88 && offsetof(q2wal_t, contents) == 92 && offsetof(q2wal_t, value) == 96, "q2wal_t layout (xrs image/decode.rs)");
+
+void xrs_image_copyalphafromblue(unsigned char *outpixels, const unsigned char *inpixels, int w, int h);
+void xrs_image_copymux(unsigned char *outpixels, const unsigned char *inpixels, int inputwidth, int inputheight, qbool inputflipx, qbool inputflipy, qbool inputflipdiagonal, int numoutputcomponents, int numinputcomponents, const int *outputinputcomponentindices);
+void xrs_image_gammaremaprgb(const unsigned char *in, unsigned char *out, int pixels, const unsigned char *gammar, const unsigned char *gammag, const unsigned char *gammab);
+void xrs_image_copy8bit(const unsigned char *in, unsigned char *out, int pixels, const unsigned int *pal);
+void xrs_image_makelinearfromsrgb(unsigned char *pout, const unsigned char *pin, int numpixels);
+void xrs_image_makesrgbfromlinear_lightmap(unsigned char *pout, const unsigned char *pin, int numpixels);
+int xrs_image_fixtransparent(unsigned char *data, int w, int h);
+void xrs_image_heightmaptonormalmap(const unsigned char *inpixels, unsigned char *outpixels, int width, int height, float bumpscale);
+void xrs_image_resample32(const void *indata, int inwidth, int inheight, int indepth, void *outdata, int outwidth, int outheight, int outdepth, int quality);
+void xrs_image_mipreduce32(const unsigned char *in, unsigned char *out, int *width, int *height, int *depth, int destwidth, int destheight, int destdepth);
+unsigned char *xrs_image_loadtga(const unsigned char *f, int filesize, int *width, int *height);
+unsigned char *xrs_image_loadpcx(const unsigned char *f, int filesize, int *width, int *height);
+qbool xrs_image_loadpcx_qwskin(const unsigned char *f, int filesize, unsigned char *pixels, int outwidth, int outheight, int *width, int *height);
+qbool xrs_image_loadpcx_palette(const unsigned char *f, int filesize, unsigned char *palette768b);
+unsigned char *xrs_image_loadwal(const unsigned char *f, int filesize, int *width, int *height, const unsigned int *palette);
+qbool xrs_image_wal_metadata(const unsigned char *f, int filesize, int *retwidth, int *retheight, int *retflags, int *retvalue, int *retcontents, char *retanimname32c);
+unsigned char *xrs_image_loadlmp(const unsigned char *f, int filesize, int *width, int *height, const unsigned int *palette);
+unsigned char *xrs_image_loadconchars(const unsigned char *f, int filesize, int *width, int *height, const unsigned int *palette);
+
+static void Image_CopyAlphaFromBlueBGRA(unsigned char *outpixels, const unsigned char *inpixels, int w, int h)
+{
+	xrs_image_copyalphafromblue(outpixels, inpixels, w, h);
+}
+
+void Image_CopyMux(unsigned char *outpixels, const unsigned char *inpixels, int inputwidth, int inputheight, qbool inputflipx, qbool inputflipy, qbool inputflipdiagonal, int numoutputcomponents, int numinputcomponents, int *outputinputcomponentindices)
+{
+	xrs_image_copymux(outpixels, inpixels, inputwidth, inputheight, inputflipx, inputflipy, inputflipdiagonal, numoutputcomponents, numinputcomponents, outputinputcomponentindices);
+}
+
+void Image_GammaRemapRGB(const unsigned char *in, unsigned char *out, int pixels, const unsigned char *gammar, const unsigned char *gammag, const unsigned char *gammab)
+{
+	xrs_image_gammaremaprgb(in, out, pixels, gammar, gammag, gammab);
+}
+
+void Image_Copy8bitBGRA(const unsigned char *in, unsigned char *out, int pixels, const unsigned int *pal)
+{
+	xrs_image_copy8bit(in, out, pixels, pal);
+}
+
+static unsigned char *LoadPCX_BGRA(const unsigned char *f, int filesize, int *miplevel)
+{
+	return xrs_image_loadpcx(f, filesize, &image_width, &image_height);
+}
+
+qbool LoadPCX_QWSkin(const unsigned char *f, int filesize, unsigned char *pixels, int outwidth, int outheight)
+{
+	return xrs_image_loadpcx_qwskin(f, filesize, pixels, outwidth, outheight, &image_width, &image_height);
+}
+
+qbool LoadPCX_PaletteOnly(const unsigned char *f, int filesize, unsigned char *palette768b)
+{
+	return xrs_image_loadpcx_palette(f, filesize, palette768b);
+}
+
+unsigned char *LoadTGA_BGRA(const unsigned char *f, int filesize, int *miplevel)
+{
+	return xrs_image_loadtga(f, filesize, &image_width, &image_height);
+}
+
+static unsigned char *LoadWAL_BGRA(const unsigned char *f, int filesize, int *miplevel)
+{
+	return xrs_image_loadwal(f, filesize, &image_width, &image_height, q2palette_bgra_complete);
+}
+
+qbool LoadWAL_GetMetadata(const unsigned char *f, int filesize, int *retwidth, int *retheight, int *retflags, int *retvalue, int *retcontents, char *retanimname32c)
+{
+	return xrs_image_wal_metadata(f, filesize, retwidth, retheight, retflags, retvalue, retcontents, retanimname32c);
+}
+
+// gfx/* wad lumps and gfx/*.lmp files are simply width and height and paletted pixels, with color 255 as transparent
+static unsigned char *LoadLMP_BGRA(const unsigned char *f, int filesize, int *miplevel)
+{
+	return xrs_image_loadlmp(f, filesize, &image_width, &image_height, palette_bgra_transparent);
+}
+
+// gfx/conchars is a raw 128x128 image with 0 as transparent color rather than 255
+static unsigned char *LoadConChars_BGRA(const unsigned char *f, int filesize, int *miplevel)
+{
+	return xrs_image_loadconchars(f, filesize, &image_width, &image_height, palette_bgra_font);
+}
+#endif
 
 void Image_StripImageExtension (const char *in, char *out, size_t size_out)
 {
@@ -924,6 +1029,7 @@ void Image_StripImageExtension (const char *in, char *out, size_t size_out)
 		dp_strlcpy(out, in, size_out);
 }
 
+#ifndef XRS_RUST
 static unsigned char image_linearfromsrgb[256];
 static unsigned char image_srgbfromlinear_lightmap[256];
 
@@ -958,6 +1064,17 @@ void Image_MakesRGBColorsFromLinear_Lightmap(unsigned char *pout, const unsigned
 		pout[i*4+3] = pin[i*4+3];
 	}
 }
+#else
+void Image_MakeLinearColorsFromsRGB(unsigned char *pout, const unsigned char *pin, int numpixels)
+{
+	xrs_image_makelinearfromsrgb(pout, pin, numpixels);
+}
+
+void Image_MakesRGBColorsFromLinear_Lightmap(unsigned char *pout, const unsigned char *pin, int numpixels)
+{
+	xrs_image_makesrgbfromlinear_lightmap(pout, pin, numpixels);
+}
+#endif
 
 typedef struct imageformat_s
 {
@@ -1243,6 +1360,7 @@ rtexture_t *loadtextureimage (rtexturepool_t *pool, const char *filename, qbool 
 	return rt;
 }
 
+#ifndef XRS_RUST
 int fixtransparentpixels(unsigned char *data, int w, int h)
 {
 	int const FIXTRANS_NEEDED = 1;
@@ -1361,6 +1479,12 @@ int fixtransparentpixels(unsigned char *data, int w, int h)
 	}
 	return changedPixels;
 }
+#else
+int fixtransparentpixels(unsigned char *data, int w, int h)
+{
+	return xrs_image_fixtransparent(data, w, h);
+}
+#endif
 
 void Image_FixTransparentPixels_f(cmd_state_t *cmd)
 {
@@ -1483,6 +1607,7 @@ qbool Image_WriteTGABGRA (const char *filename, int width, int height, const uns
 	return ret;
 }
 
+#ifndef XRS_RUST
 static void Image_Resample32LerpLine (const unsigned char *in, unsigned char *out, int inwidth, int outwidth)
 {
 	int		j, xi, oldx = 0, f, fstep, endx, lerp;
@@ -1795,6 +1920,24 @@ void Image_HeightmapToNormalmap_BGRA(const unsigned char *inpixels, unsigned cha
 		}
 	}
 }
+#else
+// xonotic-rs: crates/xrs/src/image/resample.rs, pixels.rs
+void Image_Resample32(const void *indata, int inwidth, int inheight, int indepth, void *outdata, int outwidth, int outheight, int outdepth, int quality)
+{
+	xrs_image_resample32(indata, inwidth, inheight, indepth, outdata, outwidth, outheight, outdepth, quality);
+}
+
+// in can be the same as out
+void Image_MipReduce32(const unsigned char *in, unsigned char *out, int *width, int *height, int *depth, int destwidth, int destheight, int destdepth)
+{
+	xrs_image_mipreduce32(in, out, width, height, depth, destwidth, destheight, destdepth);
+}
+
+void Image_HeightmapToNormalmap_BGRA(const unsigned char *inpixels, unsigned char *outpixels, int width, int height, int clamp, float bumpscale)
+{
+	xrs_image_heightmaptonormalmap(inpixels, outpixels, width, height, bumpscale);
+}
+#endif
 
 
 #include "lhfont.h"
