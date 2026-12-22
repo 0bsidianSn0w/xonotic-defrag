@@ -26,6 +26,55 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "mod_skeletal_animatevertices_sse.h"
 #endif
 
+#ifdef XRS_RUST
+// xonotic-rs: the per-frame animation below is crates/xrs/src/anim.rs (exact port, differential test); the layouts
+// and constants it relies on:
+_Static_assert(sizeof(aliasbone_t) == 72, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(md3vertex_t) == 8, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(trivertx_t) == 4, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(texvecvertex_t) == 6, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(blendweights_t) == 8, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(frameblend_t) == 8, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(skeleton_t) == 16, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(sizeof(matrix4x4_t) == 64, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(MAX_FRAMEBLENDS == 8 && NUMVERTEXNORMALS == 162, "constants crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(aliasbone_t, parent) == 68, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(md3vertex_t, pitch) == 6, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(md3vertex_t, yaw) == 7, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(trivertx_t, lightnormalindex) == 3, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(texvecvertex_t, tvec) == 3, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(blendweights_t, influence) == 4, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(frameblend_t, lerp) == 4, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(skeleton_t, relativetransforms) == 8, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(cvar_t, integer) == 32, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(cvar_t, value) == 36, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, num_bones) == 504, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, data_bones) == 512, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, num_posescale) == 520, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, num_poses) == 528, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, data_poses7s) == 536, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, data_baseboneposeinverse) == 544, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(model_t, surfmesh) == 608, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, num_vertices) == 16, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_vertex3f) == 24, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_svector3f) == 32, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_tvector3f) == 40, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_normal3f) == 48, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, num_morphframes) == 284, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphmd3vertex) == 288, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphmdlvertex) == 296, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphtexvecvertex) == 304, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphmd2framesize6f) == 312, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, num_morphmdlframescale) == 320, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, num_morphmdlframetranslate) == 332, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, data_blendweights) == 344, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, num_blends) == 352, "layout crates/xrs/src/anim.rs relies on");
+_Static_assert(offsetof(surfmesh_t, blends) == 360, "layout crates/xrs/src/anim.rs relies on");
+void xrs_anim_build_transforms(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, float *bonepose, float *boneposerelative);
+void xrs_anim_md3_vertices(const model_t *model, const frameblend_t *frameblend, float *vertex3f, float *normal3f, float *svector3f, float *tvector3f);
+void xrs_anim_mdl_vertices(const model_t *model, const frameblend_t *frameblend, float *vertex3f, float *normal3f, float *svector3f, float *tvector3f);
+#endif
+
 #ifdef SSE_POSSIBLE
 static qbool r_skeletal_use_sse_defined = false;
 cvar_t r_skeletal_use_sse = {CF_CLIENT, "r_skeletal_use_sse", "1", "use SSE for skeletal model animation"};
@@ -62,6 +111,7 @@ void *Mod_Skeletal_AnimateVertices_AllocBuffers(size_t nbytes)
 	return Mod_Skeletal_AnimateVertices_bonepose;
 }
 
+#ifndef XRS_RUST
 void Mod_Skeletal_BuildTransforms(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT bonepose, float * RESTRICT boneposerelative)
 {
 	int i, blends;
@@ -159,6 +209,12 @@ void Mod_Skeletal_BuildTransforms(const model_t * RESTRICT model, const frameble
 		}
 	}
 }
+#else
+void Mod_Skeletal_BuildTransforms(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT bonepose, float * RESTRICT boneposerelative)
+{
+	xrs_anim_build_transforms(model, frameblend, skeleton, bonepose, boneposerelative);
+}
+#endif
 
 static void Mod_Skeletal_AnimateVertices(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
 {
@@ -273,6 +329,7 @@ static int Mod_Skeletal_CompressBlend(model_t *model, const int *newindex, const
 	return Mod_Skeletal_AddBlend(model, &newweights);
 }
 
+#ifndef XRS_RUST
 static void Mod_MD3_AnimateVertices(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
 {
 	// vertex morph
@@ -361,6 +418,13 @@ static void Mod_MD3_AnimateVertices(const model_t * RESTRICT model, const frameb
 		}
 	}
 }
+#else
+static void Mod_MD3_AnimateVertices(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
+{
+	xrs_anim_md3_vertices(model, frameblend, vertex3f, normal3f, svector3f, tvector3f);
+}
+#endif
+#ifndef XRS_RUST
 static void Mod_MDL_AnimateVertices(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
 {
 	// vertex morph
@@ -457,6 +521,12 @@ static void Mod_MDL_AnimateVertices(const model_t * RESTRICT model, const frameb
 		}
 	}
 }
+#else
+static void Mod_MDL_AnimateVertices(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
+{
+	xrs_anim_mdl_vertices(model, frameblend, vertex3f, normal3f, svector3f, tvector3f);
+}
+#endif
 
 int Mod_Alias_GetTagMatrix(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, matrix4x4_t *outmatrix)
 {

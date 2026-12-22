@@ -8,6 +8,7 @@
 
 #include <xmmintrin.h>
 
+#ifndef XRS_RUST
 void Mod_Skeletal_AnimateVertices_SSE(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
 {
 	// vertex weighted skeletal
@@ -442,5 +443,13 @@ void Mod_Skeletal_AnimateVertices_SSE(const model_t * RESTRICT model, const fram
 #undef TRANSFORM_POSITION_SCALAR
 #undef TRANSFORM_VECTOR_SCALAR
 }
+#else
+// xonotic-rs: crates/xrs/src/anim/skeletal.rs, the same code as for _Generic: both give the same floats
+void xrs_anim_skeletal_vertices(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, float *vertex3f, float *normal3f, float *svector3f, float *tvector3f);
+void Mod_Skeletal_AnimateVertices_SSE(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
+{
+	xrs_anim_skeletal_vertices(model, frameblend, skeleton, vertex3f, normal3f, svector3f, tvector3f);
+}
+#endif
 
 #endif
