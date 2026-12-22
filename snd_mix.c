@@ -52,6 +52,30 @@ static void S_CaptureAVISound(const portable_sampleframe_t *sampleframes, size_t
 
 extern cvar_t snd_softclip;
 
+#ifdef XRS_RUST
+// xonotic-rs: the loops over samples are crates/xrs/src/sndmix.rs, called once per block (the C stays as the
+// reference and for builds without Rust). Channel bookkeeping and the filter state stay here.
+_Static_assert(sizeof(portable_sampleframe_t) == 32 && SND_LISTENERS == 8, "portable_sampleframe_t layout (xrs sndmix.rs)");
+void xrs_snd_mix(portable_sampleframe_t *paint, int count, const float *fetch, int fetchframes, int nchannels, const float vol[SND_LISTENERS], qbool surround, int indexfrac, int indexfracstep);
+void xrs_snd_softclip(portable_sampleframe_t *paint, int count, int nchannels, unsigned int speed, float *maxvol);
+void xrs_snd_convert(const portable_sampleframe_t *paint, void *out, int count, int width, int nchannels);
+float xrs_snd_underwater_step(float intensity, float target, double frametime);
+float xrs_snd_underwater_alpha(float intensity);
+void xrs_snd_underwater(portable_sampleframe_t *paint, int count, float intensity, float alpha, float accum[SND_LISTENERS]);
+
+static void S_SoftClipPaintBuffer(portable_sampleframe_t *painted_ptr, int nbframes, int width, int nchannels)
+{
+	static float maxvol = 0;
+
+	if ((snd_softclip.integer == 1 && width <= 2) || snd_softclip.integer > 1)
+		xrs_snd_softclip(painted_ptr, nbframes, nchannels, snd_renderbuffer->format.speed, &maxvol);
+}
+
+static void S_ConvertPaintBuffer(portable_sampleframe_t *painted_ptr, void *rb_ptr, int nbframes, int width, int nchannels)
+{
+	xrs_snd_convert(painted_ptr, rb_ptr, nbframes, width, nchannels);
+}
+#else
 static void S_SoftClipPaintBuffer(portable_sampleframe_t *painted_ptr, int nbframes, int width, int nchannels)
 {
 	int i;
@@ -296,6 +320,7 @@ static void S_ConvertPaintBuffer(portable_sampleframe_t *painted_ptr, void *rb_p
 		}
 	}
 }
+#endif // XRS_RUST
 
 
 
@@ -321,6 +346,10 @@ void S_SetUnderwaterIntensity(void)
 {
 	float target = cl.view_underwater ? bound(0.f, snd_waterfx.value, 2.f) : 0.f;
 
+#ifdef XRS_RUST
+	underwater.intensity = xrs_snd_underwater_step(underwater.intensity, target, cl.realframetime);
+	underwater.alpha = xrs_snd_underwater_alpha(underwater.intensity);
+#else
 	if (underwater.intensity < target)
 	{
 		underwater.intensity += cl.realframetime * 4.f;
@@ -333,10 +362,14 @@ void S_SetUnderwaterIntensity(void)
 	}
 
 	underwater.alpha = underwater.intensity ? exp(-underwater.intensity * log(12.f)) : 1.f;
+#endif
 }
 
 static void S_UnderwaterFilter(int endtime)
 {
+#ifdef XRS_RUST
+	xrs_snd_underwater(paintbuffer, endtime, underwater.intensity, underwater.alpha, underwater.accum);
+#else
 	int i;
 	int sl;
 
@@ -354,6 +387,7 @@ static void S_UnderwaterFilter(int endtime)
 			underwater.accum[sl] += underwater.alpha * (paintbuffer[i].sample[sl] - underwater.accum[sl]);
 			paintbuffer[i].sample[sl] = underwater.accum[sl];
 		}
+#endif
 }
 
 
@@ -388,10 +422,12 @@ void S_MixToBuffer(void *stream, unsigned int bufferframes)
 	int indexfracstep;
 #define S_FETCHBUFFERSIZE 4096
 	float fetchsampleframes[S_FETCHBUFFERSIZE*2];
-	const float *fetchsampleframe;
 	float vol[SND_LISTENERS];
+#ifndef XRS_RUST
+	const float *fetchsampleframe;
 	float lerp[2];
 	float sample[3];
+#endif
 	double posd;
 	double speedd;
 	float maxvol;
@@ -525,9 +561,16 @@ void S_MixToBuffer(void *stream, unsigned int bufferframes)
 				}
 
 				// set up our fixedpoint resampling variables (float to int conversions are expensive so do not do one per sampleframe)
-				fetchsampleframe = fetchsampleframes;
 				indexfrac = (int)floor((posd - floor(posd)) * 65536.0);
 				indexfracstep = (int)floor(speedd * 65536.0);
+#ifdef XRS_RUST
+				if (!silent)
+				{
+					xrs_snd_mix(paint, count, fetchsampleframes, ilengthframes, sfx->format.channels, vol, snd_speakerlayout.channels > 2, indexfrac, indexfracstep);
+					paint += count;
+				}
+#else
+				fetchsampleframe = fetchsampleframes;
 				if (!silent)
 				{
 					if (sfx->format.channels == 2)
@@ -620,6 +663,7 @@ void S_MixToBuffer(void *stream, unsigned int bufferframes)
 						}
 					}
 				}
+#endif
 			}
 			ch->position = posd;
 			if (!looping && istartframe == totallength)
