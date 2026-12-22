@@ -461,6 +461,7 @@ int COM_Wordwrap(const char *string, size_t length, float continuationWidth, flo
 }
 #endif
 
+#ifndef XRS_RUST
 /*
 ==============
 COM_ParseToken_Simple
@@ -888,6 +889,34 @@ skipwhite:
 
 	return true;
 }
+#else
+// xonotic-rs: the tokenisers are crates/xrs/src/msg/token.rs. They write com_token and com_token_len as the C above.
+_Static_assert(sizeof(com_token) == 16384 && sizeof(com_token_len) == 4 && sizeof(qbool) == 1, "com_token (xrs msg/token.rs)");
+qbool xrs_com_parsetoken_simple(const char **datapointer, qbool returnnewline, qbool parsebackslash, qbool parsecomments, char *token, unsigned *token_len);
+qbool xrs_com_parsetoken_quakec(const char **datapointer, qbool returnnewline, char *token, unsigned *token_len);
+qbool xrs_com_parsetoken_console(const char **datapointer, char *token, unsigned *token_len);
+
+qbool COM_ParseToken_Simple(const char **datapointer, qbool returnnewline, qbool parsebackslash, qbool parsecomments)
+{
+	return xrs_com_parsetoken_simple(datapointer, returnnewline, parsebackslash, parsecomments, com_token, &com_token_len);
+}
+
+qbool COM_ParseToken_QuakeC(const char **datapointer, qbool returnnewline)
+{
+	return xrs_com_parsetoken_quakec(datapointer, returnnewline, com_token, &com_token_len);
+}
+
+// the same rules as COM_ParseToken_QuakeC
+qbool COM_ParseToken_VM_Tokenize(const char **datapointer, qbool returnnewline)
+{
+	return xrs_com_parsetoken_quakec(datapointer, returnnewline, com_token, &com_token_len);
+}
+
+qbool COM_ParseToken_Console(const char **datapointer)
+{
+	return xrs_com_parsetoken_console(datapointer, com_token, &com_token_len);
+}
+#endif // XRS_RUST
 
 /*
 ===============

@@ -22,6 +22,23 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: the functions made of several values are crates/xrs/src/msg/{read,write}.rs. The one-value functions
+// stay here, where the compiler inlines them into their callers.
+_Static_assert(sizeof(void *) != 8 || (sizeof(sizebuf_t) == 32 && offsetof(sizebuf_t, allowoverflow) == 0 && offsetof(sizebuf_t, overflowed) == 1 && offsetof(sizebuf_t, data) == 8 && offsetof(sizebuf_t, maxsize) == 16 && offsetof(sizebuf_t, cursize) == 20 && offsetof(sizebuf_t, readcount) == 24 && offsetof(sizebuf_t, badread) == 28), "sizebuf_t layout (xrs msg)");
+_Static_assert(sizeof(protocolversion_t) == 4 && PROTOCOL_DARKPLACES4 == 5 && PROTOCOL_DARKPLACES3 == 6 && PROTOCOL_DARKPLACES2 == 7 && PROTOCOL_DARKPLACES1 == 8 && PROTOCOL_QUAKEDP == 9 && PROTOCOL_NEHAHRAMOVIE == 10 && PROTOCOL_QUAKE == 11 && PROTOCOL_QUAKEWORLD == 12 && PROTOCOL_NEHAHRABJP == 13 && PROTOCOL_NEHAHRABJP2 == 14 && PROTOCOL_NEHAHRABJP3 == 15, "protocolversion_t values (xrs msg.rs)");
+void xrs_msg_write_string(sizebuf_t *sb, const char *s);
+void xrs_msg_write_unterminated_string(sizebuf_t *sb, const char *s);
+void xrs_msg_write_coord(sizebuf_t *sb, float f, protocolversion_t protocol);
+void xrs_msg_write_vector(sizebuf_t *sb, const float *v, protocolversion_t protocol);
+void xrs_msg_write_angle(sizebuf_t *sb, float f, protocolversion_t protocol);
+size_t xrs_msg_read_string(sizebuf_t *sb, char *string, size_t maxstring);
+size_t xrs_msg_read_bytes(sizebuf_t *sb, size_t numbytes, unsigned char *out);
+float xrs_msg_read_coord(sizebuf_t *sb, protocolversion_t protocol);
+void xrs_msg_read_vector(sizebuf_t *sb, float *v, protocolversion_t protocol);
+float xrs_msg_read_angle(sizebuf_t *sb, protocolversion_t protocol);
+#endif
+
 /*
 ============================================================================
 
@@ -170,6 +187,7 @@ void MSG_WriteFloat (sizebuf_t *sb, float f)
 	SZ_Write (sb, (unsigned char *)&dat.l, 4);
 }
 
+#ifndef XRS_RUST
 void MSG_WriteString (sizebuf_t *sb, const char *s)
 {
 	if (!s || !*s)
@@ -183,6 +201,17 @@ void MSG_WriteUnterminatedString (sizebuf_t *sb, const char *s)
 	if (s && *s)
 		SZ_Write (sb, (unsigned char *)s, (int)strlen(s));
 }
+#else
+void MSG_WriteString (sizebuf_t *sb, const char *s)
+{
+	xrs_msg_write_string(sb, s);
+}
+
+void MSG_WriteUnterminatedString (sizebuf_t *sb, const char *s)
+{
+	xrs_msg_write_unterminated_string(sb, s);
+}
+#endif
 
 void MSG_WriteCoord13i (sizebuf_t *sb, float f)
 {
@@ -199,6 +228,7 @@ void MSG_WriteCoord32f (sizebuf_t *sb, float f)
 	MSG_WriteFloat (sb, f);
 }
 
+#ifndef XRS_RUST
 void MSG_WriteCoord (sizebuf_t *sb, float f, protocolversion_t protocol)
 {
 	if (protocol == PROTOCOL_QUAKE || protocol == PROTOCOL_QUAKEDP || protocol == PROTOCOL_NEHAHRAMOVIE || protocol == PROTOCOL_NEHAHRABJP || protocol == PROTOCOL_NEHAHRABJP2 || protocol == PROTOCOL_NEHAHRABJP3 || protocol == PROTOCOL_QUAKEWORLD)
@@ -217,6 +247,17 @@ void MSG_WriteVector (sizebuf_t *sb, const vec3_t v, protocolversion_t protocol)
 	MSG_WriteCoord (sb, v[1], protocol);
 	MSG_WriteCoord (sb, v[2], protocol);
 }
+#else
+void MSG_WriteCoord (sizebuf_t *sb, float f, protocolversion_t protocol)
+{
+	xrs_msg_write_coord(sb, f, protocol);
+}
+
+void MSG_WriteVector (sizebuf_t *sb, const vec3_t v, protocolversion_t protocol)
+{
+	xrs_msg_write_vector(sb, v, protocol);
+}
+#endif
 
 // LadyHavoc: round to nearest value, rather than rounding toward zero, fixes crosshair problem
 void MSG_WriteAngle8i (sizebuf_t *sb, float f)
@@ -234,6 +275,7 @@ void MSG_WriteAngle32f (sizebuf_t *sb, float f)
 	MSG_WriteFloat (sb, f);
 }
 
+#ifndef XRS_RUST
 void MSG_WriteAngle (sizebuf_t *sb, float f, protocolversion_t protocol)
 {
 	if (protocol == PROTOCOL_QUAKE || protocol == PROTOCOL_QUAKEDP || protocol == PROTOCOL_NEHAHRAMOVIE || protocol == PROTOCOL_NEHAHRABJP || protocol == PROTOCOL_NEHAHRABJP2 || protocol == PROTOCOL_NEHAHRABJP3 || protocol == PROTOCOL_DARKPLACES1 || protocol == PROTOCOL_DARKPLACES2 || protocol == PROTOCOL_DARKPLACES3 || protocol == PROTOCOL_DARKPLACES4 || protocol == PROTOCOL_QUAKEWORLD)
@@ -241,6 +283,12 @@ void MSG_WriteAngle (sizebuf_t *sb, float f, protocolversion_t protocol)
 	else
 		MSG_WriteAngle16i (sb, f);
 }
+#else
+void MSG_WriteAngle (sizebuf_t *sb, float f, protocolversion_t protocol)
+{
+	xrs_msg_write_angle(sb, f, protocol);
+}
+#endif
 
 //
 // reading functions
@@ -338,6 +386,7 @@ float MSG_ReadBigFloat (sizebuf_t *sb)
 	return dat.f;
 }
 
+#ifndef XRS_RUST
 char *MSG_ReadString (sizebuf_t *sb, char *string, size_t maxstring)
 {
 	size_t l = 0;
@@ -376,6 +425,23 @@ size_t MSG_ReadBytes (sizebuf_t *sb, size_t numbytes, unsigned char *out)
 		out[l++] = MSG_ReadByte_opt(sb);
 	return l;
 }
+#else
+char *MSG_ReadString (sizebuf_t *sb, char *string, size_t maxstring)
+{
+	xrs_msg_read_string(sb, string, maxstring);
+	return string;
+}
+
+size_t MSG_ReadString_len (sizebuf_t *sb, char *string, size_t maxstring)
+{
+	return xrs_msg_read_string(sb, string, maxstring);
+}
+
+size_t MSG_ReadBytes (sizebuf_t *sb, size_t numbytes, unsigned char *out)
+{
+	return xrs_msg_read_bytes(sb, numbytes, out);
+}
+#endif
 
 float MSG_ReadCoord13i (sizebuf_t *sb)
 {
@@ -392,6 +458,7 @@ float MSG_ReadCoord32f (sizebuf_t *sb)
 	return MSG_ReadLittleFloat(sb);
 }
 
+#ifndef XRS_RUST
 float MSG_ReadCoord (sizebuf_t *sb, protocolversion_t protocol)
 {
 	if (protocol == PROTOCOL_QUAKE || protocol == PROTOCOL_QUAKEDP || protocol == PROTOCOL_NEHAHRAMOVIE || protocol == PROTOCOL_NEHAHRABJP || protocol == PROTOCOL_NEHAHRABJP2 || protocol == PROTOCOL_NEHAHRABJP3 || protocol == PROTOCOL_QUAKEWORLD)
@@ -410,6 +477,17 @@ void MSG_ReadVector (sizebuf_t *sb, vec3_t v, protocolversion_t protocol)
 	v[1] = MSG_ReadCoord(sb, protocol);
 	v[2] = MSG_ReadCoord(sb, protocol);
 }
+#else
+float MSG_ReadCoord (sizebuf_t *sb, protocolversion_t protocol)
+{
+	return xrs_msg_read_coord(sb, protocol);
+}
+
+void MSG_ReadVector (sizebuf_t *sb, vec3_t v, protocolversion_t protocol)
+{
+	xrs_msg_read_vector(sb, v, protocol);
+}
+#endif
 
 // LadyHavoc: round to nearest value, rather than rounding toward zero, fixes crosshair problem
 float MSG_ReadAngle8i (sizebuf_t *sb)
@@ -427,6 +505,7 @@ float MSG_ReadAngle32f (sizebuf_t *sb)
 	return MSG_ReadFloat (sb);
 }
 
+#ifndef XRS_RUST
 float MSG_ReadAngle (sizebuf_t *sb, protocolversion_t protocol)
 {
 	if (protocol == PROTOCOL_QUAKE || protocol == PROTOCOL_QUAKEDP || protocol == PROTOCOL_NEHAHRAMOVIE || protocol == PROTOCOL_NEHAHRABJP || protocol == PROTOCOL_NEHAHRABJP2 || protocol == PROTOCOL_NEHAHRABJP3 || protocol == PROTOCOL_DARKPLACES1 || protocol == PROTOCOL_DARKPLACES2 || protocol == PROTOCOL_DARKPLACES3 || protocol == PROTOCOL_DARKPLACES4 || protocol == PROTOCOL_QUAKEWORLD)
@@ -434,3 +513,9 @@ float MSG_ReadAngle (sizebuf_t *sb, protocolversion_t protocol)
 	else
 		return MSG_ReadAngle16i (sb);
 }
+#else
+float MSG_ReadAngle (sizebuf_t *sb, protocolversion_t protocol)
+{
+	return xrs_msg_read_angle(sb, protocol);
+}
+#endif

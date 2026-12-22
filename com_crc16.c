@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 ============================================================================
 */
 
+#ifndef XRS_RUST
 // this is a 16 bit, non-reflected CRC using the polynomial 0x1021
 // and the initial and final xor values shown below...  in other words, the
 // CCITT standard CRC used by XMODEM
@@ -147,3 +148,24 @@ unsigned char COM_BlockSequenceCRCByteQW(unsigned char *base, int length, int se
 
 	return CRC_Block(chkb, length + 4) & 0xff;
 }
+#else
+// xonotic-rs: crates/xrs/src/msg/crc.rs
+unsigned short xrs_crc_block(const unsigned char *data, size_t size);
+unsigned short xrs_crc_block_case_insensitive(const unsigned char *data, size_t size);
+unsigned char xrs_com_block_sequence_crc_byte_qw(const unsigned char *base, int length, int sequence);
+
+unsigned short CRC_Block(const unsigned char *data, size_t size)
+{
+	return xrs_crc_block(data, size);
+}
+
+unsigned short CRC_Block_CaseInsensitive(const unsigned char *data, size_t size)
+{
+	return xrs_crc_block_case_insensitive(data, size);
+}
+
+unsigned char COM_BlockSequenceCRCByteQW(unsigned char *base, int length, int sequence)
+{
+	return xrs_com_block_sequence_crc_byte_qw(base, length, sequence);
+}
+#endif
