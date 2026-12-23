@@ -22,6 +22,35 @@ extern cvar_t prvm_backtraceforwarnings;
 extern dllhandle_t ode_dll;
 #endif
 
+#ifdef XRS_RUST
+// xonotic-rs: the text part of the string builtins is Rust (crates/xrs/src/vmstr/); parameters, tempstrings, warnings
+// and memory stay here
+size_t xrs_vm_ftos(char *out, size_t size, float v);
+size_t xrs_vm_substring(const char *s, int start, int length, size_t *offset);
+size_t xrs_vm_strreplace(const char *search, const char *replace, const char *subject, qbool ignorecase, char *out, size_t size);
+int xrs_vm_tokenizebyseparator(const char *text, const char *const *separators, int num, int *start, int *end, int max);
+size_t xrs_vm_chr2str(const float *chars, int n, size_t stride, char *out);
+int xrs_altstr_count(const char *s);
+size_t xrs_altstr_prepare(const char *s, char *out, size_t size);
+int xrs_altstr_get(const char *s, int num, char *out, size_t size);
+size_t xrs_altstr_set(const char *s, int num, const char *set, char *out, size_t size, size_t *rest);
+size_t xrs_altstr_ins(const char *s, int num, const char *set, char *out, size_t size, size_t *rest);
+void xrs_bufstr_sort(char **strings, int num, int length, qbool backward);
+size_t xrs_bufstr_implode(char *const *strings, int num, const char *sep, char *out, size_t size);
+int xrs_bufstr_find(char *const *strings, int num, const char *pattern, int rule, int start, int step);
+qbool xrs_vm_matchpattern(const char *s, const char *pattern, int rule, unsigned skip);
+float xrs_vm_strstrofs(const char *s, const char *find, int first);
+float xrs_vm_str2chr(const char *s, int index);
+void xrs_vm_strconv(char *s, size_t len, int ccase, int alpha, int num);
+size_t xrs_vm_strpad(char *out, size_t size, const char *s, int pad);
+size_t xrs_vm_hex(const unsigned char *data, size_t n, char *out);
+size_t xrs_vm_uri_escape(const char *s, char *out, size_t size);
+size_t xrs_vm_uri_unescape(const char *s, char *out);
+size_t xrs_vm_sprintf(char *out, size_t size, const char *format, const prvm_int_t *parms, int argc, prvm_prog_t *prog, int *invalid);
+DP_STATIC_ASSERT(sizeof(prvm_vec_t) == 4 && sizeof(prvm_int_t) == 4, "the Rust string builtins read 32-bit parameters");
+DP_STATIC_ASSERT(VM_TEMPSTRING_MAXSIZE == 16384 && VM_TEMPSTRING_MAXSIZE == MAX_INPUTLINE, "crates/xrs/src/vmstr.rs MAX_INPUTLINE");
+#endif
+
 // LadyHavoc: changed this to NOT use a return statement, so that it can be used in functions that must return a value
 void VM_Warning(prvm_prog_t *prog, const char *fmt, ...)
 {
@@ -874,6 +903,7 @@ string	ftos(float)
 
 void VM_ftos(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	prvm_vec_t v;
 	char s[128];
 	size_t slen;
@@ -887,6 +917,15 @@ void VM_ftos(prvm_prog_t *prog)
 	else
 		slen = dpsnprintf(s, sizeof(s), "%f", v);
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, s, slen);
+#else
+	char s[128];
+	size_t slen;
+
+	VM_SAFEPARMCOUNT(1, VM_ftos);
+
+	slen = xrs_vm_ftos(s, sizeof(s), PRVM_G_FLOAT(OFS_PARM0));
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, s, slen);
+#endif
 }
 
 /*
@@ -2397,6 +2436,7 @@ string	substring(string s, float start, float length)
 // returns a section of a string as a tempstring
 void VM_substring(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int start, length;
 	int u_slength = 0, u_start;
 	size_t u_length;
@@ -2457,6 +2497,22 @@ void VM_substring(prvm_prog_t *prog)
 	memcpy(string, s + u_start, u_length);
 	string[u_length] = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, u_length);
+#else
+	const char *s;
+	char string[VM_TEMPSTRING_MAXSIZE];
+	size_t offset, length;
+
+	VM_SAFEPARMCOUNT(3,VM_substring);
+
+	s = PRVM_G_STRING(OFS_PARM0);
+	length = xrs_vm_substring(s, (int)PRVM_G_FLOAT(OFS_PARM1), (int)PRVM_G_FLOAT(OFS_PARM2), &offset);
+	if (length > sizeof(string) - 1)
+		length = sizeof(string) - 1;
+	// not straight from s: that may be a tempstring, and PRVM_SetTempString may move them
+	memcpy(string, s + offset, length);
+	string[length] = '\0';
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, length);
+#endif
 }
 
 /*
@@ -2469,6 +2525,7 @@ string(string search, string replace, string subject) strreplace = #484;
 // replaces all occurrences of search with replace in the string subject, and returns the result
 void VM_strreplace(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int i, j, si;
 	const char *search, *replace, *subject;
 	char string[VM_TEMPSTRING_MAXSIZE];
@@ -2524,6 +2581,15 @@ void VM_strreplace(prvm_prog_t *prog)
 	string[si] = '\0';
 
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, si);
+#else
+	char string[VM_TEMPSTRING_MAXSIZE];
+	size_t len;
+
+	VM_SAFEPARMCOUNT(3, VM_strreplace);
+
+	len = xrs_vm_strreplace(PRVM_G_STRING(OFS_PARM0), PRVM_G_STRING(OFS_PARM1), PRVM_G_STRING(OFS_PARM2), false, string, sizeof(string));
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, len);
+#endif
 }
 
 /*
@@ -2536,6 +2602,7 @@ string(string search, string replace, string subject) strireplace = #485;
 // case-insensitive version of strreplace
 void VM_strireplace(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int i, j, si;
 	const char *search, *replace, *subject;
 	char string[VM_TEMPSTRING_MAXSIZE];
@@ -2591,6 +2658,15 @@ void VM_strireplace(prvm_prog_t *prog)
 	string[si] = '\0';
 
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, si);
+#else
+	char string[VM_TEMPSTRING_MAXSIZE];
+	size_t len;
+
+	VM_SAFEPARMCOUNT(3, VM_strireplace);
+
+	len = xrs_vm_strreplace(PRVM_G_STRING(OFS_PARM0), PRVM_G_STRING(OFS_PARM1), PRVM_G_STRING(OFS_PARM2), true, string, sizeof(string));
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, len);
+#endif
 }
 
 /*
@@ -2738,6 +2814,7 @@ float tokenizebyseparator(string s, string separator1, ...)
 //returns 4 and the tokens "10" "1" "2" "3".
 void VM_tokenizebyseparator (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int j, k;
 	int numseparators;
 	int separatorlen[7];
@@ -2798,6 +2875,34 @@ void VM_tokenizebyseparator (prvm_prog_t *prog)
 	}
 
 	PRVM_G_FLOAT(OFS_RETURN) = num_tokens;
+#else
+	int i, numseparators = 0;
+	const char *separators[7];
+
+	VM_SAFEPARMCOUNTRANGE(2, 8,VM_tokenizebyseparator);
+
+	dp_strlcpy(tokenize_string, PRVM_G_STRING(OFS_PARM0), sizeof(tokenize_string));
+	for (i = 1;i < prog->argc;i++)
+	{
+		// skip any blank separator strings
+		const char *s = PRVM_G_STRING(OFS_PARM0+i*3);
+		if (s[0])
+			separators[numseparators++] = s;
+	}
+
+	num_tokens = xrs_vm_tokenizebyseparator(tokenize_string, separators, numseparators, tokens_startpos, tokens_endpos, (int)(sizeof(tokens)/sizeof(tokens[0])));
+	for (i = 0;i < num_tokens;i++)
+	{
+		// PRVM_SetTempString copies the terminator too
+		int end = tokens_endpos[i];
+		char c = tokenize_string[end];
+		tokenize_string[end] = '\0';
+		tokens[i] = PRVM_SetTempString(prog, tokenize_string + tokens_startpos[i], end - tokens_startpos[i]);
+		tokenize_string[end] = c;
+	}
+
+	PRVM_G_FLOAT(OFS_RETURN) = num_tokens;
+#endif
 }
 
 //string(float n) argv = #442; // returns a word from the tokenized string (returns nothing for an invalid index)
@@ -3310,6 +3415,7 @@ string	chr(float ascii)
 */
 void VM_chr(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	/*
 	char tmp[2];
 	VM_SAFEPARMCOUNT(1, VM_chr);
@@ -3327,6 +3433,14 @@ void VM_chr(prvm_prog_t *prog)
 	len = u8_fromchar((Uchar)PRVM_G_FLOAT(OFS_PARM0), tmp, sizeof(tmp));
 	tmp[len] = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, tmp, len);
+#else
+	char tmp[8];
+	size_t len;
+
+	VM_SAFEPARMCOUNT(1, VM_chr);
+	len = xrs_vm_chr2str(&PRVM_G_FLOAT(OFS_PARM0), 1, 3, tmp);
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, tmp, len);
+#endif
 }
 
 /*
@@ -3628,6 +3742,7 @@ float altstr_count(string)
 */
 void VM_altstr_count(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	const char *altstr, *pos;
 	int	count;
 
@@ -3647,6 +3762,11 @@ void VM_altstr_count(prvm_prog_t *prog)
 	}
 
 	PRVM_G_FLOAT( OFS_RETURN ) = (prvm_vec_t) (count / 2);
+#else
+	VM_SAFEPARMCOUNT( 1, VM_altstr_count );
+
+	PRVM_G_FLOAT( OFS_RETURN ) = (prvm_vec_t) xrs_altstr_count(PRVM_G_STRING( OFS_PARM0 ));
+#endif
 }
 
 /*
@@ -3658,6 +3778,7 @@ string altstr_prepare(string)
 */
 void VM_altstr_prepare(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	const char *instr, *in;
 	char outstr[VM_TEMPSTRING_MAXSIZE];
 	size_t outpos;
@@ -3679,6 +3800,15 @@ void VM_altstr_prepare(prvm_prog_t *prog)
 
 	outstr[outpos] = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, outpos);
+#else
+	char outstr[VM_TEMPSTRING_MAXSIZE];
+	size_t len;
+
+	VM_SAFEPARMCOUNT( 1, VM_altstr_prepare );
+
+	len = xrs_altstr_prepare(PRVM_G_STRING( OFS_PARM0 ), outstr, sizeof(outstr));
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, len);
+#endif
 }
 
 /*
@@ -3690,6 +3820,7 @@ string altstr_get(string, float)
 */
 void VM_altstr_get(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	const char *altstr, *pos;
 	char *out;
 	int count, size;
@@ -3727,6 +3858,15 @@ void VM_altstr_get(prvm_prog_t *prog)
 
 	*out = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, out - outstr);
+#else
+	char outstr[VM_TEMPSTRING_MAXSIZE];
+	int len;
+
+	VM_SAFEPARMCOUNT( 2, VM_altstr_get );
+
+	len = xrs_altstr_get(PRVM_G_STRING( OFS_PARM0 ), (int)PRVM_G_FLOAT( OFS_PARM1 ), outstr, sizeof(outstr));
+	PRVM_G_INT( OFS_RETURN ) = len < 0 ? 0 : PRVM_SetTempString(prog, outstr, len);
+#endif
 }
 
 /*
@@ -3738,6 +3878,7 @@ string altstr_set(string altstr, float num, string set)
 */
 void VM_altstr_set(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
     int num;
 	const char *altstr, *str;
 	const char *in;
@@ -3771,6 +3912,18 @@ void VM_altstr_set(prvm_prog_t *prog)
 
 	out += dp_strlcpy(out, in, outstr + sizeof(outstr) - out);
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, out - outstr);
+#else
+	const char *altstr;
+	char outstr[VM_TEMPSTRING_MAXSIZE];
+	size_t len, rest;
+
+	VM_SAFEPARMCOUNT( 3, VM_altstr_set );
+
+	altstr = PRVM_G_STRING( OFS_PARM0 );
+	len = xrs_altstr_set(altstr, (int)PRVM_G_FLOAT( OFS_PARM1 ), PRVM_G_STRING( OFS_PARM2 ), outstr, sizeof(outstr), &rest);
+	len += dp_strlcpy(outstr + len, altstr + rest, sizeof(outstr) - len);
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, len);
+#endif
 }
 
 /*
@@ -3782,6 +3935,7 @@ string	altstr_ins(string altstr, float num, string set)
 */
 void VM_altstr_ins(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int num;
 	const char *set;
 	const char *in;
@@ -3810,6 +3964,18 @@ void VM_altstr_ins(prvm_prog_t *prog)
 
 	out += dp_strlcpy(out, in, outstr + sizeof(outstr) - out);
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, out - outstr);
+#else
+	const char *altstr;
+	char outstr[VM_TEMPSTRING_MAXSIZE];
+	size_t len, rest;
+
+	VM_SAFEPARMCOUNT( 3, VM_altstr_ins );
+
+	altstr = PRVM_G_STRING( OFS_PARM0 );
+	len = xrs_altstr_ins(altstr, (int)PRVM_G_FLOAT( OFS_PARM1 ), PRVM_G_STRING( OFS_PARM2 ), outstr, sizeof(outstr), &rest);
+	len += dp_strlcpy(outstr + len, altstr + rest, sizeof(outstr) - len);
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, len);
+#endif
 }
 
 
@@ -3818,7 +3984,9 @@ void VM_altstr_ins(prvm_prog_t *prog)
 ////////////////////////////////////////
 //[515]: string buffers support
 
+#ifndef XRS_RUST
 static size_t stringbuffers_sortlength;
+#endif
 
 static void BufStr_Expand(prvm_prog_t *prog, prvm_stringbuffer_t *stringbuffer, int strindex)
 {
@@ -3852,6 +4020,7 @@ static void BufStr_Shrink(prvm_prog_t *prog, prvm_stringbuffer_t *stringbuffer)
 	}
 }
 
+#ifndef XRS_RUST
 static int BufStr_SortStringsUP (const void *in1, const void *in2)
 {
 	const char *a, *b;
@@ -3871,6 +4040,7 @@ static int BufStr_SortStringsDOWN (const void *in1, const void *in2)
 	if(!b || !b[0])	return -1;
 	return strncmp(b, a, stringbuffers_sortlength);
 }
+#endif
 
 prvm_stringbuffer_t *BufStr_FindCreateReplace (prvm_prog_t *prog, int bufindex, unsigned flags, const char *format)
 {
@@ -4114,6 +4284,7 @@ void VM_buf_sort (prvm_prog_t *prog)
 		VM_Warning(prog, "VM_buf_sort: tried to sort empty buffer %i\n", (int)PRVM_G_FLOAT(OFS_PARM0));
 		return;
 	}
+#ifndef XRS_RUST
 	stringbuffers_sortlength = (int)PRVM_G_FLOAT(OFS_PARM1);
 	if(stringbuffers_sortlength <= 0)
 		stringbuffers_sortlength = 0x7FFFFFFF;
@@ -4122,6 +4293,9 @@ void VM_buf_sort (prvm_prog_t *prog)
 		qsort(stringbuffer->strings, stringbuffer->num_strings, sizeof(char*), BufStr_SortStringsUP);
 	else
 		qsort(stringbuffer->strings, stringbuffer->num_strings, sizeof(char*), BufStr_SortStringsDOWN);
+#else
+	xrs_bufstr_sort(stringbuffer->strings, stringbuffer->num_strings, (int)PRVM_G_FLOAT(OFS_PARM1), PRVM_G_FLOAT(OFS_PARM2) != 0);
+#endif
 
 	BufStr_Shrink(prog, stringbuffer);
 }
@@ -4139,8 +4313,10 @@ void VM_buf_implode (prvm_prog_t *prog)
 	char k[VM_TEMPSTRING_MAXSIZE];
 	size_t k_len;
 	const char *sep;
+#ifndef XRS_RUST
 	int i;
 	size_t l;
+#endif
 
 	VM_SAFEPARMCOUNT(2, VM_buf_implode);
 
@@ -4154,6 +4330,7 @@ void VM_buf_implode (prvm_prog_t *prog)
 	if(!stringbuffer->num_strings)
 		return;
 	sep = PRVM_G_STRING(OFS_PARM1);
+#ifndef XRS_RUST
 	k[0] = '\0';
 	k_len = 0;
 	for(l = i = 0;i < stringbuffer->num_strings;i++)
@@ -4167,6 +4344,9 @@ void VM_buf_implode (prvm_prog_t *prog)
 			k_len = dp_strlcat(k, stringbuffer->strings[i], sizeof(k));
 		}
 	}
+#else
+	k_len = xrs_bufstr_implode(stringbuffer->strings, stringbuffer->num_strings, sep, k, sizeof(k));
+#endif
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, k, k_len);
 }
 
@@ -4487,6 +4667,10 @@ void VM_buf_writefile(prvm_prog_t *prog)
 #define MATCH_MIDDLE   4
 #define MATCH_PATTERN  5
 
+#ifdef XRS_RUST
+// the rules themselves are in crates/xrs/src/vmstr/bufstr.rs
+DP_STATIC_ASSERT(MATCH_AUTO == 0 && MATCH_WHOLE == 1 && MATCH_LEFT == 2 && MATCH_RIGHT == 3 && MATCH_MIDDLE == 4 && MATCH_PATTERN == 5, "MATCH_* of bufstr.rs");
+#else
 static const char *detect_match_rule(char *pattern, int *matchrule)
 {
 	char *ppos, *qpos;
@@ -4560,6 +4744,7 @@ static qbool match_rule(const char *string, int max_string, const char *pattern,
 	// pattern
 	return matchpattern_with_separator(string, pattern, false, "", false) ? true : false;
 }
+#endif
 
 /*
 ========================
@@ -4573,7 +4758,10 @@ void VM_bufstr_find(prvm_prog_t *prog)
 {
 	prvm_stringbuffer_t *stringbuffer;
 	char string[VM_TEMPSTRING_MAXSIZE];
-	int matchrule, matchlen, i, step;
+	int matchrule, i, step;
+#ifndef XRS_RUST
+	int matchlen;
+#endif
 	const char *match;
 
 	VM_SAFEPARMCOUNTRANGE(3, 5, VM_bufstr_find);
@@ -4600,13 +4788,20 @@ void VM_bufstr_find(prvm_prog_t *prog)
 	else
 	{
 		dp_strlcpy(string, PRVM_G_STRING(OFS_PARM1), sizeof(string));
+#ifndef XRS_RUST
 		match = detect_match_rule(string, &matchrule);
+#else
+		match = string;
+#endif
 	}
+#ifndef XRS_RUST
 	matchlen = (int)strlen(match);
+#endif
 
 	// find
 	i = (prog->argc > 3) ? (int)PRVM_G_FLOAT(OFS_PARM3) : 0;
 	step = (prog->argc > 4) ? (int)PRVM_G_FLOAT(OFS_PARM4) : 1;
+#ifndef XRS_RUST
 	while(i < stringbuffer->num_strings)
 	{
 		if (stringbuffer->strings[i] && match_rule(stringbuffer->strings[i], VM_TEMPSTRING_MAXSIZE, match, matchlen, matchrule))
@@ -4616,6 +4811,9 @@ void VM_bufstr_find(prvm_prog_t *prog)
 		}
 		i += step;
 	}
+#else
+	PRVM_G_FLOAT(OFS_RETURN) = xrs_bufstr_find(stringbuffer->strings, stringbuffer->num_strings, match, matchrule, i, step);
+#endif
 }
 
 /*
@@ -4628,7 +4826,10 @@ void VM_matchpattern(prvm_prog_t *prog)
 {
 	const char *s, *match;
 	char string[VM_TEMPSTRING_MAXSIZE];
-	int matchrule, l;
+	int matchrule;
+#ifndef XRS_RUST
+	int l;
+#endif
 
 	VM_SAFEPARMCOUNTRANGE(2, 4, VM_matchpattern);
 
@@ -4646,9 +4847,14 @@ void VM_matchpattern(prvm_prog_t *prog)
 	else
 	{
 		dp_strlcpy(string, PRVM_G_STRING(OFS_PARM1), sizeof(string));
+#ifndef XRS_RUST
 		match = detect_match_rule(string, &matchrule);
+#else
+		match = string;
+#endif
 	}
 
+#ifndef XRS_RUST
 	// offset
 	l = (int)strlen(match);
 	if (prog->argc > 3)
@@ -4656,6 +4862,9 @@ void VM_matchpattern(prvm_prog_t *prog)
 
 	// match
 	PRVM_G_FLOAT(OFS_RETURN) = match_rule(s, VM_TEMPSTRING_MAXSIZE, match, l, matchrule);
+#else
+	PRVM_G_FLOAT(OFS_RETURN) = xrs_vm_matchpattern(s, match, matchrule, prog->argc > 3 ? (unsigned int)PRVM_G_FLOAT(OFS_PARM3) : 0);
+#endif
 }
 
 /*
@@ -4879,6 +5088,7 @@ void VM_uncolorstring (prvm_prog_t *prog)
 //strstr, without generating a new string. Use in conjunction with FRIK_FILE's substring for more similar strstr.
 void VM_strstrofs (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	const char *instr, *match;
 	int firstofs;
 	VM_SAFEPARMCOUNTRANGE(2, 3, VM_strstrofs);
@@ -4898,11 +5108,16 @@ void VM_strstrofs (prvm_prog_t *prog)
 		PRVM_G_FLOAT(OFS_RETURN) = -1;
 	else
 		PRVM_G_FLOAT(OFS_RETURN) = u8_strnlen(instr, match-instr);
+#else
+	VM_SAFEPARMCOUNTRANGE(2, 3, VM_strstrofs);
+	PRVM_G_FLOAT(OFS_RETURN) = xrs_vm_strstrofs(PRVM_G_STRING(OFS_PARM0), PRVM_G_STRING(OFS_PARM1), prog->argc > 2 ? (int)PRVM_G_FLOAT(OFS_PARM2) : 0);
+#endif
 }
 
 //#222 string(string s, float index) str2chr (FTE_STRINGS)
 void VM_str2chr (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	const char *s;
 	Uchar ch;
 	int index;
@@ -4920,11 +5135,16 @@ void VM_str2chr (prvm_prog_t *prog)
 	}
 	else
 		PRVM_G_FLOAT(OFS_RETURN) = 0;
+#else
+	VM_SAFEPARMCOUNT(2, VM_str2chr);
+	PRVM_G_FLOAT(OFS_RETURN) = xrs_vm_str2chr(PRVM_G_STRING(OFS_PARM0), (int)PRVM_G_FLOAT(OFS_PARM1));
+#endif
 }
 
 //#223 string(float c, ...) chr2str (FTE_STRINGS)
 void VM_chr2str (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	/*
 	char	t[9];
 	int		i;
@@ -4943,8 +5163,17 @@ void VM_chr2str (prvm_prog_t *prog)
 		len += u8_fromchar((Uchar)PRVM_G_FLOAT(OFS_PARM0+i*3), t + len, sizeof(t)-1);
 	t[len] = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, t, len);
+#else
+	char t[8 * 4 + 1];
+	size_t len;
+
+	VM_SAFEPARMCOUNTRANGE(0, 8, VM_chr2str);
+	len = xrs_vm_chr2str(&PRVM_G_FLOAT(OFS_PARM0), prog->argc, 3, t);
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, t, len);
+#endif
 }
 
+#ifndef XRS_RUST
 static int chrconv_number(int i, int base, int conv)
 {
 	i -= base;
@@ -5025,10 +5254,12 @@ static int chrchar_alpha(int i, int basec, int baset, int convc, int convt, int 
 	}
 	return i + basec + baset;
 }
+#endif
 // #224 string(float ccase, float calpha, float cnum, string s, ...) strconv (FTE_STRINGS)
 //bulk convert a string. change case or colouring.
 void VM_strconv (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int ccase, redalpha, rednum;
 	unsigned i;
 	size_t resbuf_len;
@@ -5072,6 +5303,16 @@ void VM_strconv (prvm_prog_t *prog)
 	*result = '\0';
 
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, (char *)resbuf, result - resbuf);
+#else
+	size_t len;
+	char resbuf[VM_TEMPSTRING_MAXSIZE];
+
+	VM_SAFEPARMCOUNTRANGE(3, 8, VM_strconv);
+
+	len = VM_VarString(prog, 3, resbuf, sizeof(resbuf));
+	xrs_vm_strconv(resbuf, len, (int) PRVM_G_FLOAT(OFS_PARM0), (int) PRVM_G_FLOAT(OFS_PARM1), (int) PRVM_G_FLOAT(OFS_PARM2));
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, resbuf, len);
+#endif
 }
 
 // #225 string(float chars, string s, ...) strpad (FTE_STRINGS)
@@ -5088,7 +5329,11 @@ void VM_strpad (prvm_prog_t *prog)
 
 	// note: < 0 = left padding, > 0 = right padding,
 	// this is reverse logic of printf!
+#ifndef XRS_RUST
 	destbuf_len = dpsnprintf(destbuf, sizeof(destbuf), "%*s", -pad, src);
+#else
+	destbuf_len = xrs_vm_strpad(destbuf, sizeof(destbuf), src, pad);
+#endif
 
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, destbuf, destbuf_len);
 }
@@ -5213,6 +5458,7 @@ void VM_digest_hex(prvm_prog_t *prog)
 
 	if(outlen)
 	{
+#ifndef XRS_RUST
 		int i;
 		static const char *hexmap = "0123456789abcdef";
 		for(i = 0; i < outlen; ++i)
@@ -5222,6 +5468,9 @@ void VM_digest_hex(prvm_prog_t *prog)
 		}
 		outhex[2*i] = '\0';
 		PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outhex, 2*i);
+#else
+		PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outhex, xrs_vm_hex((unsigned char *) out, outlen, outhex));
+#endif
 	}
 	else
 		PRVM_G_INT(OFS_RETURN) = 0;
@@ -5291,6 +5540,7 @@ void VM_Cmd_Reset(prvm_prog_t *prog)
 // does URI escaping on a string (replace evil stuff by %AB escapes)
 void VM_uri_escape (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	char src[VM_TEMPSTRING_MAXSIZE];
 	char dest[VM_TEMPSTRING_MAXSIZE];
 	char *p, *q;
@@ -5318,12 +5568,23 @@ void VM_uri_escape (prvm_prog_t *prog)
 	*q = '\0';
 
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, dest, q - dest);
+#else
+	char src[VM_TEMPSTRING_MAXSIZE];
+	char dest[VM_TEMPSTRING_MAXSIZE];
+	size_t len;
+
+	VM_SAFEPARMCOUNTRANGE(1, 8, VM_uri_escape);
+	VM_VarString(prog, 0, src, sizeof(src));
+	len = xrs_vm_uri_escape(src, dest, sizeof(dest));
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, dest, len);
+#endif
 }
 
 // #510 string(string input, ...) uri_unescape (DP_QC_URI_ESCAPE)
 // does URI unescaping on a string (get back the evil stuff)
 void VM_uri_unescape (prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	char src[VM_TEMPSTRING_MAXSIZE];
 	char dest[VM_TEMPSTRING_MAXSIZE];
 	char *p, *q;
@@ -5365,6 +5626,16 @@ nohex:
 	*q = '\0';
 
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, dest, q - dest);
+#else
+	char src[VM_TEMPSTRING_MAXSIZE];
+	char dest[VM_TEMPSTRING_MAXSIZE];
+	size_t len;
+
+	VM_SAFEPARMCOUNTRANGE(1, 8, VM_uri_unescape);
+	VM_VarString(prog, 0, src, sizeof(src));
+	len = xrs_vm_uri_unescape(src, dest);
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, dest, len);
+#endif
 }
 
 // #502 string(string filename) whichpack (DP_QC_WHICHPACK)
@@ -5779,6 +6050,7 @@ string sprintf(string format, ...)
 
 void VM_sprintf(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	const char *s, *s0;
 	char outbuf[MAX_INPUTLINE];
 	char *o = outbuf, *end = outbuf + sizeof(outbuf), *err;
@@ -6100,6 +6372,18 @@ verbatim:
 finished:
 	*o = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outbuf, o - outbuf);
+#else
+	const char *s;
+	char outbuf[MAX_INPUTLINE];
+	size_t len;
+	int invalid;
+
+	s = PRVM_G_STRING(OFS_PARM0);
+	len = xrs_vm_sprintf(outbuf, sizeof(outbuf), s, &PRVM_G_INT(OFS_PARM0), prog->argc, prog, &invalid);
+	if (invalid >= 0)
+		VM_Warning(prog, "VM_sprintf: invalid directive: %s\n", s + invalid);
+	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outbuf, len);
+#endif
 }
 
 

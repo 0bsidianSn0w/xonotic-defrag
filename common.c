@@ -1086,8 +1086,27 @@ int dpvsnprintf (char *buffer, size_t buffersize, const char *format, va_list ar
 
 //======================================
 
+#ifdef XRS_RUST
+// xonotic-rs: under XRS_RUST the bodies of the string functions below are Rust (crates/xrs/src/vmstr/)
+size_t xrs_com_tolowerstring(const char *in, char *out, size_t size_out);
+size_t xrs_com_toupperstring(const char *in, char *out, size_t size_out);
+int xrs_com_readandtokenizeline(const char **text, char **argv, int maxargc, char *tokenbuf, int tokenbufsize, const char *commentprefix);
+size_t xrs_com_stringlengthnocolors(const char *s, size_t size_s, qbool *valid);
+size_t xrs_com_stringdecolorize(const char *in, size_t size_in, char *out, size_t size_out, qbool escape_carets);
+size_t xrs_base64_encode(unsigned char *buf, size_t buflen, size_t outbuflen);
+void xrs_vmstr_truncated(const char *func, size_t dsize, const char *dst);
+DP_STATIC_ASSERT(MAX_INPUTLINE == 16384, "crates/xrs/src/vmstr.rs MAX_INPUTLINE");
+
+// the warning of dp__strlcpy, for the Rust that does the copying itself
+void xrs_vmstr_truncated(const char *func, size_t dsize, const char *dst)
+{
+	Con_Printf(CON_WARN "%s: src string unterminated or truncated to %lu bytes: \"%s\"\n", func, (unsigned long)dsize - 1, dst);
+}
+#endif
+
 size_t COM_ToLowerString(const char *in, char *out, size_t size_out)
 {
+#ifndef XRS_RUST
 	const char *out_start = out;
 
 	if (size_out == 0)
@@ -1120,10 +1139,14 @@ size_t COM_ToLowerString(const char *in, char *out, size_t size_out)
 	}
 	*out = '\0';
 	return out - out_start;
+#else
+	return xrs_com_tolowerstring(in, out, size_out);
+#endif
 }
 
 size_t COM_ToUpperString(const char *in, char *out, size_t size_out)
 {
+#ifndef XRS_RUST
 	const char *out_start = out;
 
 	if (size_out == 0)
@@ -1156,6 +1179,9 @@ size_t COM_ToUpperString(const char *in, char *out, size_t size_out)
 	}
 	*out = '\0';
 	return out - out_start;
+#else
+	return xrs_com_toupperstring(in, out, size_out);
+#endif
 }
 
 int COM_StringBeginsWith(const char *s, const char *match)
@@ -1168,6 +1194,7 @@ int COM_StringBeginsWith(const char *s, const char *match)
 
 int COM_ReadAndTokenizeLine(const char **text, char **argv, int maxargc, char *tokenbuf, int tokenbufsize, const char *commentprefix)
 {
+#ifndef XRS_RUST
 	int argc, commentprefixlength;
 	char *tokenbufend;
 	const char *l;
@@ -1228,6 +1255,9 @@ int COM_ReadAndTokenizeLine(const char **text, char **argv, int maxargc, char *t
 		l++;
 	*text = l;
 	return argc;
+#else
+	return xrs_com_readandtokenizeline(text, argv, maxargc, tokenbuf, tokenbufsize, commentprefix);
+#endif
 }
 
 /*
@@ -1249,6 +1279,7 @@ all characters until the zero terminator.
 size_t
 COM_StringLengthNoColors(const char *s, size_t size_s, qbool *valid)
 {
+#ifndef XRS_RUST
 	const char *end = size_s ? (s + size_s) : NULL;
 	size_t len = 0;
 	for(;;)
@@ -1298,6 +1329,9 @@ COM_StringLengthNoColors(const char *s, size_t size_s, qbool *valid)
 		++s;
 	}
 	// never get here
+#else
+	return xrs_com_stringlengthnocolors(s, size_s, valid);
+#endif
 }
 
 /*
@@ -1323,6 +1357,7 @@ all characters until the zero terminator.
 */
 size_t COM_StringDecolorize(const char *in, size_t size_in, char *out, size_t size_out, qbool escape_carets)
 {
+#ifndef XRS_RUST
 #define APPEND(ch) do { if(--size_out) { *out++ = (ch); } else { *out++ = 0; return 0; } } while(0)
 
 	const char *out_start = out;
@@ -1384,6 +1419,9 @@ size_t COM_StringDecolorize(const char *in, size_t size_in, char *out, size_t si
 	}
 	// never get here
 #undef APPEND
+#else
+	return xrs_com_stringdecolorize(in, size_in, out, size_out, escape_carets);
+#endif
 }
 
 
@@ -1521,6 +1559,7 @@ char **XPM_DecodeString(const char *in)
 	return tokens;
 }
 
+#ifndef XRS_RUST
 static const char base64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 static void base64_3to4(const unsigned char *in, unsigned char *out, int bytes)
 {
@@ -1537,8 +1576,11 @@ static void base64_3to4(const unsigned char *in, unsigned char *out, int bytes)
 	out[3] = (bytes > 2) ? o3 : '=';
 }
 
+#endif
+
 size_t base64_encode(unsigned char *buf, size_t buflen, size_t outbuflen)
 {
+#ifndef XRS_RUST
 	size_t blocks, i;
 	// expand the out-buffer
 	blocks = (buflen + 2) / 3;
@@ -1550,4 +1592,7 @@ size_t base64_encode(unsigned char *buf, size_t buflen, size_t outbuflen)
 		base64_3to4(buf + 3*i, buf + 4*i, (int)(buflen - 3*i));
 	}
 	return blocks * 4;
+#else
+	return xrs_base64_encode(buf, buflen, outbuflen);
+#endif
 }
