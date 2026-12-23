@@ -118,6 +118,9 @@ typedef struct con_lineinfo_s
 	/// used only by console.c
 	double addtime;
 	int height; ///< recalculated line height when needed (-1 to unset)
+#ifdef XRS_RUST
+	unsigned serial; ///< number of the line, never used again (crates/xrs/src/console/buffer.rs)
+#endif
 }
 con_lineinfo_t;
 

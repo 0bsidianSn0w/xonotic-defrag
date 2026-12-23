@@ -327,6 +327,10 @@ void Draw_FreePic(const char *picname)
 
 static float snap_to_pixel_x(float x, float roundUpAt);
 extern int con_linewidth; // to force rewrapping
+#ifdef XRS_RUST
+// xonotic-rs: counts up whenever a font may change, for the wrapped lines the console remembers (console/wrap.rs)
+unsigned xrs_font_generation;
+#endif
 void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, float voffset)
 {
 	int i, ch;
@@ -335,6 +339,9 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 	char *widthbuf;
 	fs_offset_t widthbufsize;
 
+#ifdef XRS_RUST
+	++xrs_font_generation;
+#endif
 	if(override || !fnt->texpath[0])
 	{
 		dp_strlcpy(fnt->texpath, name, sizeof(fnt->texpath));
