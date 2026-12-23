@@ -26,6 +26,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 struct xrs_rsurf_env_s;
 struct r_glsl_permutation_s;
 
+// GLES2 headers don't define it
+#ifndef GLAPIENTRY
+#define GLAPIENTRY
+#endif
+
 /// The engine variables and functions the Rust side uses: Env in material/env.rs, in the same order.
 typedef struct xrs_material_env_s
 {
