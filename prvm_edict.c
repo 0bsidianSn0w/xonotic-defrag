@@ -103,8 +103,8 @@ typedef struct xrs_progs_env_s
 	unsigned *com_token_len;
 	const cvar_t *developer_entityparsing, *developer_insane, *stringdebug, *noescapes;
 	const double *realtime;
-	void *(*alloc)(mempool_t *pool, size_t size);
-	void (*free)(void *data);
+	void *(*alloc)(mempool_t *pool, void *data, size_t size, size_t alignment, const char *filename, int fileline);
+	void (*free)(void *data, const char *filename, int fileline);
 	int (*print)(char *buffer, size_t buffersize, const char *format, ...);
 	void (*warning)(prvm_prog_t *prog, const char *format, ...);
 	fs_offset_t (*write)(qfile_t *file, const void *data, size_t datasize);
@@ -113,8 +113,6 @@ typedef struct xrs_progs_env_s
 	qbool (*is_edict_relevant)(prvm_prog_t *prog, prvm_edict_t *edict);
 }
 xrs_progs_env_t;
-static void *XRS_Progs_Alloc(mempool_t *pool, size_t size) { return Mem_Alloc(pool, size); }
-static void XRS_Progs_Free(void *data) { Mem_Free(data); }
 static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict);
 extern const xrs_progs_env_t xrs_progs_env;
 const xrs_progs_env_t xrs_progs_env =
@@ -122,7 +120,7 @@ const xrs_progs_env_t xrs_progs_env =
 	com_token, &com_token_len,
 	&developer_entityparsing, &developer_insane, &prvm_stringdebug, &sv_entfields_noescapes,
 	&host.realtime,
-	XRS_Progs_Alloc, XRS_Progs_Free, dpsnprintf, VM_Warning, FS_Write, PRVM_MEM_IncreaseEdicts, PRVM_AllocationOrigin, PRVM_IsEdictRelevant,
+	_Mem_Alloc, _Mem_Free, dpsnprintf, VM_Warning, FS_Write, PRVM_MEM_IncreaseEdicts, PRVM_AllocationOrigin, PRVM_IsEdictRelevant,
 };
 
 int xrs_progs_load(prvm_prog_t *prog, const char *filename, const void *data, size_t size, int numfields, const prvm_required_field_t *fields, int numglobals, const prvm_required_field_t *globals, int *arg);
@@ -141,7 +139,6 @@ int xrs_progs_parseedict(prvm_prog_t *prog, const char **data, prvm_edict_t *ent
 void *xrs_progs_po_add(void *po, const char *file);
 void xrs_progs_po_translate(prvm_prog_t *prog, void *po, qbool all);
 void xrs_progs_po_dump(prvm_prog_t *prog, qfile_t *f, qbool all);
-const char *xrs_progs_getstring(prvm_prog_t *prog, int num);
 int xrs_progs_setenginestring(prvm_prog_t *prog, const char *s);
 int xrs_progs_changeenginestring(prvm_prog_t *prog, int num, const char *s, const char **old);
 int xrs_progs_settempstring(prvm_prog_t *prog, const char *s, size_t slen);
@@ -3603,7 +3600,7 @@ unsigned int PRVM_EDICT_NUM_ERROR(prvm_prog_t *prog, unsigned int n, const char 
 	return 0;
 }
 
-#ifndef XRS_RUST
+// xonotic-rs: stays C, a call to Rust would cost as much as the function (strings.rs has it too, for itself)
 const char *PRVM_GetString(prvm_prog_t *prog, int num)
 {
 	if (num < 0)
@@ -3666,6 +3663,7 @@ const char *PRVM_GetString(prvm_prog_t *prog, int num)
 	}
 }
 
+#ifndef XRS_RUST
 /*
 xonotic-rs: PRVM_SetEngineString searched all known strings (thousands in Xonotic's csprogs) for the address each
 time CSQC sets a model. A small table remembers, per address, the index the search found. That index is the
@@ -3897,11 +3895,6 @@ static qbool PRVM_IsStringReferenced(prvm_prog_t *prog, string_t string)
 	return false;
 }
 #else // XRS_RUST
-const char *PRVM_GetString(prvm_prog_t *prog, int num)
-{
-	return xrs_progs_getstring(prog, num);
-}
-
 const char *PRVM_ChangeEngineString(prvm_prog_t *prog, int i, const char *s)
 {
 	const char *old = NULL;
