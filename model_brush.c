@@ -3452,6 +3452,10 @@ static void Mod_Q1BSP_LoadMapBrushes(void)
 }
 
 
+#ifdef XRS_RUST
+// xonotic-rs: in crates/xrs/src/q3load/portals.rs, see XRS_Q3Loader below
+static void Mod_BSP_MakePortals(void);
+#else
 #define MAX_PORTALPOINTS 64
 
 typedef struct portal_s
@@ -3854,6 +3858,7 @@ static void Mod_BSP_MakePortals(void)
 	Mod_BSP_FinalizePortals();
 	Mem_ExpandableArray_FreeArray(&portalarray);
 }
+#endif // XRS_RUST
 
 //Returns PVS data for a given point
 //(note: can return NULL)
@@ -5317,6 +5322,368 @@ static void Mod_Q3BSP_LoadTextures(lump_t *l)
 	}
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the loaders of the Q3BSP lumps (and Mod_BSP_MakePortals, for all BSP formats) are
+// crates/xrs/src/q3load/ (exact port, the C is the fallback and the reference). They get the settings and the engine
+// functions they need in this struct.
+typedef struct xrs_q3subdivisions_s
+{
+	float tolerance;
+	int mintess, maxtess;
+}
+xrs_q3subdivisions_t;
+typedef struct xrs_q3loader_s
+{
+	model_t *model;
+	const unsigned char *file;
+	size_t filesize;
+	mempool_t *temppool;
+	const float *sintable;
+	rtexture_t *blanknormalmap;
+
+	void (*host_error)(const char *fmt, ...);
+	void (*printf)(const char *fmt, ...);
+	void (*dprintf)(const char *fmt, ...);
+	void *(*alloc)(mempool_t *pool, size_t size);
+	void (*free)(void *data);
+	unsigned (*checksum)(void *buffer, int length);
+	void (*keepalive)(void);
+	colbrushf_t *(*newbrush)(mempool_t *mempool, int numoriginalplanes, const colplanef_t *originalplanes, int supercontents, int q3surfaceflags, const texture_t *texture, int hasaabbplanes);
+	void (*allocsurfmesh)(mempool_t *mempool, int numvertices, int numtriangles, qbool lightmapoffsets, qbool vertexcolors);
+	void (*texturesize)(rtexture_t *rt, int *size);
+	rtexture_t *(*uploadlightmap)(int index, qbool deluxemap, int width, int height, unsigned char *pixels);
+	rtexture_t *(*uploadlightgrid)(int width, int height, int depth, const unsigned char *pixels);
+
+	int dedicated;
+	int developer_extra;
+	int srgblightmaps;
+	int srgbfallback;
+	int areaweighting;
+	int mergepower;
+	int maxtexturesize;
+	int lightgridtexture;
+	int maxpatchvertices;
+	int recalculatenodeboxes;
+	xrs_q3subdivisions_t visual, collision;
+}
+xrs_q3loader_t;
+typedef struct xrs_q3externallightmaps_s
+{
+	unsigned char **pixels;
+	int count;
+	int size;
+	int firstheight;
+}
+xrs_q3externallightmaps_t;
+#define XRS_LAYOUT(t, f, o) _Static_assert(offsetof(t, f) == (o), "layout crates/xrs/src/q3load relies on")
+#define XRS_SIZE(t, s) _Static_assert(sizeof(t) == (s), "layout crates/xrs/src/q3load relies on")
+XRS_SIZE(lump_t, 8);
+XRS_SIZE(xrs_q3loader_t, 208);
+XRS_LAYOUT(xrs_q3loader_t, dedicated, 144);
+XRS_SIZE(xrs_q3externallightmaps_t, 24);
+XRS_SIZE(model_t, 3272);
+XRS_LAYOUT(model_t, name, 0);
+XRS_LAYOUT(model_t, mempool, 144);
+XRS_LAYOUT(model_t, normalmins, 176);
+XRS_LAYOUT(model_t, normalmaxs, 188);
+XRS_LAYOUT(model_t, yawmins, 200);
+XRS_LAYOUT(model_t, yawmaxs, 212);
+XRS_LAYOUT(model_t, rotatedmins, 224);
+XRS_LAYOUT(model_t, rotatedmaxs, 236);
+XRS_LAYOUT(model_t, radius, 248);
+XRS_LAYOUT(model_t, radius2, 252);
+XRS_LAYOUT(model_t, submodelsurfaces_start, 272);
+XRS_LAYOUT(model_t, submodelsurfaces_end, 276);
+XRS_LAYOUT(model_t, firstmodelbrush, 300);
+XRS_LAYOUT(model_t, nummodelbrushes, 304);
+XRS_LAYOUT(model_t, num_textures, 552);
+XRS_LAYOUT(model_t, data_textures, 568);
+XRS_LAYOUT(model_t, num_surfaces, 580);
+XRS_LAYOUT(model_t, data_surfaces, 592);
+XRS_LAYOUT(model_t, surfmesh, 608);
+XRS_LAYOUT(model_t, brush, 1168);
+XRS_LAYOUT(model_t, brushq1, 1704);
+XRS_LAYOUT(model_t, brushq3, 2888);
+XRS_LAYOUT(model_t, lit, 3260);
+XRS_SIZE(model_brush_t, 536);
+XRS_LAYOUT(model_brush_t, num_planes, 40);
+XRS_LAYOUT(model_brush_t, data_planes, 48);
+XRS_LAYOUT(model_brush_t, num_nodes, 56);
+XRS_LAYOUT(model_brush_t, data_nodes, 64);
+XRS_LAYOUT(model_brush_t, num_leafs, 76);
+XRS_LAYOUT(model_brush_t, data_leafs, 80);
+XRS_LAYOUT(model_brush_t, num_leafbrushes, 116);
+XRS_LAYOUT(model_brush_t, data_leafbrushes, 120);
+XRS_LAYOUT(model_brush_t, num_leafsurfaces, 128);
+XRS_LAYOUT(model_brush_t, data_leafsurfaces, 136);
+XRS_LAYOUT(model_brush_t, num_portals, 144);
+XRS_LAYOUT(model_brush_t, data_portals, 152);
+XRS_LAYOUT(model_brush_t, num_portalpoints, 160);
+XRS_LAYOUT(model_brush_t, data_portalpoints, 168);
+XRS_LAYOUT(model_brush_t, num_brushes, 176);
+XRS_LAYOUT(model_brush_t, data_brushes, 184);
+XRS_LAYOUT(model_brush_t, num_brushsides, 192);
+XRS_LAYOUT(model_brush_t, data_brushsides, 200);
+XRS_LAYOUT(model_brush_t, num_pvsclusters, 208);
+XRS_LAYOUT(model_brush_t, num_pvsclusterbytes, 212);
+XRS_LAYOUT(model_brush_t, data_pvsclusters, 216);
+XRS_LAYOUT(model_brush_t, data_collisionvertex3f, 232);
+XRS_LAYOUT(model_brush_t, data_collisionelement3i, 240);
+XRS_LAYOUT(model_brush_t, qw_md4sum, 524);
+XRS_LAYOUT(model_brush_t, qw_md4sum2, 528);
+XRS_SIZE(model_brushq3_t, 368);
+XRS_LAYOUT(model_brushq3_t, num_models, 0);
+XRS_LAYOUT(model_brushq3_t, data_models, 8);
+XRS_LAYOUT(model_brushq3_t, num_vertices, 16);
+XRS_LAYOUT(model_brushq3_t, data_vertex3f, 24);
+XRS_LAYOUT(model_brushq3_t, data_normal3f, 32);
+XRS_LAYOUT(model_brushq3_t, data_texcoordtexture2f, 40);
+XRS_LAYOUT(model_brushq3_t, data_texcoordlightmap2f, 48);
+XRS_LAYOUT(model_brushq3_t, data_color4f, 56);
+XRS_LAYOUT(model_brushq3_t, num_triangles, 64);
+XRS_LAYOUT(model_brushq3_t, data_element3i, 72);
+XRS_LAYOUT(model_brushq3_t, num_effects, 80);
+XRS_LAYOUT(model_brushq3_t, data_effects, 88);
+XRS_LAYOUT(model_brushq3_t, num_originallightmaps, 96);
+XRS_LAYOUT(model_brushq3_t, num_mergedlightmaps, 100);
+XRS_LAYOUT(model_brushq3_t, num_lightmapmergedwidthpower, 104);
+XRS_LAYOUT(model_brushq3_t, num_lightmapmergedheightpower, 108);
+XRS_LAYOUT(model_brushq3_t, num_lightmapmergedwidthheightdeluxepower, 112);
+XRS_LAYOUT(model_brushq3_t, data_lightmaps, 120);
+XRS_LAYOUT(model_brushq3_t, data_deluxemaps, 128);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid, 136);
+XRS_LAYOUT(model_brushq3_t, data_lightgrid, 144);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid_cellsize, 152);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid_scale, 164);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid_imins, 176);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid_imaxs, 188);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid_isize, 200);
+XRS_LAYOUT(model_brushq3_t, num_lightgrid_indexfromworld, 212);
+XRS_LAYOUT(model_brushq3_t, lightgridtexturesize, 276);
+XRS_LAYOUT(model_brushq3_t, lightgridworldtotexturematrix, 288);
+XRS_LAYOUT(model_brushq3_t, lightgridtexture, 352);
+XRS_LAYOUT(model_brushq3_t, deluxemapping, 360);
+XRS_LAYOUT(model_brushq3_t, deluxemapping_modelspace, 361);
+XRS_LAYOUT(model_brushq3_t, lightmapsize, 364);
+XRS_SIZE(surfmesh_t, 400);
+XRS_LAYOUT(surfmesh_t, num_triangles, 0);
+XRS_LAYOUT(surfmesh_t, data_element3i, 8);
+XRS_LAYOUT(surfmesh_t, num_vertices, 16);
+XRS_LAYOUT(surfmesh_t, data_vertex3f, 24);
+XRS_LAYOUT(surfmesh_t, data_svector3f, 32);
+XRS_LAYOUT(surfmesh_t, data_tvector3f, 40);
+XRS_LAYOUT(surfmesh_t, data_normal3f, 48);
+XRS_LAYOUT(surfmesh_t, data_texcoordtexture2f, 56);
+XRS_LAYOUT(surfmesh_t, data_texcoordlightmap2f, 64);
+XRS_LAYOUT(surfmesh_t, data_lightmapcolor4f, 72);
+XRS_LAYOUT(surfmesh_t, data_element3s, 120);
+XRS_SIZE(msurface_t, 96);
+XRS_LAYOUT(msurface_t, num_triangles, 0);
+XRS_LAYOUT(msurface_t, num_firsttriangle, 4);
+XRS_LAYOUT(msurface_t, num_vertices, 8);
+XRS_LAYOUT(msurface_t, num_firstvertex, 12);
+XRS_LAYOUT(msurface_t, texture, 16);
+XRS_LAYOUT(msurface_t, lightmaptexture, 24);
+XRS_LAYOUT(msurface_t, deluxemaptexture, 32);
+XRS_LAYOUT(msurface_t, mins, 40);
+XRS_LAYOUT(msurface_t, maxs, 52);
+XRS_LAYOUT(msurface_t, effect, 72);
+XRS_LAYOUT(msurface_t, num_firstcollisiontriangle, 80);
+XRS_LAYOUT(msurface_t, num_collisiontriangles, 84);
+XRS_LAYOUT(msurface_t, num_collisionvertices, 88);
+XRS_SIZE(texture_t, 1096);
+XRS_LAYOUT(texture_t, name, 0);
+XRS_LAYOUT(texture_t, basematerialflags, 72);
+XRS_LAYOUT(texture_t, surfaceflags, 952);
+XRS_LAYOUT(texture_t, supercontents, 956);
+XRS_SIZE(mplane_t, 24);
+XRS_LAYOUT(mplane_t, type, 16);
+XRS_LAYOUT(mplane_t, signbits, 20);
+XRS_SIZE(mnode_t, 80);
+XRS_LAYOUT(mnode_t, plane, 0);
+XRS_LAYOUT(mnode_t, parent, 8);
+XRS_LAYOUT(mnode_t, portals, 16);
+XRS_LAYOUT(mnode_t, mins, 24);
+XRS_LAYOUT(mnode_t, maxs, 36);
+XRS_LAYOUT(mnode_t, combinedsupercontents, 48);
+XRS_LAYOUT(mnode_t, children, 56);
+XRS_SIZE(mleaf_t, 112);
+XRS_LAYOUT(mleaf_t, plane, 0);
+XRS_LAYOUT(mleaf_t, parent, 8);
+XRS_LAYOUT(mleaf_t, portals, 16);
+XRS_LAYOUT(mleaf_t, mins, 24);
+XRS_LAYOUT(mleaf_t, maxs, 36);
+XRS_LAYOUT(mleaf_t, combinedsupercontents, 48);
+XRS_LAYOUT(mleaf_t, clusterindex, 52);
+XRS_LAYOUT(mleaf_t, areaindex, 56);
+XRS_LAYOUT(mleaf_t, containscollisionsurfaces, 60);
+XRS_LAYOUT(mleaf_t, numleafsurfaces, 64);
+XRS_LAYOUT(mleaf_t, firstleafsurface, 72);
+XRS_LAYOUT(mleaf_t, numleafbrushes, 80);
+XRS_LAYOUT(mleaf_t, firstleafbrush, 88);
+XRS_SIZE(mportal_t, 96);
+XRS_LAYOUT(mportal_t, next, 0);
+XRS_LAYOUT(mportal_t, here, 8);
+XRS_LAYOUT(mportal_t, past, 16);
+XRS_LAYOUT(mportal_t, numpoints, 24);
+XRS_LAYOUT(mportal_t, points, 32);
+XRS_LAYOUT(mportal_t, mins, 40);
+XRS_LAYOUT(mportal_t, maxs, 52);
+XRS_LAYOUT(mportal_t, plane, 64);
+XRS_SIZE(q3mbrush_t, 32);
+XRS_LAYOUT(q3mbrush_t, colbrushf, 0);
+XRS_LAYOUT(q3mbrush_t, numbrushsides, 8);
+XRS_LAYOUT(q3mbrush_t, firstbrushside, 16);
+XRS_LAYOUT(q3mbrush_t, texture, 24);
+XRS_SIZE(q3mbrushside_t, 16);
+XRS_LAYOUT(q3mbrushside_t, plane, 0);
+XRS_LAYOUT(q3mbrushside_t, texture, 8);
+XRS_SIZE(q3dmodel_t, 40);
+XRS_LAYOUT(q3dmodel_t, mins, 0);
+XRS_LAYOUT(q3dmodel_t, maxs, 12);
+XRS_LAYOUT(q3dmodel_t, firstface, 24);
+XRS_LAYOUT(q3dmodel_t, numfaces, 28);
+XRS_LAYOUT(q3dmodel_t, firstbrush, 32);
+XRS_LAYOUT(q3dmodel_t, numbrushes, 36);
+XRS_SIZE(q3deffect_t, 72);
+XRS_LAYOUT(q3deffect_t, shadername, 0);
+XRS_LAYOUT(q3deffect_t, brushindex, 64);
+XRS_LAYOUT(q3deffect_t, unknown, 68);
+XRS_SIZE(colplanef_t, 32);
+XRS_LAYOUT(colplanef_t, texture, 0);
+XRS_LAYOUT(colplanef_t, q3surfaceflags, 8);
+XRS_SIZE(bih_leaf_t, 40);
+XRS_LAYOUT(bih_leaf_t, type, 0);
+XRS_LAYOUT(bih_leaf_t, mins, 4);
+XRS_LAYOUT(bih_leaf_t, maxs, 16);
+XRS_LAYOUT(bih_leaf_t, textureindex, 28);
+XRS_LAYOUT(bih_leaf_t, surfaceindex, 32);
+XRS_LAYOUT(bih_leaf_t, itemindex, 36);
+XRS_SIZE(q3dlightgrid_t, 8);
+XRS_LAYOUT(q3dlightgrid_t, diffusergb, 3);
+XRS_LAYOUT(q3dlightgrid_t, diffusepitch, 6);
+XRS_LAYOUT(q3dlightgrid_t, diffuseyaw, 7);
+XRS_SIZE(hull_t, 64);
+XRS_LAYOUT(hull_t, firstclipnode, 16);
+#undef XRS_LAYOUT
+#undef XRS_SIZE
+_Static_assert(offsetof(model_brushq1_t, hulls) == 88 && offsetof(mplane_t, normal) == 0 && offsetof(mplane_t, dist) == 12 && offsetof(colplanef_t, normal) == 12, "layout crates/xrs/src/q3load relies on");
+void xrs_q3load_version(const xrs_q3loader_t *loader, int *version);
+void xrs_q3load_header(const xrs_q3loader_t *loader, lump_t *lumps);
+void xrs_q3load_planes(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_brushsides(const xrs_q3loader_t *loader, const lump_t *l, qbool ig);
+void xrs_q3load_brushes(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_effects(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_vertices(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_triangles(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_lightmaps(const xrs_q3loader_t *loader, const lump_t *l, const lump_t *faceslump, const xrs_q3externallightmaps_t *external);
+void xrs_q3load_faces(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_models(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_leafbrushes(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_leaffaces(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_leafs(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_nodes(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_lightgrid(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_pvs(const xrs_q3loader_t *loader, const lump_t *l);
+void xrs_q3load_findnumleafs(const xrs_q3loader_t *loader);
+void xrs_q3load_makeportals(const xrs_q3loader_t *loader);
+void xrs_q3load_modelbounds(model_t *model);
+
+static void *XRS_Q3Alloc(mempool_t *pool, size_t size)
+{
+	return Mem_Alloc(pool, size);
+}
+
+static void XRS_Q3Free(void *data)
+{
+	Mem_Free(data);
+}
+
+static void XRS_Q3Keepalive(void)
+{
+	CL_KeepaliveMessage(false);
+}
+
+static void XRS_Q3TextureSize(rtexture_t *rt, int *size)
+{
+	size[0] = R_TextureWidth(rt);
+	size[1] = R_TextureHeight(rt);
+}
+
+static rtexture_t *XRS_Q3UploadLightmap(int index, qbool deluxemap, int width, int height, unsigned char *pixels)
+{
+	char vabuf[1024];
+	textype_t t = TEXTYPE_BGRA;
+	if (deluxemap)
+		return R_LoadTexture2D(loadmodel->texturepool, va(vabuf, sizeof(vabuf), "deluxemap%04i", index), width, height, pixels, TEXTYPE_BGRA, TEXF_FORCELINEAR | (gl_texturecompression_q3bspdeluxemaps.integer ? TEXF_COMPRESS : 0), -1, NULL);
+	if (vid_sRGB.integer && vid_sRGB_fallback.integer && !vid.sRGB3D)
+	{
+		// in stupid fallback mode, we upload lightmaps in sRGB form and just fix their brightness (consistently, via lightmapscale)
+		if (!mod_q3bsp_sRGBlightmaps.integer)
+			Image_MakesRGBColorsFromLinear_Lightmap(pixels, pixels, width * height);
+	}
+	else if (mod_q3bsp_sRGBlightmaps.integer)
+		t = TEXTYPE_SRGB_BGRA; // normally, we upload lightmaps in sRGB form (possibly downconverted to linear)
+	return R_LoadTexture2D(loadmodel->texturepool, va(vabuf, sizeof(vabuf), "lightmap%04i", index), width, height, pixels, t, TEXF_FORCELINEAR | (gl_texturecompression_q3bsplightmaps.integer ? TEXF_COMPRESS : 0), -1, NULL);
+}
+
+static rtexture_t *XRS_Q3UploadLightgrid(int width, int height, int depth, const unsigned char *pixels)
+{
+	return R_LoadTexture3D(loadmodel->texturepool, "lightgrid", width, height, depth, pixels, TEXTYPE_RGBA, TEXF_CLAMP, 0, NULL);
+}
+
+static size_t xrs_q3filesize; // of the file at mod_base
+
+/// everything the loaders need to know, for loadmodel
+static const xrs_q3loader_t *XRS_Q3Loader(void)
+{
+	static xrs_q3loader_t l;
+	l.model = loadmodel;
+	l.file = mod_base;
+	l.filesize = xrs_q3filesize;
+	l.temppool = tempmempool;
+	l.sintable = mod_md3_sin;
+	l.blanknormalmap = r_texture_blanknormalmap;
+	l.host_error = Host_Error;
+	l.printf = Con_Printf;
+	l.dprintf = Con_DPrintf;
+	l.alloc = XRS_Q3Alloc;
+	l.free = XRS_Q3Free;
+	l.checksum = Com_BlockChecksum;
+	l.keepalive = XRS_Q3Keepalive;
+	l.newbrush = Collision_NewBrushFromPlanes;
+	l.allocsurfmesh = Mod_AllocSurfMesh;
+	l.texturesize = XRS_Q3TextureSize;
+	l.uploadlightmap = XRS_Q3UploadLightmap;
+	l.uploadlightgrid = XRS_Q3UploadLightgrid;
+	l.dedicated = cls.state == ca_dedicated;
+	l.developer_extra = developer_extra.integer;
+	l.srgblightmaps = mod_q3bsp_sRGBlightmaps.integer != 0;
+	l.srgbfallback = vid_sRGB.integer && vid_sRGB_fallback.integer && !vid.sRGB3D;
+	l.areaweighting = r_smoothnormals_areaweighting.integer != 0;
+	l.mergepower = mod_q3bsp_lightmapmergepower.integer;
+	l.maxtexturesize = (int)vid.maxtexturesize_2d;
+	l.lightgridtexture = mod_q3bsp_lightgrid_texture.integer;
+	l.maxpatchvertices = mod_q3bsp_curves_subdivisions_maxvertices.integer;
+	if (!l.dedicated)
+		l.maxpatchvertices = min(r_subdivisions_maxvertices.integer, l.maxpatchvertices);
+	l.recalculatenodeboxes = mod_recalculatenodeboxes.integer;
+	l.visual.tolerance = r_subdivisions_tolerance.value;
+	l.visual.mintess = r_subdivisions_mintess.integer;
+	l.visual.maxtess = r_subdivisions_maxtess.integer;
+	l.collision.tolerance = mod_q3bsp_curves_subdivisions_tolerance.value;
+	l.collision.mintess = mod_q3bsp_curves_subdivisions_mintess.integer;
+	l.collision.maxtess = mod_q3bsp_curves_subdivisions_maxtess.integer;
+	return &l;
+}
+
+static void Mod_BSP_MakePortals(void)
+{
+	xrs_q3load_makeportals(XRS_Q3Loader());
+}
+#endif
+
+#ifndef XRS_RUST
 static void Mod_Q3BSP_LoadPlanes(lump_t *l)
 {
 	q3dplane_t *in;
@@ -5588,13 +5955,52 @@ static void Mod_Q3BSP_LoadTriangles(lump_t *l)
 	}
 }
 
+#else // XRS_RUST
+static void Mod_Q3BSP_LoadPlanes(lump_t *l)
+{
+	xrs_q3load_planes(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadBrushSides(lump_t *l)
+{
+	xrs_q3load_brushsides(XRS_Q3Loader(), l, false);
+}
+
+static void Mod_Q3BSP_LoadBrushSides_IG(lump_t *l)
+{
+	xrs_q3load_brushsides(XRS_Q3Loader(), l, true);
+}
+
+static void Mod_Q3BSP_LoadBrushes(lump_t *l)
+{
+	xrs_q3load_brushes(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadEffects(lump_t *l)
+{
+	xrs_q3load_effects(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadVertices(lump_t *l)
+{
+	xrs_q3load_vertices(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadTriangles(lump_t *l)
+{
+	xrs_q3load_triangles(XRS_Q3Loader(), l);
+}
+
+#endif // XRS_RUST
+
 static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 {
-	q3dlightmap_t *input_pointer;
 	int i;
+	int count;
+#ifndef XRS_RUST
+	q3dlightmap_t *input_pointer;
 	int j;
 	int k;
-	int count;
 	int powerx;
 	int powery;
 	int powerxy;
@@ -5616,6 +6022,10 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 	unsigned char *mergedpixels;
 	unsigned char *mergeddeluxepixels;
 	unsigned char *mergebuf;
+#else
+	int size;
+	xrs_q3externallightmaps_t ext;
+#endif
 	char mapname[MAX_QPATH];
 	qbool external;
 	unsigned char *inpixels[10000]; // max count q3map2 can output (it uses 4 digits)
@@ -5623,10 +6033,12 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 
 	// defaults for q3bsp
 	size = 128;
+#ifndef XRS_RUST
 	bytesperpixel = 3;
 	rgbmap[0] = 2;
 	rgbmap[1] = 1;
 	rgbmap[2] = 0;
+#endif
 	external = false;
 	loadmodel->brushq3.lightmapsize = 128;
 
@@ -5642,12 +6054,16 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 		// prefer internal LMs for compatibility (a BSP contains no info on whether external LMs exist)
 		if (developer_loading.integer)
 			Con_Printf("Using internal lightmaps\n");
+#ifdef XRS_RUST
+		count = 0;
+#else
 		input_pointer = (q3dlightmap_t *)(mod_base + l->fileofs);
 		if (l->filelen % sizeof(*input_pointer))
 			Host_Error("Mod_Q3BSP_LoadLightmaps: funny lump size in %s",loadmodel->name);
 		count = l->filelen / sizeof(*input_pointer);
 		for(i = 0; i < count; ++i)
 			inpixels[i] = input_pointer[i].rgb;
+#endif
 	}
 	else
 	{
@@ -5665,13 +6081,22 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 			Con_Printf("Mod_Q3BSP_LoadLightmaps: irregularly sized external lightmap in %s",loadmodel->name);
 
 		size = image_width;
+#ifdef XRS_RUST
+		ext.firstheight = image_height;
+#else
 		bytesperpixel = 4;
 		rgbmap[0] = 0;
 		rgbmap[1] = 1;
 		rgbmap[2] = 2;
+#endif
 		external = true;
 
+#ifdef XRS_RUST
+		// (without the limit, more files than that would be written past the end of the list)
+		for(count = 1; count < (int)(sizeof(inpixels) / sizeof(inpixels[0])); ++count)
+#else
 		for(count = 1; ; ++count)
+#endif
 		{
 			inpixels[count] = loadimagepixelsbgra(va(vabuf, sizeof(vabuf), "%s/lm_%04d", mapname, count), false, false, false, NULL);
 			if(!inpixels[count])
@@ -5686,6 +6111,12 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 		}
 	}
 
+#ifdef XRS_RUST
+	ext.pixels = inpixels;
+	ext.count = count;
+	ext.size = size;
+	xrs_q3load_lightmaps(XRS_Q3Loader(), l, faceslump, external ? &ext : NULL);
+#else
 	loadmodel->brushq3.lightmapsize = size;
 	loadmodel->brushq3.num_originallightmaps = count;
 
@@ -5851,6 +6282,7 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 	if (mergeddeluxepixels)
 		Mem_Free(mergeddeluxepixels);
 	Mem_Free(mergedpixels);
+#endif
 	if(external)
 	{
 		for(i = 0; i < count; ++i)
@@ -5858,6 +6290,7 @@ static void Mod_Q3BSP_LoadLightmaps(lump_t *l, lump_t *faceslump)
 	}
 }
 
+#ifndef XRS_RUST
 typedef struct patchtess_s
 {
 	patchinfo_t info;
@@ -6715,6 +7148,49 @@ static void Mod_Q3BSP_LoadPVS(lump_t *l)
 	memcpy(loadmodel->brush.data_pvsclusters, (unsigned char *)(in + 1), totalchains);
 }
 
+#else // XRS_RUST
+static void Mod_Q3BSP_LoadFaces(lump_t *l)
+{
+	xrs_q3load_faces(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadModels(lump_t *l)
+{
+	xrs_q3load_models(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadLeafBrushes(lump_t *l)
+{
+	xrs_q3load_leafbrushes(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadLeafFaces(lump_t *l)
+{
+	xrs_q3load_leaffaces(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadLeafs(lump_t *l)
+{
+	xrs_q3load_leafs(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadNodes(lump_t *l)
+{
+	xrs_q3load_nodes(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadLightGrid(lump_t *l)
+{
+	xrs_q3load_lightgrid(XRS_Q3Loader(), l);
+}
+
+static void Mod_Q3BSP_LoadPVS(lump_t *l)
+{
+	xrs_q3load_pvs(XRS_Q3Loader(), l);
+}
+
+#endif // XRS_RUST
+
 #ifndef XRS_RUST
 static void Mod_Q3BSP_LightPoint(model_t *model, const vec3_t p, vec3_t ambientcolor, vec3_t diffusecolor, vec3_t diffusenormal)
 {
@@ -7563,11 +8039,17 @@ void Mod_CollisionBIH_TraceLineAgainstSurfaces(model_t *model, const frameblend_
 }
 
 
+#ifdef XRS_RUST
+// xonotic-rs: lists what goes into the BIH (crates/xrs/src/q3load/models.rs); with leafs NULL only counts it
+int xrs_q3load_bihleafs(const model_t *model, qbool userendersurfaces, bih_leaf_t *leafs);
+#endif
+
 bih_t *Mod_MakeCollisionBIH(model_t *model, qbool userendersurfaces, bih_t *out)
 {
-	int j;
 	int bihnumleafs;
 	int bihmaxnodes;
+#ifndef XRS_RUST
+	int j;
 	int brushindex;
 	int triangleindex;
 	int bihleafindex;
@@ -7577,13 +8059,17 @@ bih_t *Mod_MakeCollisionBIH(model_t *model, qbool userendersurfaces, bih_t *out)
 	const float *collisionvertex3f;
 	const int *renderelement3i;
 	const float *rendervertex3f;
+	const msurface_t *surface;
+	const q3mbrush_t *brush;
+#endif
 	bih_leaf_t *bihleafs;
 	bih_node_t *bihnodes;
 	int *temp_leafsort;
 	int *temp_leafsortscratch;
-	const msurface_t *surface;
-	const q3mbrush_t *brush;
 
+#ifdef XRS_RUST
+	bihnumleafs = xrs_q3load_bihleafs(model, userendersurfaces, NULL);
+#else
 	// find out how many BIH leaf nodes we need
 	bihnumleafs = 0;
 	if (userendersurfaces)
@@ -7604,6 +8090,7 @@ bih_t *Mod_MakeCollisionBIH(model_t *model, qbool userendersurfaces, bih_t *out)
 				bihnumleafs += model->data_surfaces[j].num_collisiontriangles;
 		}
 	}
+#endif
 
 	if (!bihnumleafs)
 		return NULL;
@@ -7612,6 +8099,9 @@ bih_t *Mod_MakeCollisionBIH(model_t *model, qbool userendersurfaces, bih_t *out)
 	bihleafs = (bih_leaf_t *)Mem_Alloc(loadmodel->mempool, sizeof(bih_leaf_t) * bihnumleafs);
 
 	// now populate the BIH leaf nodes
+#ifdef XRS_RUST
+	xrs_q3load_bihleafs(model, userendersurfaces, bihleafs);
+#else
 	bihleafindex = 0;
 
 	// add render surfaces
@@ -7677,6 +8167,7 @@ bih_t *Mod_MakeCollisionBIH(model_t *model, qbool userendersurfaces, bih_t *out)
 		}
 	}
 
+#endif
 	// allocate buffers for the produced and temporary data
 	bihmaxnodes = bihnumleafs + 1;
 	bihnodes = (bih_node_t *)Mem_Alloc(loadmodel->mempool, sizeof(bih_node_t) * bihmaxnodes);
@@ -7759,6 +8250,7 @@ static int Mod_Q3BSP_NativeContentsFromSuperContents(int supercontents)
 	return nativecontents;
 }
 
+#ifndef XRS_RUST
 static void Mod_Q3BSP_RecursiveFindNumLeafs(mnode_t *node)
 {
 	int numleafs;
@@ -7771,12 +8263,16 @@ static void Mod_Q3BSP_RecursiveFindNumLeafs(mnode_t *node)
 	if (loadmodel->brush.num_leafs < numleafs)
 		loadmodel->brush.num_leafs = numleafs;
 }
+#endif
 
 static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 {
-	int i, j, lumps;
+	int i;
 	q3dheader_t *header;
+#ifndef XRS_RUST
+	int j, lumps;
 	float corner[3], yawradius, modelradius;
+#endif
 
 	mod->modeldatatypestring = "Q3BSP";
 
@@ -7791,12 +8287,18 @@ static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 	mod->numskins = 1;
 
 	header = (q3dheader_t *)buffer;
+#ifdef XRS_RUST
+	mod_base = (unsigned char *)buffer;
+	xrs_q3filesize = (unsigned char *)bufferend - mod_base;
+	xrs_q3load_version(XRS_Q3Loader(), &i);
+#else
 	if((char *) bufferend < (char *) buffer + sizeof(q3dheader_t))
 		Host_Error("Mod_Q3BSP_Load: %s is smaller than its header", mod->name);
 
 	i = LittleLong(header->version);
 	if (i != Q3BSPVERSION && i != Q3BSPVERSION_IG && i != Q3BSPVERSION_LIVE)
 		Host_Error("Mod_Q3BSP_Load: %s has wrong version number (%i, should be %i)", mod->name, i, Q3BSPVERSION);
+#endif
 
 	mod->soundfromcenter = true;
 	mod->TraceBox = Mod_CollisionBIH_TraceBox;
@@ -7828,6 +8330,11 @@ static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 	mod->DrawShadowMap = R_Mod_DrawShadowMap;
 	mod->DrawLight = R_Mod_DrawLight;
 
+#ifdef XRS_RUST
+	header->ident = LittleLong(header->ident);
+	header->version = i;
+	xrs_q3load_header(XRS_Q3Loader(), header->lumps);
+#else
 	mod_base = (unsigned char *)header;
 
 	// swap all the lumps
@@ -7870,6 +8377,7 @@ static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 		// all this checksumming can take a while, so let's send keepalives here too
 		CL_KeepaliveMessage(false);
 	}
+#endif
 
 	// allocate a texture pool if we need it
 	if (mod->texturepool == NULL)
@@ -7904,8 +8412,12 @@ static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 	// FIXME: shader alpha should replace r_wateralpha support in q3bsp
 	loadmodel->brush.supportwateralpha = true;
 
+#ifdef XRS_RUST
+	xrs_q3load_findnumleafs(XRS_Q3Loader());
+#else
 	loadmodel->brush.num_leafs = 0;
 	Mod_Q3BSP_RecursiveFindNumLeafs(loadmodel->brush.data_nodes);
+#endif
 
 	if (loadmodel->brush.numsubmodels)
 		loadmodel->brush.submodels = (model_t **)Mem_Alloc(loadmodel->mempool, loadmodel->brush.numsubmodels * sizeof(model_t *));
@@ -7949,6 +8461,9 @@ static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 
 		VectorCopy(mod->brushq3.data_models[i].mins, mod->normalmins);
 		VectorCopy(mod->brushq3.data_models[i].maxs, mod->normalmaxs);
+#ifdef XRS_RUST
+		xrs_q3load_modelbounds(mod);
+#else
 		// enlarge the bounding box to enclose all geometry of this model,
 		// because q3map2 sometimes lies (mostly to affect the lightgrid),
 		// which can in turn mess up the farclip (as well as culling when
@@ -7986,6 +8501,7 @@ static void Mod_Q3BSP_Load(model_t *mod, void *buffer, void *bufferend)
 		mod->yawmaxs[2] = mod->normalmaxs[2];
 		mod->radius = modelradius;
 		mod->radius2 = modelradius * modelradius;
+#endif
 
 		Mod_SetDrawSkyAndWater(mod);
 		Mod_MakeCollisionBIH(mod, false, &mod->collision_bih);
