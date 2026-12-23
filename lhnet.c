@@ -111,6 +111,20 @@ typedef struct lhnetaddressnative_s
 }
 lhnetaddressnative_t;
 
+#ifdef XRS_RUST
+// xonotic-rs: addresses from and to text are in crates/xrs/src/netchan/address.rs, which knows where a sockaddr has
+// its port and address
+int xrs_lhnet_from_port(lhnetaddress_t *address, int addresstype, int port, int family4, int family6);
+int xrs_lhnet_parse(lhnetaddress_t *address, const char *string, int defaultport, int family4, char *name, int *port);
+int xrs_lhnet_to_string(const lhnetaddress_t *address, char *string, int size, int includeport);
+_Static_assert(sizeof(lhnetaddresstype_t) == 4 && LHNETADDRESSTYPE_LOOP == 1 && LHNETADDRESSTYPE_INET4 == 2 && LHNETADDRESSTYPE_INET6 == 3, "address types differ from netchan/address.rs");
+_Static_assert(offsetof(lhnetaddress_t, port) == 4 && offsetof(lhnetaddress_t, storage) == 8 && offsetof(lhnetaddressnative_t, addr) == 8, "lhnetaddress_t differs from netchan/address.rs");
+_Static_assert(offsetof(struct sockaddr_in, sin_port) == 2 && offsetof(struct sockaddr_in, sin_addr) == 4, "sockaddr_in differs from netchan/address.rs");
+#ifndef NOSUPPORTIPV6
+_Static_assert(sizeof(lhnetaddressnative_t) == 36 && offsetof(struct sockaddr_in6, sin6_port) == 2 && offsetof(struct sockaddr_in6, sin6_addr) == 8, "sockaddr_in6 differs from netchan/address.rs");
+#endif
+#endif
+
 // to make LHNETADDRESS_FromString resolve repeated hostnames faster, cache them
 #define MAX_NAMECACHE 64
 static struct namecache_s
@@ -124,6 +138,15 @@ static int namecacheposition = 0;
 
 int LHNETADDRESS_FromPort(lhnetaddress_t *vaddress, lhnetaddresstype_t addresstype, int port)
 {
+#ifdef XRS_RUST
+	if (!vaddress)
+		return 0;
+#ifndef NOSUPPORTIPV6
+	return xrs_lhnet_from_port(vaddress, addresstype, port, AF_INET, AF_INET6);
+#else
+	return addresstype == LHNETADDRESSTYPE_INET6 ? 0 : xrs_lhnet_from_port(vaddress, addresstype, port, AF_INET, 0);
+#endif
+#else
 	lhnetaddressnative_t *address = (lhnetaddressnative_t *)vaddress;
 	if (!address)
 		return 0;
@@ -157,6 +180,7 @@ int LHNETADDRESS_FromPort(lhnetaddress_t *vaddress, lhnetaddresstype_t addressty
 #endif
 	}
 	return 0;
+#endif
 }
 
 #ifndef NOSUPPORTIPV6
@@ -204,6 +228,16 @@ static int LHNETADDRESS_Resolve(lhnetaddressnative_t *address, const char *name,
 int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int defaultport)
 {
 	lhnetaddressnative_t *address = (lhnetaddressnative_t *)vaddress;
+#ifdef XRS_RUST
+	int i, port, resolved;
+	char name[128];
+
+	if (!address || !string || !*string)
+		return 0;
+	i = xrs_lhnet_parse(vaddress, string, defaultport, AF_INET, name, &port);
+	if (i != 2)
+		return i;
+#else
 	int i, port, d1, d2, d3, d4, resolved;
 	size_t namelen;
 	unsigned char *a;
@@ -311,6 +345,7 @@ int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int de
 #endif
 		return 1;
 	}
+#endif
 	for (i = 0;i < MAX_NAMECACHE;i++)
 		if (!strcmp(namecache[i].name, name))
 			break;
@@ -539,6 +574,11 @@ int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int de
 
 int LHNETADDRESS_ToString(const lhnetaddress_t *vaddress, char *string, int stringbuffersize, int includeport)
 {
+#ifdef XRS_RUST
+	if (!vaddress || !string || stringbuffersize < 1)
+		return 0;
+	return xrs_lhnet_to_string(vaddress, string, stringbuffersize, includeport);
+#else
 	lhnetaddressnative_t *address = (lhnetaddressnative_t *)vaddress;
 	const unsigned char *a;
 	if (!address || !string || stringbuffersize < 1)
@@ -603,6 +643,7 @@ int LHNETADDRESS_ToString(const lhnetaddress_t *vaddress, char *string, int stri
 #endif
 	}
 	return 0;
+#endif
 }
 
 const char *LHNETADDRESS_GetInterfaceName(const lhnetaddress_t *vaddress, char *ifname, size_t ifnamelength)

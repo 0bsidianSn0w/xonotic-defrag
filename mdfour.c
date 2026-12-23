@@ -31,6 +31,7 @@
 
 #include "mdfour.h"
 
+#ifndef XRS_RUST
 /* NOTE: This code makes no attempt to be fast!
 
    It assumes that a int is at least 32 bits long
@@ -186,6 +187,14 @@ void mdfour(unsigned char *out, const unsigned char *in, int n)
 	mdfour_update(&md, in, n);
 	mdfour_result(&md, out);
 }
+#else
+// xonotic-rs: crates/xrs/src/netchan/md4.rs
+void xrs_mdfour(unsigned char *out, const unsigned char *in, int n);
+void mdfour(unsigned char *out, const unsigned char *in, int n)
+{
+	xrs_mdfour(out, in, n);
+}
+#endif
 
 ///////////////////////////////////////////////////////////////
 //	MD4-based checksum utility functions
