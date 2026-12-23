@@ -32,7 +32,6 @@ int xrs_vm_tokenizebyseparator(const char *text, const char *const *separators, 
 size_t xrs_vm_chr2str(const float *chars, int n, size_t stride, char *out);
 int xrs_altstr_count(const char *s);
 size_t xrs_altstr_prepare(const char *s, char *out, size_t size);
-int xrs_altstr_get(const char *s, int num, char *out, size_t size);
 size_t xrs_altstr_set(const char *s, int num, const char *set, char *out, size_t size, size_t *rest);
 size_t xrs_altstr_ins(const char *s, int num, const char *set, char *out, size_t size, size_t *rest);
 void xrs_bufstr_sort(char **strings, int num, int length, qbool backward);
@@ -3820,7 +3819,6 @@ string altstr_get(string, float)
 */
 void VM_altstr_get(prvm_prog_t *prog)
 {
-#ifndef XRS_RUST
 	const char *altstr, *pos;
 	char *out;
 	int count, size;
@@ -3858,15 +3856,6 @@ void VM_altstr_get(prvm_prog_t *prog)
 
 	*out = '\0';
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, outstr, out - outstr);
-#else
-	char outstr[VM_TEMPSTRING_MAXSIZE];
-	int len;
-
-	VM_SAFEPARMCOUNT( 2, VM_altstr_get );
-
-	len = xrs_altstr_get(PRVM_G_STRING( OFS_PARM0 ), (int)PRVM_G_FLOAT( OFS_PARM1 ), outstr, sizeof(outstr));
-	PRVM_G_INT( OFS_RETURN ) = len < 0 ? 0 : PRVM_SetTempString(prog, outstr, len);
-#endif
 }
 
 /*
