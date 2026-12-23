@@ -105,6 +105,102 @@ qbool rcon_redirect_proquakeprotocol = false;
 
 // generic functions for console buffers
 
+#ifdef XRS_RUST
+// xonotic-rs: under XRS_RUST the buffers, printing, drawing and the logic of completion are Rust (crates/xrs/src/console/).
+// The Rust calls back for everything outside of the console's own text. All of it runs under con_mutex where the C did.
+_Static_assert(sizeof(void *) != 8 || (sizeof(con_lineinfo_t) == 40 && offsetof(con_lineinfo_t, len) == 8 && offsetof(con_lineinfo_t, mask) == 16 && offsetof(con_lineinfo_t, addtime) == 24 && offsetof(con_lineinfo_t, height) == 32 && offsetof(con_lineinfo_t, serial) == 36), "con_lineinfo_t layout (xrs console/buffer.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(conbuffer_t) == 40 && offsetof(conbuffer_t, textsize) == 4 && offsetof(conbuffer_t, text) == 8 && offsetof(conbuffer_t, maxlines) == 16 && offsetof(conbuffer_t, lines) == 24 && offsetof(conbuffer_t, lines_first) == 32 && offsetof(conbuffer_t, lines_count) == 36), "conbuffer_t layout (xrs console/buffer.rs)");
+_Static_assert(MAX_INPUTLINE == 16384 && CON_TEXTSIZE <= 1048576, "line and history size (xrs console/print.rs)");
+_Static_assert(MAX_SCOREBOARDNAME == 128 && MAX_SCOREBOARD <= 255 && offsetof(scoreboard_t, name) == 0, "player names (xrs console/nicks.rs)");
+_Static_assert(CON_MASK_HIDENOTIFY == 128 && CON_MASK_CHAT == 1 && CON_MASK_INPUT == 2 && CON_MASK_DEVELOPER == 4, "CON_MASK (xrs console.rs)");
+_Static_assert(offsetof(q3dheader_t, lumps[Q3LUMP_ENTITIES]) == 8 && offsetof(q2dheader_t, lumps[Q2LUMP_ENTITIES]) == 8 && offsetof(hl2dheader_t, lumps[HL2LUMP_ENTITIES]) == 8 && LUMP_ENTITIES == 0, "bsp headers (xrs console/maps.rs)");
+
+/// what decides where a printed line goes and how (console/print.rs)
+typedef struct xrs_conprint_s
+{
+	conbuffer_t *history; // NULL: don't keep it
+	const vec4_t *colors;
+	double time;
+	float brightness, contrast;
+	int colortranslation;
+	qbool timestamps, developer, terminal, special;
+}
+xrs_conprint_t;
+_Static_assert(sizeof(void *) != 8 || sizeof(xrs_conprint_t) == 40, "xrs_conprint_t layout (xrs console/print.rs)");
+
+/// what text widths depend on besides font and size (console/wrap.rs)
+typedef struct xrs_confontenv_s
+{
+	int vidwidth, vidheight;
+	float conwidth, conheight, snapping;
+	int kerning, disable_incmaps, utf8;
+	unsigned generation;
+}
+xrs_confontenv_t;
+_Static_assert(sizeof(xrs_confontenv_t) == 36, "xrs_confontenv_t layout (xrs console/wrap.rs)");
+
+/// the notify and chat areas (console/draw.rs)
+typedef struct xrs_connotify_s
+{
+	conbuffer_t *con;
+	const dp_font_t *notifyfont, *chatfont;
+	double time;
+	xrs_confontenv_t env;
+	float conwidth, conheight, notify, notifytime, notifysize, notifyalign, chattime, chatsize, chatwidth, chatrect_x, chatrect_y;
+	int chat, chatpos, chatrect;
+	float x, y; // in: y of the text, out: where the input line goes
+}
+xrs_connotify_t;
+_Static_assert(sizeof(void *) != 8 || sizeof(xrs_connotify_t) == 136, "xrs_connotify_t layout (xrs console/draw.rs)");
+
+/// the text of the open console (console/draw.rs)
+typedef struct xrs_condraw_s
+{
+	conbuffer_t *con;
+	const dp_font_t *font;
+	int *backscroll;
+	xrs_confontenv_t env;
+	float conwidth, textsize;
+	int vislines;
+	unsigned mustnot;
+}
+xrs_condraw_t;
+_Static_assert(sizeof(void *) != 8 || sizeof(xrs_condraw_t) == 80, "xrs_condraw_t layout (xrs console/draw.rs)");
+
+void xrs_conbuffer_fixtimes(conbuffer_t *buf, double time);
+void xrs_conbuffer_deleteline(conbuffer_t *buf);
+void xrs_conbuffer_deletelastline(conbuffer_t *buf);
+void xrs_conbuffer_addline(conbuffer_t *buf, const char *line, int len, unsigned mask, double time);
+int xrs_conbuffer_findprevline(const conbuffer_t *buf, unsigned mask_must, unsigned mask_mustnot, int start);
+void xrs_con_sanitize(const char *in, char *out);
+void xrs_con_maskprint(const xrs_conprint_t *env, unsigned additionalmask, const char *msg);
+void xrs_con_centerprint(const char *msg, int len, int width);
+void xrs_con_drawnotify(xrs_connotify_t *n);
+void xrs_con_drawconsole(const xrs_condraw_t *c);
+void xrs_con_drawinput(const char *text, int cursorpos, const char *prefix, const dp_font_t *font, float x, float y, float size, float conwidth, int cursor);
+int xrs_nicks_count(const char *line, int pos, int word, qbool is_console, const char *players, size_t stride, int count, int flags);
+const char *xrs_nicks_name(int i);
+const char *xrs_nicks_match(int i);
+void xrs_nicks_cut(int count, int flags);
+int xrs_con_complete(char *line, int size, int pos, int typed, const char *text, const char **const *lists, qbool single, qbool nick, int flags);
+qbool xrs_maps_format(const unsigned char *head, char *desc, int *ofs, int *len);
+qbool xrs_maps_message(const char *data, char *token, unsigned *token_len, qbool developer_extra);
+int xrs_maps_lengths(char *const *files, int count, unsigned char *len);
+int xrs_maps_common(char *const *files, int count, int typed, int min);
+
+// called by the Rust
+qbool xrs_con_rcon_active(void);
+void xrs_con_rcon_addchar(int c);
+void xrs_con_chatsound(int first);
+size_t xrs_con_timestring(char *buf, size_t size);
+void xrs_con_log(const char *line);
+void xrs_con_sysprint(const char *text, size_t len);
+void xrs_con_printindented(int spaces, int len, const char *text);
+void xrs_con_badwidth(float width);
+float xrs_con_drawstring(float x, float y, const char *text, size_t len, float size, int *color, const dp_font_t *font);
+void xrs_con_mapkey(const char *key);
+#endif
+
 void ConBuffer_Init(conbuffer_t *buf, int textsize, int maxlines, mempool_t *mempool)
 {
 	buf->active = true;
@@ -116,6 +212,7 @@ void ConBuffer_Init(conbuffer_t *buf, int textsize, int maxlines, mempool_t *mem
 	buf->lines_count = 0;
 }
 
+#ifndef XRS_RUST
 /*! The translation table between the graphical font and plain ASCII  --KB */
 static char qfont_table[256] = {
 	'\0', '#',  '#',  '#',  '#',  '.',  '#',  '#',
@@ -203,6 +300,9 @@ static void SanitizeString(char *in, char *out)
 	}
 	*out = 0;
 }
+#else
+#define SanitizeString xrs_con_sanitize
+#endif
 
 /*
 ================
@@ -241,6 +341,7 @@ went backwards)
 */
 void ConBuffer_FixTimes(conbuffer_t *buf)
 {
+#ifndef XRS_RUST
 	int i;
 	if(buf->lines_count >= 1)
 	{
@@ -251,6 +352,9 @@ void ConBuffer_FixTimes(conbuffer_t *buf)
 				CONBUFFER_LINES(buf, i).addtime += diff;
 		}
 	}
+#else
+	xrs_conbuffer_fixtimes(buf, cl.time);
+#endif
 }
 
 /*
@@ -262,10 +366,14 @@ Deletes the first line from the console history.
 */
 void ConBuffer_DeleteLine(conbuffer_t *buf)
 {
+#ifndef XRS_RUST
 	if(buf->lines_count == 0)
 		return;
 	--buf->lines_count;
 	buf->lines_first = (buf->lines_first + 1) % buf->maxlines;
+#else
+	xrs_conbuffer_deleteline(buf);
+#endif
 }
 
 /*
@@ -277,11 +385,16 @@ Deletes the last line from the console history.
 */
 void ConBuffer_DeleteLastLine(conbuffer_t *buf)
 {
+#ifndef XRS_RUST
 	if(buf->lines_count == 0)
 		return;
 	--buf->lines_count;
+#else
+	xrs_conbuffer_deletelastline(buf);
+#endif
 }
 
+#ifndef XRS_RUST
 /*
 ================
 ConBuffer_BytesLeft
@@ -321,6 +434,7 @@ static char *ConBuffer_BytesLeft(conbuffer_t *buf, int len)
 		}
 	}
 }
+#endif
 
 /*
 ================
@@ -331,6 +445,7 @@ Appends a given string as a new line to the console.
 */
 void ConBuffer_AddLine(conbuffer_t *buf, const char *line, int len, unsigned mask)
 {
+#ifndef XRS_RUST
 	char *putpos;
 	con_lineinfo_t *p;
 
@@ -361,10 +476,14 @@ void ConBuffer_AddLine(conbuffer_t *buf, const char *line, int len, unsigned mas
 	p->addtime = cl.time;
 	p->mask = mask;
 	p->height = -1; // calculate when needed
+#else
+	xrs_conbuffer_addline(buf, line, len, mask, cl.time);
+#endif
 }
 
 int ConBuffer_FindPrevLine(conbuffer_t *buf, unsigned mask_must, unsigned mask_mustnot, int start)
 {
+#ifndef XRS_RUST
 	int i;
 	if(start == -1)
 		start = buf->lines_count;
@@ -381,6 +500,9 @@ int ConBuffer_FindPrevLine(conbuffer_t *buf, unsigned mask_must, unsigned mask_m
 	}
 
 	return -1;
+#else
+	return xrs_conbuffer_findprevline(buf, mask_must, mask_mustnot, start);
+#endif
 }
 
 const char *ConBuffer_GetLine(conbuffer_t *buf, int i)
@@ -947,6 +1069,7 @@ void Con_Shutdown (void)
 	con_mutex = NULL;
 }
 
+#ifndef XRS_RUST
 /*
 ================
 Con_PrintToHistory
@@ -1000,6 +1123,7 @@ static void Con_PrintToHistory(const char *txt, int mask)
 		}
 	}
 }
+#endif
 
 void Con_Rcon_Redirect_Init(lhnetsocket_t *sock, lhnetaddress_t *dest, qbool proquakeprotocol)
 {
@@ -1086,6 +1210,7 @@ static void Con_Rcon_AddChar(int c)
 	--log_dest_buffer_appending;
 }
 
+#ifndef XRS_RUST
 /**
  * Convert an RGB color to its nearest quake color.
  * I'll cheat on this a bit by translating the colors to HSV first,
@@ -1148,6 +1273,7 @@ static char Sys_Con_NearestColor(const unsigned char _r, const unsigned char _g,
 	else // ugly red to red closes the circly
 		return '1';
 }
+#endif
 
 /*
 ================
@@ -1158,6 +1284,72 @@ extern cvar_t timestamps;
 extern cvar_t timeformat;
 extern cvar_t r_textcontrast;
 extern cvar_t r_textbrightness;
+#ifdef XRS_RUST
+// xonotic-rs: characters only go to the rcon buffer or the UDP log in the cases of Con_Rcon_AddChar
+qbool xrs_con_rcon_active(void)
+{
+	if (log_dest_buffer_appending)
+		return false;
+	if (rcon_redirect_dest || *log_dest_udp.string)
+		return true;
+	log_dest_buffer_pos = 0;
+	return false;
+}
+
+void xrs_con_rcon_addchar(int c)
+{
+	Con_Rcon_AddChar(c);
+}
+
+void xrs_con_chatsound(int first)
+{
+	if (con_chatsound.value)
+	{
+		if (first == con_chatsound_team_mask.integer && cl.foundteamchatsound)
+			S_LocalSound (con_chatsound_team_file.string);
+		else
+			S_LocalSound (con_chatsound_file.string);
+	}
+}
+
+size_t xrs_con_timestring(char *buf, size_t size)
+{
+	return Sys_TimeString(buf, size, timeformat.string);
+}
+
+void xrs_con_log(const char *line)
+{
+	Log_ConPrint(line);
+}
+
+void xrs_con_sysprint(const char *text, size_t len)
+{
+	Sys_Print(text, len);
+}
+
+void Con_MaskPrint(unsigned additionalmask, const char *msg)
+{
+	xrs_conprint_t env;
+
+	if (con_mutex)
+		Thread_LockMutex(con_mutex);
+
+	env.history = con_initialized && cls.state != ca_dedicated ? &con : NULL;
+	env.colors = string_colors;
+	env.time = cl.time;
+	env.brightness = r_textbrightness.value;
+	env.contrast = r_textcontrast.value;
+	env.colortranslation = sys_colortranslation.integer;
+	env.timestamps = timestamps.integer != 0;
+	env.developer = developer.integer != 0;
+	env.terminal = sys.outfd >= 0;
+	env.special = sys_specialcharactertranslation.integer != 0;
+	xrs_con_maskprint(&env, additionalmask, msg);
+
+	if (con_mutex)
+		Thread_UnlockMutex(con_mutex);
+}
+#else
 void Con_MaskPrint(unsigned additionalmask, const char *msg)
 {
 	static unsigned mask = 0;
@@ -1478,6 +1670,7 @@ void Con_MaskPrint(unsigned additionalmask, const char *msg)
 	if (con_mutex)
 		Thread_UnlockMutex(con_mutex);
 }
+#endif
 
 /*
 ================
@@ -1589,6 +1782,13 @@ const char *Con_Quakebar(int len, char *bar, size_t barsize)
 	return bar;
 }
 
+#ifdef XRS_RUST
+void xrs_con_printindented(int spaces, int len, const char *text)
+{
+	Con_MaskPrintf(CON_MASK_HIDENOTIFY, "%*s%.*s\n", spaces, "", len, text);
+}
+#endif
+
 /**
  * @brief      Left-pad a string with spaces to make it appear centered
  * @note       Authored by johnfitz
@@ -1601,10 +1801,13 @@ void Con_CenterPrintf(int maxLineLength, const char *fmt, ...)
 {
 	va_list argptr;
 	char    msg[MAX_INPUTLINE];  // the original message
+#ifndef XRS_RUST
 	char    spaces[21];          // buffer for spaces
 	char   *msgCursor, *lineEnding;
-	int     lineLength, msgLength;
+	int     lineLength;
 	size_t  indentSize;
+#endif
+	int     msgLength;
 
 	va_start(argptr, fmt);
 	msgLength = dpvsnprintf(msg, sizeof (msg), fmt, argptr);
@@ -1618,6 +1821,7 @@ void Con_CenterPrintf(int maxLineLength, const char *fmt, ...)
 
 	maxLineLength = min(maxLineLength, con_linewidth);
 
+#ifndef XRS_RUST
 	for (msgCursor = msg; *msgCursor;)
 	{
 		lineEnding = strchr(msgCursor, '\n');
@@ -1644,6 +1848,9 @@ void Con_CenterPrintf(int maxLineLength, const char *fmt, ...)
 		msgLength -= lineEnding - msgCursor;  // Consume all characters until end of line
 		msgCursor = lineEnding;  // Update message cursor
 	}
+#else
+	xrs_con_centerprint(msg, msgLength, maxLineLength);
+#endif
 }
 
 /**
@@ -1671,6 +1878,27 @@ DRAWING
 ==============================================================================
 */
 
+#ifdef XRS_RUST
+extern cvar_t r_font_size_snapping, r_font_kerning, r_font_disable_incmaps;
+extern unsigned xrs_font_generation; // gl_draw.c
+static xrs_confontenv_t Con_FontEnv(void)
+{
+	xrs_confontenv_t env = {vid.mode.width, vid.mode.height, vid_conwidth.value, vid_conheight.value, r_font_size_snapping.value, r_font_kerning.integer, r_font_disable_incmaps.integer, utf8_enable.integer, xrs_font_generation};
+	return env;
+}
+
+float xrs_con_drawstring(float x, float y, const char *text, size_t len, float size, int *color, const dp_font_t *font)
+{
+	return DrawQ_String(x, y, text, len, size, size, 1.0, 1.0, 1.0, 1.0, 0, color, false, font);
+}
+
+void xrs_con_badwidth(float width)
+{
+	Sys_Printf("Con_WordWidthFunc: can't get here (maxWidth should never be %f)\n", width);
+	// Note: this is NOT a Con_Printf, as it could print recursively
+}
+#endif
+
 /*
 ================
 Con_DrawInput
@@ -1683,6 +1911,7 @@ Modified by EvilTypeGuy eviltypeguy@qeradiant.com
 */
 static void Con_DrawInput(qbool is_console, float x, float v, float inputsize)
 {
+#ifndef XRS_RUST
 	int y, i, col_out, linepos, text_start, prefix_start = 0;
 	char text[MAX_INPUTLINE + 5 + 9 + 1]; // space for ^xRGB, "say_team:" and \0
 	float xo;
@@ -1791,8 +2020,18 @@ static void Con_DrawInput(qbool is_console, float x, float v, float inputsize)
 		}
 		DrawQ_String(text_start + xo, v, text, 0, inputsize, inputsize, 1.0, 1.0, 1.0, 1.0, 0, &col_out, false, fnt);
 	}
+#else
+	// the cursor blinks: 0 hidden, else 1 + key_insert
+	int cursor = ((int)(host.realtime*con_cursorspeed) & 1) ? 1 + key_insert : 0;
+
+	if (!is_console)
+		xrs_con_drawinput(chat_buffer, chat_bufferpos, chat_mode < 0 ? "]" : chat_mode ? "say_team:" : "say:", FONT_CHAT, x, v, inputsize, vid_conwidth.value, cursor);
+	else if (key_consoleactive)
+		xrs_con_drawinput(key_line, key_linepos, NULL, FONT_CONSOLE, x, v, inputsize, vid_conwidth.value, cursor);
+#endif
 }
 
+#ifndef XRS_RUST
 typedef struct
 {
 	dp_font_t *font;
@@ -1937,6 +2176,7 @@ static int Con_DrawNotifyRect(unsigned mask_must, unsigned mask_mustnot, float m
 
 	return lines;
 }
+#endif
 
 /*
 ================
@@ -1948,17 +2188,26 @@ Draws the last few lines of output transparently over the game top
 void Con_DrawNotify (void)
 {
 	float x, v;
-	float chatstart, notifystart, inputsize, height;
+	float inputsize;
 	float align;
 	int numChatlines;
+#ifndef XRS_RUST
+	float chatstart, notifystart, height;
 	int chatpos;
+#else
+	xrs_connotify_t n;
+#endif
 
 	if (con_mutex) Thread_LockMutex(con_mutex);
+#ifndef XRS_RUST
 	ConBuffer_FixTimes(&con);
+#endif
 
 	numChatlines = con_chat.integer;
 
+#ifndef XRS_RUST
 	chatpos = con_chatpos.integer;
+#endif
 
 	if (con_notify.integer < 0)
 		Cvar_SetValueQuick(&con_notify, 0);
@@ -1975,6 +2224,7 @@ void Con_DrawNotify (void)
 			align = 0.5;
 	}
 
+#ifndef XRS_RUST
 	if(numChatlines || !con_chatrect.integer)
 	{
 		if(chatpos == 0)
@@ -2023,6 +2273,32 @@ void Con_DrawNotify (void)
 		Con_DrawNotifyRect(CON_MASK_CHAT, CON_MASK_INPUT, con_chattime.value, x, v, vid_conwidth.value * con_chatwidth.value, height, con_chatsize.value, 0.0, 1.0, "^3 ... ");
 		v += height;
 	}
+#else
+	n.con = &con;
+	n.notifyfont = FONT_NOTIFY;
+	n.chatfont = FONT_CHAT;
+	n.time = cl.time;
+	n.env = Con_FontEnv();
+	n.conwidth = vid_conwidth.value;
+	n.conheight = vid_conheight.value;
+	n.notify = con_notify.value;
+	n.notifytime = con_notifytime.value;
+	n.notifysize = con_notifysize.value;
+	n.notifyalign = align;
+	n.chattime = con_chattime.value;
+	n.chatsize = con_chatsize.value;
+	n.chatwidth = con_chatwidth.value;
+	n.chatrect_x = con_chatrect_x.value;
+	n.chatrect_y = con_chatrect_y.value;
+	n.chat = numChatlines;
+	n.chatpos = con_chatpos.integer;
+	n.chatrect = con_chatrect.integer;
+	n.x = 0;
+	n.y = v;
+	xrs_con_drawnotify(&n);
+	x = n.x;
+	v = n.y;
+#endif
 	if (key_dest == key_message)
 	{
 		inputsize = (numChatlines ? con_chatsize : con_notifysize).value;
@@ -2034,6 +2310,7 @@ void Con_DrawNotify (void)
 	if (con_mutex) Thread_UnlockMutex(con_mutex);
 }
 
+#ifndef XRS_RUST
 /*
 ================
 Con_LineHeight
@@ -2129,6 +2406,7 @@ static void Con_LastVisibleLine(unsigned mask_must, unsigned mask_mustnot, int *
 	con_backscroll = lines_seen - 1;
 	*limitlast = 1;
 }
+#endif
 
 /*
 ================
@@ -2142,7 +2420,9 @@ void Con_DrawConsole (int lines, qbool forcedfullscreen)
 {
 	float alpha, alpha0;
 	double sx, sy;
+#ifndef XRS_RUST
 	int mask_must = 0;
+#endif
 	int mask_mustnot = (developer.integer>0) ? 0 : CON_MASK_DEVELOPER;
 	cachepic_t *conbackpic;
 	unsigned int conbackflags;
@@ -2214,7 +2494,12 @@ void Con_DrawConsole (int lines, qbool forcedfullscreen)
 	DrawQ_String(vid_conwidth.integer - DrawQ_TextWidth(engineversion, 0, con_textsize.value, con_textsize.value, false, FONT_CONSOLE), lines - con_textsize.value, engineversion, 0, con_textsize.value, con_textsize.value, 1, 0, 0, 1, 0, NULL, true, FONT_CONSOLE);
 
 // draw the text
-#if 0
+#ifdef XRS_RUST
+	{
+		xrs_condraw_t c = {&con, FONT_CONSOLE, &con_backscroll, Con_FontEnv(), vid_conwidth.value, con_textsize.value, con_vislines, (unsigned)mask_mustnot};
+		xrs_con_drawconsole(&c);
+	}
+#elif 0
 	{
 		int i;
 		int count = CON_LINES_COUNT;
@@ -2264,6 +2549,13 @@ void Con_DrawConsole (int lines, qbool forcedfullscreen)
 	if (con_mutex) Thread_UnlockMutex(con_mutex);
 }
 
+#ifdef XRS_RUST
+void xrs_con_mapkey(const char *key)
+{
+	Con_DPrintf("key: %s %s\n", key, com_token);
+}
+#endif
+
 /*
 GetMapList
 
@@ -2279,7 +2571,10 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 {
 	fssearch_t	*t;
 	char		message[1024];
-	int			i, k, max, p, o, min;
+	int			i, p, o, min;
+#ifndef XRS_RUST
+	int			k, max;
+#endif
 	unsigned char *len;
 	qfile_t		*f;
 	unsigned char buf[1024];
@@ -2291,6 +2586,7 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 	if (t->numfilenames > 1)
 		Con_Printf("^1 %i maps found :\n", t->numfilenames);
 	len = (unsigned char *)Z_Malloc(t->numfilenames);
+#ifndef XRS_RUST
 	min = 666;
 	for(max=i=0;i<t->numfilenames;i++)
 	{
@@ -2303,13 +2599,18 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 			min = k;
 		len[i] = k;
 	}
+#else
+	min = xrs_maps_lengths(t->filenames, t->numfilenames, len);
+#endif
 	o = (int)strlen(s);
 	for(i=0;i<t->numfilenames;i++)
 	{
 		int lumpofs = 0, lumplen = 0;
 		char *entities = NULL;
+#ifndef XRS_RUST
 		const char *data = NULL;
 		char keyname[64];
+#endif
 		char entfilename[MAX_QPATH];
 		char desc[64];
 		desc[0] = 0;
@@ -2321,6 +2622,7 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 			dp_strlcpy(message, "^1ERROR: not a known map format^7", sizeof(message));
 			memset(buf, 0, 1024);
 			FS_Read(f, buf, 1024);
+#ifndef XRS_RUST
 			if (!memcmp(buf, "IBSP", 4))
 			{
 				p = LittleLong(((int *)buf)[1]);
@@ -2374,6 +2676,9 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 			}
 			else
 				dpsnprintf(desc, sizeof(desc), "unknown%i", BuffLittleLong(buf));
+#else
+			xrs_maps_format(buf, desc, &lumpofs, &lumplen);
+#endif
 			dp_strlcpy(entfilename, t->filenames[i], sizeof(entfilename));
 			memcpy(entfilename + strlen(entfilename) - 4, ".ent", 5);
 			entities = (char *)FS_LoadFile(entfilename, tempmempool, true, NULL);
@@ -2388,6 +2693,7 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 				// if there are entities to parse, a missing message key just
 				// means there is no title, so clear the message string now
 				message[0] = 0;
+#ifndef XRS_RUST
 				data = entities;
 				for (;;)
 				{
@@ -2414,6 +2720,10 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 						break;
 					}
 				}
+#else
+				if (xrs_maps_message(entities, com_token, &com_token_len, developer_extra.integer != 0))
+					dp_strlcpy(message, com_token, sizeof(message));
+#endif
 			}
 		}
 		if (entities)
@@ -2424,6 +2734,7 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 		Con_Printf("%16s (%-8s) %s\n", t->filenames[i]+5, desc, message);
 	}
 	Con_Print("\n");
+#ifndef XRS_RUST
 	for(p=o;p<min;p++)
 	{
 		k = *(t->filenames[0]+5+p);
@@ -2434,6 +2745,9 @@ qbool GetMapList (const char *s, char *completedname, int completednamebufferlen
 				goto endcomplete;
 	}
 endcomplete:
+#else
+	p = xrs_maps_common(t->filenames, t->numfilenames, o, min);
+#endif
 	if(p > o && completedname && completednamebufferlength > 0)
 	{
 		memset(completedname, 0, completednamebufferlength);
@@ -2485,6 +2799,7 @@ void Con_DisplayList(const char **list)
 }
 
 
+#ifndef XRS_RUST
 // Now it becomes TRICKY :D --blub
 static char Nicks_list[MAX_SCOREBOARD][MAX_SCOREBOARDNAME];	// contains the nicks with colors and all that
 static char Nicks_sanlist[MAX_SCOREBOARD][MAX_SCOREBOARDNAME];	// sanitized list for completion when there are other possible matches.
@@ -2635,14 +2950,27 @@ static int Nicks_CompleteCountPossible(char *line, int pos, char *s, qbool isCon
 	}
 	return count;
 }
+#else
+static int Nicks_CompleteCountPossible(char *line, int pos, char *s, qbool isCon)
+{
+	if(!con_nickcompletion.integer)
+		return 0;
+	return xrs_nicks_count(line, pos, (int)(s - line), isCon, (const char *)cl.scores, sizeof(*cl.scores), cl.maxclients, con_nickcompletion_flags.integer);
+}
+#endif
 
 static void Cmd_CompleteNicksPrint(int count)
 {
 	int i;
 	for(i = 0; i < count; ++i)
+#ifndef XRS_RUST
 		Con_Printf("%s\n", Nicks_list[i]);
+#else
+		Con_Printf("%s\n", xrs_nicks_name(i));
+#endif
 }
 
+#ifndef XRS_RUST
 static void Nicks_CutMatchesNormal(int count)
 {
 	// cut match 0 down to the longest possible completion
@@ -2805,6 +3133,7 @@ static void Nicks_CutMatches(int count)
 	else
 		Nicks_CutMatchesNormal(count);
 }
+#endif
 
 static const char **Nicks_CompleteBuildList(int count)
 {
@@ -2814,14 +3143,21 @@ static const char **Nicks_CompleteBuildList(int count)
 	buf = (const char **)Mem_Alloc(tempmempool, count * sizeof(const char *) + sizeof (const char *));
 
 	for(; bpos < count; ++bpos)
+#ifndef XRS_RUST
 		buf[bpos] = Nicks_sanlist[bpos] + Nicks_offset[bpos];
 
 	Nicks_CutMatches(count);
+#else
+		buf[bpos] = xrs_nicks_match(bpos);
+
+	xrs_nicks_cut(count, con_nickcompletion_flags.integer);
+#endif
 
 	buf[bpos] = NULL;
 	return buf;
 }
 
+#ifndef XRS_RUST
 /*
 	Nicks_AddLastColor
 	Restores the previous used color, after the autocompleted name.
@@ -2887,6 +3223,7 @@ static int Nicks_AddLastColor(char *buffer, int pos)
 	}
 	return pos;
 }
+#endif
 
 /*
 	Con_CompleteCommandLine
@@ -2905,7 +3242,10 @@ int Con_CompleteCommandLine(cmd_state_t *cmd, qbool is_console)
 	const char **list[4] = {0, 0, 0, 0};
 	char s2[512];
 	char command[512];
-	int c, v, a, i, cmd_len, pos, k;
+	int c, v, a, i, pos, k;
+#ifndef XRS_RUST
+	int cmd_len;
+#endif
 	int n; // nicks --blub
 	const char *space, *patterns;
 	char vabuf[1024];
@@ -2942,7 +3282,7 @@ int Con_CompleteCommandLine(cmd_state_t *cmd, qbool is_console)
 	dp_strlcpy(s2, line + linepos, sizeof(s2)); //save chars after cursor
 	line[linepos] = 0; //hide them
 
-	c = v = a = n = cmd_len = 0;
+	c = v = a = n = 0;
 	if (!is_console)
 		goto nicks;
 
@@ -3171,6 +3511,7 @@ nicks:
 			text = *(Nicks_CompleteBuildList(n));
 	}
 
+#ifndef XRS_RUST
 	for (cmd_len = (int)strlen(s);;cmd_len++)
 	{
 		const char **l;
@@ -3216,6 +3557,9 @@ done:
 
 	// use strlcat to avoid a buffer overrun
 	line[linepos] = 0;
+#else
+	linepos = xrs_con_complete(line, (int)linesize, pos, (int)strlen(s), text, list, c + v + a + n == 1, n != 0, con_nickcompletion_flags.integer);
+#endif
 	dp_strlcat(line, s2, linesize);
 
 	if (!is_console)
