@@ -68,6 +68,123 @@ static mempool_t *mod_mempool;
 static memexpandablearray_t models;
 
 static mempool_t* q3shaders_mem;
+#ifdef XRS_RUST
+// xonotic-rs: the shader parser and its hash table, Mod_LoadTextureFromQ3Shader, and the text functions
+// Mod_FrameGroupify_ParseGroups, Mod_LoadSkinFiles and Mod_Decompile_* are
+// crates/xrs/src/q3shader/ (exact port)
+#define XRS_LAYOUT(t, f, o) _Static_assert(offsetof(t, f) == (o), "layout crates/xrs/src/q3shader relies on")
+_Static_assert(sizeof(shader_t) == 4624 && sizeof(q3shaderinfo_layer_t) == 520 && sizeof(q3shaderinfo_deform_t) == 36, "layout crates/xrs/src/q3shader relies on");
+_Static_assert(sizeof(texture_t) == 1096 && sizeof(texture_shaderpass_t) == 1016 && sizeof(skinframe_t) == 280, "layout crates/xrs/src/q3shader relies on");
+_Static_assert(sizeof(aliasbone_t) == 72 && sizeof(blendweights_t) == 8, "layout crates/xrs/src/q3shader relies on");
+_Static_assert(sizeof(skinfile_t) == 16 && sizeof(skinfileitem_t) == 264 && offsetof(skinfileitem_t, replacement) == 136, "layout crates/xrs/src/q3shader relies on");
+XRS_LAYOUT(texture_t, basematerialflags, 72);
+XRS_LAYOUT(texture_t, basealpha, 80);
+XRS_LAYOUT(texture_t, biaspolygonfactor, 84);
+XRS_LAYOUT(texture_t, biaspolygonoffset, 88);
+XRS_LAYOUT(texture_t, currentskinframe, 96);
+XRS_LAYOUT(texture_t, backgroundcurrentskinframe, 104);
+XRS_LAYOUT(texture_t, currentframe, 312);
+XRS_LAYOUT(texture_t, deforms, 448);
+XRS_LAYOUT(texture_t, shaderpasses, 592);
+XRS_LAYOUT(texture_t, materialshaderpass, 656);
+XRS_LAYOUT(texture_t, startpreshaderpass, 672);
+XRS_LAYOUT(texture_t, startpostshaderpass, 674);
+XRS_LAYOUT(texture_t, reflectcubetexture, 744);
+XRS_LAYOUT(texture_t, customblendfunc, 944);
+XRS_LAYOUT(texture_t, surfaceflags, 952);
+XRS_LAYOUT(texture_t, supercontents, 956);
+XRS_LAYOUT(texture_t, q2contents, 968);
+XRS_LAYOUT(texture_t, reflectmin, 984);
+XRS_LAYOUT(texture_t, refractcolor4f, 996);
+XRS_LAYOUT(texture_t, reflectcolor4f, 1016);
+XRS_LAYOUT(texture_t, r_water_waterscroll, 1036);
+XRS_LAYOUT(texture_t, refractive_index, 1044);
+XRS_LAYOUT(texture_t, offsetmapping, 1052);
+XRS_LAYOUT(texture_t, offsetbias, 1060);
+XRS_LAYOUT(texture_t, transparentsort, 1064);
+XRS_LAYOUT(texture_t, specularscalemod, 1068);
+XRS_LAYOUT(texture_t, rtlightambient, 1076);
+XRS_LAYOUT(texture_shaderpass_t, skinframes, 16);
+XRS_LAYOUT(skinframe_t, hasalpha, 236);
+XRS_LAYOUT(aliasbone_t, parent, 68);
+XRS_LAYOUT(model_t, num_bones, 504);
+XRS_LAYOUT(model_t, data_bones, 512);
+XRS_LAYOUT(model_t, num_posescale, 520);
+XRS_LAYOUT(model_t, data_poses7s, 536);
+XRS_LAYOUT(model_t, brush, 1168);
+XRS_LAYOUT(model_brush_t, skybox, 376);
+XRS_LAYOUT(model_brush_t, numsubmodels, 28);
+XRS_LAYOUT(model_brush_t, submodels, 32);
+XRS_LAYOUT(surfmesh_t, data_normal3f, 48);
+XRS_LAYOUT(surfmesh_t, data_texcoordtexture2f, 56);
+XRS_LAYOUT(surfmesh_t, data_blendweights, 344);
+XRS_LAYOUT(surfmesh_t, blends, 360);
+XRS_LAYOUT(shader_t, surfaceparms, 64);
+XRS_LAYOUT(shader_t, layers, 88);
+XRS_LAYOUT(shader_t, skyboxname, 4248);
+XRS_LAYOUT(shader_t, deforms, 4312);
+XRS_LAYOUT(shader_t, dpnortlight, 4456);
+XRS_LAYOUT(shader_t, dpreflectcube, 4461);
+XRS_LAYOUT(shader_t, reflectmin, 4528);
+XRS_LAYOUT(shader_t, refractcolor4f, 4540);
+XRS_LAYOUT(shader_t, reflectcolor4f, 4560);
+XRS_LAYOUT(shader_t, r_water_wateralpha, 4576);
+XRS_LAYOUT(shader_t, offsetmapping, 4588);
+XRS_LAYOUT(shader_t, biaspolygonoffset, 4600);
+XRS_LAYOUT(shader_t, transparentsort, 4608);
+XRS_LAYOUT(shader_t, rtlightambient, 4620);
+XRS_LAYOUT(q3shaderinfo_layer_t, texturename, 24);
+XRS_LAYOUT(q3shaderinfo_layer_t, blendfunc, 32);
+XRS_LAYOUT(q3shaderinfo_layer_t, rgbgen, 40);
+XRS_LAYOUT(q3shaderinfo_layer_t, alphagen, 76);
+XRS_LAYOUT(q3shaderinfo_layer_t, tcgen, 104);
+XRS_LAYOUT(q3shaderinfo_layer_t, tcmods, 132);
+#undef XRS_LAYOUT
+typedef struct xrs_q3shaders_config_s
+{
+	void *table;
+	char *token;
+	unsigned *token_len;
+	float (*cvar)(const char *name);
+	float default_offsetmapping, default_offsetmapping_scale, default_offsetmapping_bias, default_polygonoffset, default_polygonfactor;
+	int force_addalpha, force_terrain_alphaflag, insane;
+}
+xrs_q3shaders_config_t;
+_Static_assert(sizeof(xrs_q3shaders_config_t) == 64 && offsetof(xrs_q3shaders_config_t, insane) == 60, "layout crates/xrs/src/q3shader/parse.rs relies on");
+typedef struct xrs_q3texture_s
+{
+	mempool_t *mempool;
+	const char *modelname;
+	texture_t *texture;
+	const char *name;
+	shader_t *shader;
+	char *skybox;
+	texture_shaderpass_t *(*createpass)(mempool_t *mempool, skinframe_t *skinframe);
+	texture_shaderpass_t *(*createpassfromlayer)(mempool_t *mempool, const char *modelname, q3shaderinfo_layer_t *layer, int layerindex, int texflags, const char *texturename);
+	skinframe_t *(*loadexternal)(const char *name, int textureflags, qbool complain, qbool fallbacknotexture);
+	skinframe_t *(*loadmissing)(void);
+	rtexture_t *(*getcubemap)(const char *basename);
+	int (*q2supercontents)(int nativecontents);
+	int defaulttexflags, defaultmaterialflags;
+	float noshader_offsetmapping, refractive_index;
+	qbool warnmissing, fallback, dedicated, loading, extra;
+}
+xrs_q3texture_t;
+_Static_assert(sizeof(xrs_q3texture_t) == 120 && offsetof(xrs_q3texture_t, extra) == 116, "layout crates/xrs/src/q3shader/texture.rs relies on");
+size_t xrs_q3shaders_tablesize(void);
+void xrs_q3shaders_init(void *table, mempool_t *pool);
+shader_t *xrs_q3shaders_find(void *table, const char *name);
+size_t xrs_q3shaders_parsersize(void);
+void xrs_q3shaders_custinfoparms(void *parser, const xrs_q3shaders_config_t *cfg, const char *text);
+void xrs_q3shaders_script(void *parser, const xrs_q3shaders_config_t *cfg, const char *text, const char *filename, int fileindex);
+qbool xrs_mod_loadtexturefromq3shader(const xrs_q3texture_t *args);
+int xrs_mod_framegroups(const char *text, void (*cb)(unsigned int i, int start, int len, float fps, qbool loop, const char *name, void *pass), void *pass, char *token, unsigned *token_len);
+void xrs_mod_skinfile(const char *data, skinfile_t *skinfile, char (*word)[MAX_QPATH], mempool_t *pool, const char *modelname, int index, qbool loading, char *token, unsigned *token_len);
+void xrs_mod_decompile_obj(model_t *model, const char *filename, const char *mtlfilename, const char *originalfilename, qbool orientation, qbool (*writefile)(const char *filename, const void *data, fs_offset_t len));
+void xrs_mod_decompile_smd(model_t *model, const char *filename, int numposes, qbool writetriangles, void (*anglesfromvectors)(vec3_t angles, const vec3_t forward, const vec3_t up, qbool flippitch), qbool (*writefile)(const char *filename, const void *data, fs_offset_t len));
+// the shaders by name, in q3shaders_mem
+static void *q3shader_data;
+#else
 typedef struct q3shader_hash_entry_s
 {
   shader_t shader;
@@ -81,6 +198,7 @@ typedef struct q3shader_data_s
   memexpandablearray_t char_ptrs;
 } q3shader_data_t;
 static q3shader_data_t* q3shader_data;
+#endif // XRS_RUST
 
 static void mod_start(void)
 {
@@ -262,6 +380,9 @@ typedef void (*mod_framegroupify_parsegroups_t) (unsigned int i, int start, int 
 
 static int Mod_FrameGroupify_ParseGroups(const char *buf, mod_framegroupify_parsegroups_t cb, void *pass)
 {
+#ifdef XRS_RUST
+	return xrs_mod_framegroups(buf, cb, pass, com_token, &com_token_len);
+#else
 	const char *bufptr;
 	int start, len;
 	float fps;
@@ -331,6 +452,7 @@ static int Mod_FrameGroupify_ParseGroups(const char *buf, mod_framegroupify_pars
 	}
 
 	return i;
+#endif
 }
 
 static void Mod_FrameGroupify_ParseGroups_Store (unsigned int i, int start, int len, float fps, qbool loop, const char *name, void *pass)
@@ -1450,6 +1572,7 @@ void Mod_Terrain_UpdateSurfacesForViewOrigin(model_t *model)
 }
 #endif
 
+#ifndef XRS_RUST
 static int Mod_LoadQ3Shaders_EnumerateWaveFunc(const char *s)
 {
 	int offset = 0;
@@ -1471,12 +1594,14 @@ static int Mod_LoadQ3Shaders_EnumerateWaveFunc(const char *s)
 	Con_DPrintf("Mod_LoadQ3Shaders: unknown wavefunc %s\n", s);
 	return offset | Q3WAVEFUNC_NONE;
 }
+#endif // XRS_RUST
 
 void Mod_FreeQ3Shaders(void)
 {
 	Mem_FreePool(&q3shaders_mem);
 }
 
+#ifndef XRS_RUST
 static void Q3Shader_AddToHash (shader_t* shader)
 {
 	unsigned short hash = CRC_Block_CaseInsensitive ((const unsigned char *)shader->name, strlen (shader->name));
@@ -1534,7 +1659,66 @@ static void Q3Shader_AddToHash (shader_t* shader)
 	}
 	memcpy (&entry->shader, shader, sizeof (shader_t));
 }
+#endif // XRS_RUST
 
+#ifdef XRS_RUST
+static float Mod_LoadQ3Shaders_Cvar(const char *name)
+{
+	return Cvar_VariableValue(&cvars_all, name, ~0);
+}
+
+void Mod_LoadQ3Shaders(void)
+{
+	int fileindex;
+	fssearch_t *search;
+	char *f;
+	void *parser;
+	xrs_q3shaders_config_t cfg;
+
+	Mod_FreeQ3Shaders();
+
+	q3shaders_mem = Mem_AllocPool("q3shaders", 0, NULL);
+	q3shader_data = Mem_Alloc(q3shaders_mem, xrs_q3shaders_tablesize());
+	xrs_q3shaders_init(q3shader_data, q3shaders_mem);
+
+	cfg.table = q3shader_data;
+	cfg.token = com_token;
+	cfg.token_len = &com_token_len;
+	cfg.cvar = Mod_LoadQ3Shaders_Cvar;
+	cfg.default_offsetmapping = mod_q3shader_default_offsetmapping.value;
+	cfg.default_offsetmapping_scale = mod_q3shader_default_offsetmapping_scale.value;
+	cfg.default_offsetmapping_bias = mod_q3shader_default_offsetmapping_bias.value;
+	cfg.default_polygonoffset = mod_q3shader_default_polygonoffset.value;
+	cfg.default_polygonfactor = mod_q3shader_default_polygonfactor.value;
+	cfg.force_addalpha = mod_q3shader_force_addalpha.integer;
+	cfg.force_terrain_alphaflag = mod_q3shader_force_terrain_alphaflag.integer;
+	cfg.insane = developer_insane.integer;
+	parser = Mem_Alloc(tempmempool, xrs_q3shaders_parsersize());
+
+	// parse custinfoparms.txt
+	if ((f = (char *)FS_LoadFile("scripts/custinfoparms.txt", tempmempool, false, NULL)) != NULL)
+	{
+		xrs_q3shaders_custinfoparms(parser, &cfg, f);
+		Mem_Free(f);
+	}
+
+	// parse shaders
+	search = FS_Search("scripts/*.shader", true, false, NULL);
+	if (search)
+	{
+		for (fileindex = 0;fileindex < search->numfilenames;fileindex++)
+		{
+			f = (char *)FS_LoadFile(search->filenames[fileindex], tempmempool, false, NULL);
+			if (!f)
+				continue;
+			xrs_q3shaders_script(parser, &cfg, f, search->filenames[fileindex], fileindex);
+			Mem_Free(f);
+		}
+		FS_FreeSearch(search);
+	}
+	Mem_Free(parser);
+}
+#else
 void Mod_LoadQ3Shaders(void)
 {
 	int j;
@@ -2287,9 +2471,15 @@ void Mod_LoadQ3Shaders(void)
 	for (j = 0; j < numcustsurfaceflags; j++)
 		Mem_Free(custsurfaceparmnames[j]);
 }
+#endif // XRS_RUST
 
 shader_t *Mod_LookupQ3Shader(const char *name)
 {
+#ifdef XRS_RUST
+	if (!q3shaders_mem)
+		Mod_LoadQ3Shaders();
+	return xrs_q3shaders_find(q3shader_data, name);
+#else
 	unsigned short hash;
 	q3shader_hash_entry_t* entry;
 	if (!q3shaders_mem)
@@ -2303,6 +2493,7 @@ shader_t *Mod_LookupQ3Shader(const char *name)
 		entry = entry->chain;
 	}
 	return NULL;
+#endif
 }
 
 texture_shaderpass_t *Mod_CreateShaderPass(mempool_t *mempool, skinframe_t *skinframe)
@@ -2341,6 +2532,34 @@ texture_shaderpass_t *Mod_CreateShaderPassFromQ3ShaderLayer(mempool_t *mempool, 
 
 qbool Mod_LoadTextureFromQ3Shader(mempool_t *mempool, const char *modelname, texture_t *texture, const char *name, qbool warnmissing, qbool fallback, int defaulttexflags, int defaultmaterialflags)
 {
+#ifdef XRS_RUST
+	xrs_q3texture_t args;
+	if (!name)
+		name = "";
+	dp_strlcpy(texture->name, name, sizeof(texture->name));
+	args.mempool = mempool;
+	args.modelname = modelname;
+	args.texture = texture;
+	args.name = name;
+	args.shader = name[0] ? Mod_LookupQ3Shader(name) : NULL;
+	args.skybox = loadmodel ? loadmodel->brush.skybox : NULL;
+	args.createpass = Mod_CreateShaderPass;
+	args.createpassfromlayer = Mod_CreateShaderPassFromQ3ShaderLayer;
+	args.loadexternal = R_SkinFrame_LoadExternal;
+	args.loadmissing = R_SkinFrame_LoadMissing;
+	args.getcubemap = R_GetCubemap;
+	args.q2supercontents = Mod_Q2BSP_SuperContentsFromNativeContents;
+	args.defaulttexflags = defaulttexflags;
+	args.defaultmaterialflags = defaultmaterialflags;
+	args.noshader_offsetmapping = mod_noshader_default_offsetmapping.value;
+	args.refractive_index = mod_q3shader_default_refractive_index.value;
+	args.warnmissing = warnmissing;
+	args.fallback = fallback;
+	args.dedicated = cls.state == ca_dedicated;
+	args.loading = developer_loading.integer != 0;
+	args.extra = developer_extra.integer != 0;
+	return xrs_mod_loadtexturefromq3shader(&args);
+#else
 	int texflagsmask, texflagsor;
 	qbool success = true;
 	shader_t *shader;
@@ -2720,6 +2939,7 @@ nothing                GL_ZERO GL_ONE
 	texture->currentskinframe = texture->materialshaderpass ? texture->materialshaderpass->skinframes[0] : NULL;
 	texture->backgroundcurrentskinframe = texture->backgroundshaderpass ? texture->backgroundshaderpass->skinframes[0] : NULL;
 	return success;
+#endif
 }
 
 void Mod_LoadCustomMaterial(mempool_t *mempool, texture_t *texture, const char *name, int supercontents, int materialflags, skinframe_t *skinframe)
@@ -2776,6 +2996,24 @@ void Mod_UnloadCustomMaterial(texture_t *texture, qbool purgeskins)
 
 skinfile_t *Mod_LoadSkinFiles(void)
 {
+#ifdef XRS_RUST
+	int i;
+	char *text;
+	skinfile_t *first = NULL, **next = &first;
+	char word[10][MAX_QPATH];
+	char vabuf[1024];
+	memset(word, 0, sizeof(word));
+	for (i = 0;i < 256 && (text = (char *)FS_LoadFile(va(vabuf, sizeof(vabuf), "%s_%i.skin", loadmodel->name, i), tempmempool, true, NULL));i++)
+	{
+		*next = (skinfile_t *)Mem_Alloc(loadmodel->mempool, sizeof(skinfile_t));
+		xrs_mod_skinfile(text, *next, word, loadmodel->mempool, loadmodel->name, i, developer_loading.integer != 0, com_token, &com_token_len);
+		next = &(*next)->next;
+		Mem_Free(text);
+	}
+	if (i)
+		loadmodel->numskins = i;
+	return first;
+#else
 	int i, words, line, wordsoverflow;
 	char *text;
 	const char *data;
@@ -2877,6 +3115,7 @@ tag_torso,
 	if (i)
 		loadmodel->numskins = i;
 	return first;
+#endif
 }
 
 void Mod_FreeSkinFiles(skinfile_t *skinfile)
@@ -3108,6 +3347,9 @@ void Mod_BuildVBOs(void)
 extern cvar_t mod_obj_orientation;
 static void Mod_Decompile_OBJ(model_t *model, const char *filename, const char *mtlfilename, const char *originalfilename)
 {
+#ifdef XRS_RUST
+	xrs_mod_decompile_obj(model, filename, mtlfilename, originalfilename, mod_obj_orientation.integer != 0, FS_WriteFile);
+#else
 	int submodelindex, vertexindex, surfaceindex, triangleindex, textureindex, countvertices = 0, countsurfaces = 0, countfaces = 0, counttextures = 0;
 	int a, b, c;
 	const char *texname;
@@ -3225,10 +3467,16 @@ static void Mod_Decompile_OBJ(model_t *model, const char *filename, const char *
 
 	// print some stats
 	Con_Printf("Wrote %s (%i bytes, %i vertices, %i faces, %i surfaces with %i distinct textures)\n", filename, (int)outbufferpos, countvertices, countfaces, countsurfaces, counttextures);
+#endif
 }
 
 static void Mod_Decompile_SMD(model_t *model, const char *filename, int firstpose, int numposes, qbool writetriangles)
 {
+#ifdef XRS_RUST
+	// like the C, always writes the first poses
+	(void)firstpose;
+	xrs_mod_decompile_smd(model, filename, numposes, writetriangles, AnglesFromVectors, FS_WriteFile);
+#else
 	int countnodes = 0, counttriangles = 0, countframes = 0;
 	int surfaceindex;
 	int triangleindex;
@@ -3382,6 +3630,7 @@ static void Mod_Decompile_SMD(model_t *model, const char *filename, int firstpos
 	Z_Free(outbuffer);
 
 	Con_Printf("Wrote %s (%i bytes, %i nodes, %i frames, %i triangles)\n", filename, (int)outbufferpos, countnodes, countframes, counttriangles);
+#endif
 }
 
 /*
