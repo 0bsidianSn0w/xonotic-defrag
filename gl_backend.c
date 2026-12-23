@@ -1,6 +1,10 @@
 
 #include "quakedef.h"
 #include "cl_collision.h"
+#ifdef XRS_RUST
+#include "r_shadow.h"
+#include "xrs_shadow.h"
+#endif
 
 #define MAX_RENDERTARGETS 4
 
@@ -464,6 +468,7 @@ void GL_Finish(void)
 	}
 }
 
+#ifndef XRS_RUST
 static int bboxedges[12][2] =
 {
 	// top
@@ -603,6 +608,12 @@ qbool R_ScissorForBBox(const float *mins, const float *maxs, int *scissor)
 
 	return false;
 }
+#else
+qbool R_ScissorForBBox(const float *mins, const float *maxs, int *scissor)
+{
+	return xrs_view_scissorforbox(&r_refdef.view, mins, maxs, scissor);
+}
+#endif
 
 
 static void R_Viewport_ApplyNearClipPlaneFloatGL(const r_viewport_t *v, float *m, float normalx, float normaly, float normalz, float dist)

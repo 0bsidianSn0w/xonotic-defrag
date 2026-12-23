@@ -3,6 +3,9 @@
 #include "cl_collision.h"
 #include "portals.h"
 #include "image.h"
+#ifdef XRS_RUST
+#include "xrs_shadow.h"
+#endif
 
 static void R_Shadow_EditLights_Init(void);
 
@@ -860,6 +863,7 @@ void R_Shadow_PrepareShadowSides(int numtris)
 	numshadowsides = 0;
 }
 
+#ifndef XRS_RUST
 int R_Shadow_CalcTriangleSideMask(const vec3_t p1, const vec3_t p2, const vec3_t p3, float bias)
 {
 	// p1, p2, p3 are in the cubemap's local coordinate system
@@ -910,7 +914,14 @@ int R_Shadow_CalcTriangleSideMask(const vec3_t p1, const vec3_t p2, const vec3_t
 
 	return mask;
 }
+#else
+int R_Shadow_CalcTriangleSideMask(const vec3_t p1, const vec3_t p2, const vec3_t p3, float bias)
+{
+	return xrs_shadow_trianglesides(p1, p2, p3, bias);
+}
+#endif
 
+#ifndef XRS_RUST
 static int R_Shadow_CalcBBoxSideMask(const vec3_t mins, const vec3_t maxs, const matrix4x4_t *worldtolight, const matrix4x4_t *radiustolight, float bias)
 {
 	vec3_t center, radius, lightcenter, lightradius, pmin, pmax;
@@ -962,7 +973,9 @@ static int R_Shadow_CalcBBoxSideMask(const vec3_t mins, const vec3_t maxs, const
 }
 
 #define R_Shadow_CalcEntitySideMask(ent, worldtolight, radiustolight, bias) R_Shadow_CalcBBoxSideMask((ent)->mins, (ent)->maxs, worldtolight, radiustolight, bias)
+#endif
 
+#ifndef XRS_RUST
 int R_Shadow_CalcSphereSideMask(const vec3_t p, float radius, float bias)
 {
 	// p is in the cubemap's local coordinate system
@@ -979,7 +992,14 @@ int R_Shadow_CalcSphereSideMask(const vec3_t p, float radius, float bias)
 	if(azxn > bias*azxp + radius) mask &= dzxn < 0 ? ~((1<<4)|(2<<0)) : ~((2<<4)|(1<<0));
 	return mask;
 }
+#else
+int R_Shadow_CalcSphereSideMask(const vec3_t p, float radius, float bias)
+{
+	return xrs_shadow_spheresides(p, radius, bias);
+}
+#endif
 
+#ifndef XRS_RUST
 static int R_Shadow_CullFrustumSides(rtlight_t *rtlight, float size, float border)
 {
 	int i;
@@ -1054,7 +1074,14 @@ static int R_Shadow_CullFrustumSides(rtlight_t *rtlight, float size, float borde
 #endif
 	return sides & masks[0] & masks[1] & masks[2] & masks[3] & masks[4] & masks[5];
 }
+#else
+static int R_Shadow_CullFrustumSides(rtlight_t *rtlight, float size, float border)
+{
+	return xrs_shadow_frustumsides(rtlight, &r_refdef.view, size, border, r_refdef.nearclip, r_refdef.farclip);
+}
+#endif
 
+#ifndef XRS_RUST
 int R_Shadow_ChooseSidesFromBox(int firsttriangle, int numtris, const float *invertex3f, const int *elements, const matrix4x4_t *worldtolight, const vec3_t projectorigin, const vec3_t projectdirection, const vec3_t lightmins, const vec3_t lightmaxs, const vec3_t surfacemins, const vec3_t surfacemaxs, int *totals)
 {
 	int t, tend;
@@ -1158,11 +1185,38 @@ int R_Shadow_ChooseSidesFromBox(int firsttriangle, int numtris, const float *inv
 	}
 	return surfacemask;
 }
+#else
+int R_Shadow_ChooseSidesFromBox(int firsttriangle, int numtris, const float *invertex3f, const int *elements, const matrix4x4_t *worldtolight, const vec3_t projectorigin, const vec3_t projectdirection, const vec3_t lightmins, const vec3_t lightmaxs, const vec3_t surfacemins, const vec3_t surfacemaxs, int *totals)
+{
+	xrs_choosesides_t c;
+	c.vertex3f = invertex3f;
+	c.element3i = elements;
+	c.worldtolight = worldtolight;
+	c.origin = projectorigin;
+	c.direction = projectdirection;
+	c.lightmins = lightmins;
+	c.lightmaxs = lightmaxs;
+	c.surfacemins = surfacemins;
+	c.surfacemaxs = surfacemaxs;
+	c.totals = totals;
+	c.sides = shadowsides;
+	c.sideslist = shadowsideslist;
+	c.numsides = &numshadowsides;
+	c.firsttriangle = firsttriangle;
+	c.numtriangles = numtris;
+	c.frontside = r_shadow_frontsidecasting.integer;
+	c.bias = r_shadow_shadowmapborder / (float)(r_shadow_shadowmapmaxsize - r_shadow_shadowmapborder);
+	return xrs_shadow_choosesides(&c);
+}
+#endif
 
 void R_Shadow_ShadowMapFromList(int numverts, int numtris, const float *vertex3f, const int *elements, int numsidetris, const int *sidetotals, const unsigned char *sides, const int *sidetris)
 {
-	int i, j, outtriangles = 0;
+#ifndef XRS_RUST
+	int i, j;
 	int *outelement3i[6];
+#endif
+	int outtriangles = 0;
 	if (!numverts || !numsidetris || !r_shadow_compilingrtlight)
 		return;
 	outtriangles = sidetotals[0] + sidetotals[1] + sidetotals[2] + sidetotals[3] + sidetotals[4] + sidetotals[5];
@@ -1170,6 +1224,7 @@ void R_Shadow_ShadowMapFromList(int numverts, int numtris, const float *vertex3f
 	if (maxshadowtriangles < outtriangles)
 		R_Shadow_ResizeShadowArrays(0, outtriangles, 0, 1);
 
+#ifndef XRS_RUST
 	// compute the offset and size of the separate index lists for each cubemap side
 	outtriangles = 0;
 	for (i = 0;i < 6;i++)
@@ -1196,6 +1251,10 @@ void R_Shadow_ShadowMapFromList(int numverts, int numtris, const float *vertex3f
 		}
 	}
 
+#else
+	outtriangles = xrs_shadow_sidelists(elements, numsidetris, sidetotals, sides, sidetris, shadowelements, r_shadow_compilingrtlight->static_meshchain_shadow_shadowmap->sideoffsets);
+	memcpy(r_shadow_compilingrtlight->static_meshchain_shadow_shadowmap->sidetotals, sidetotals, sizeof(int[6]));
+#endif
 	Mod_ShadowMesh_AddMesh(r_shadow_compilingrtlight->static_meshchain_shadow_shadowmap, vertex3f, outtriangles, shadowelements);
 }
 
@@ -1748,6 +1807,7 @@ static void R_Shadow_BounceGrid_GenerateSettings(r_shadow_bouncegrid_settings_t 
 	settings->spacing[2] = bound(1, settings->spacing[2], 512);
 }
 
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_UpdateSpacing(void)
 {
 	float m[16];
@@ -1898,6 +1958,34 @@ static void R_Shadow_BounceGrid_UpdateSpacing(void)
 	m[15] = 1.0f;
 	Matrix4x4_FromArrayFloatD3D(&r_shadow_bouncegrid_state.matrix, m);
 }
+#else
+static void R_Shadow_BounceGrid_UpdateSpacing(void)
+{
+	xrs_bouncegrid_world_t w;
+	int numpixels;
+	memset(&w, 0, sizeof(w));
+	if (r_refdef.scene.worldmodel)
+	{
+		w.lights = &r_shadow_worldlightsarray;
+		VectorCopy(r_refdef.scene.worldmodel->normalmins, w.mins);
+		VectorCopy(r_refdef.scene.worldmodel->normalmaxs, w.maxs);
+	}
+	VectorCopy(r_refdef.view.origin, w.vieworigin);
+	VectorSet(w.dynamic, r_shadow_bouncegrid_dynamic_x.integer, r_shadow_bouncegrid_dynamic_y.integer, r_shadow_bouncegrid_dynamic_z.integer);
+	w.maxsize = (int)vid.maxtexturesize_3d;
+	numpixels = xrs_bouncegrid_spacing(&r_shadow_bouncegrid_state, &w);
+
+	// reallocate pixels for this update if needed...
+	if (r_shadow_bouncegrid_state.numpixels != numpixels)
+	{
+		if (r_shadow_bouncegrid_state.texture) { R_FreeTexture(r_shadow_bouncegrid_state.texture);r_shadow_bouncegrid_state.texture = NULL; }
+
+		R_Shadow_BounceGrid_FreeHighPixels();
+
+		r_shadow_bouncegrid_state.numpixels = numpixels;
+	}
+}
+#endif
 
 static float R_Shadow_BounceGrid_RefractiveIndexAtPoint(vec3_t point)
 {
@@ -1919,6 +2007,7 @@ static float R_Shadow_BounceGrid_RefractiveIndexAtPoint(vec3_t point)
 // to all the lights
 //
 // this modifies rtlight->photoncolor and rtlight->photons
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_AssignPhotons_Task(taskqueue_task_t *t)
 {
 	// get the range of light numbers we'll be looping over:
@@ -2166,7 +2255,49 @@ static void R_Shadow_BounceGrid_AssignPhotons_Task(taskqueue_task_t *t)
 
 	t->done = 1;
 }
+#else
+static float R_Shadow_BounceGrid_RefractiveIndex(const float *point)
+{
+	vec3_t p;
+	VectorCopy(point, p);
+	return R_Shadow_BounceGrid_RefractiveIndexAtPoint(p);
+}
 
+static void R_Shadow_BounceGrid_AssignPhotons_Task(taskqueue_task_t *t)
+{
+	xrs_bouncegrid_assign_t a;
+	int counts[2];
+	a.worldlights = &r_shadow_worldlightsarray;
+	a.lights = r_refdef.scene.lights;
+	a.world = r_refdef.scene.worldmodel;
+	a.leafvisible = r_refdef.viewcache.world_leafvisible;
+	a.view = &r_refdef.view;
+	a.stylevalue = r_refdef.scene.rtlightstylevalue;
+	a.refractiveindex = R_Shadow_BounceGrid_RefractiveIndex;
+	a.realtime = host.realtime;
+	a.numlights = r_refdef.scene.numlights;
+	a.lightflag = r_refdef.scene.rtworld ? LIGHTFLAG_REALTIMEMODE : LIGHTFLAG_NORMALMODE;
+	a.intensityscale = r_shadow_lightintensityscale.value;
+	a.styled = r_shadow_bouncegrid.integer == 2;
+	a.debuglight = r_shadow_debuglight.integer;
+	a.trippy = r_trippy.integer;
+	a.cullbytrace = r_shadow_culllights_trace.integer;
+	a.see.samples = r_shadow_culllights_trace_samples.integer;
+	a.see.tempsamples = r_shadow_culllights_trace_tempsamples.integer;
+	a.see.eyejitter = r_shadow_culllights_trace_eyejitter.value;
+	a.see.enlarge = r_shadow_culllights_trace_enlarge.value;
+	a.see.expand = r_shadow_culllights_trace_expand.value;
+	a.see.pad = r_shadow_culllights_trace_pad.value;
+	a.see.delay = r_shadow_culllights_trace_delay.value;
+	R_CanSee_Setup(&a.cansee);
+	xrs_bouncegrid_assignphotons(&r_shadow_bouncegrid_state, &a, counts);
+	r_refdef.stats[r_stat_bouncegrid_lights] += counts[0];
+	r_refdef.stats[r_stat_bouncegrid_particles] += counts[1];
+	t->done = 1;
+}
+#endif
+
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_Slice(int zi)
 {
 	float *highpixels = r_shadow_bouncegrid_state.highpixels;
@@ -2331,6 +2462,15 @@ static void R_Shadow_BounceGrid_Slice(int zi)
 		}
 	}
 }
+#else
+// the paths sorted by slice, made when all photons are traced and gone when all slices are done
+static struct xrs_pathsort_s *r_shadow_bouncegrid_paths;
+
+static void R_Shadow_BounceGrid_Slice(int zi)
+{
+	xrs_bouncegrid_slice(&r_shadow_bouncegrid_state, r_shadow_bouncegrid_paths, zi);
+}
+#endif
 
 static void R_Shadow_BounceGrid_Slice_Task(taskqueue_task_t *t)
 {
@@ -2347,6 +2487,9 @@ static void R_Shadow_BounceGrid_EnqueueSlices_Task(taskqueue_task_t *t)
 		TaskQueue_Yield(t);
 		return;
 	}
+#ifdef XRS_RUST
+	r_shadow_bouncegrid_paths = xrs_bouncegrid_sortpaths(&r_shadow_bouncegrid_state);
+#endif
 	slices = r_shadow_bouncegrid_state.resolution[2] - 2;
 	for (i = 0; i < slices; i++)
 		TaskQueue_Setup(r_shadow_bouncegrid_state.slices_tasks + i, NULL, R_Shadow_BounceGrid_Slice_Task, i + 1, 0, NULL, NULL);
@@ -2356,6 +2499,7 @@ static void R_Shadow_BounceGrid_EnqueueSlices_Task(taskqueue_task_t *t)
 	t->done = 1;
 }
 
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_BlurPixelsInDirection(const float *inpixels, float *outpixels, int off)
 {
 	const float *inpixel;
@@ -2387,7 +2531,9 @@ static void R_Shadow_BounceGrid_BlurPixelsInDirection(const float *inpixels, flo
 		}
 	}
 }
+#endif
 
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_BlurPixels_Task(taskqueue_task_t *t)
 {
 	float *pixels[4];
@@ -2414,25 +2560,37 @@ static void R_Shadow_BounceGrid_BlurPixels_Task(taskqueue_task_t *t)
 	}
 	t->done = 1;
 }
+#else
+static void R_Shadow_BounceGrid_BlurPixels_Task(taskqueue_task_t *t)
+{
+	xrs_bouncegrid_freepaths(r_shadow_bouncegrid_paths);
+	r_shadow_bouncegrid_paths = NULL;
+	if (r_shadow_bouncegrid_state.settings.blur)
+		xrs_bouncegrid_blur(&r_shadow_bouncegrid_state);
+	t->done = 1;
+}
+#endif
 
 static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 {
 	int floatcolors = r_shadow_bouncegrid_state.settings.floatcolors;
 	unsigned char *pixelsbgra8 = NULL;
-	unsigned char *pixelbgra8;
 	unsigned short *pixelsrgba16f = NULL;
-	unsigned short *pixelrgba16f;
 	float *pixelsrgba32f = NULL;
 	float *highpixels = r_shadow_bouncegrid_state.highpixels;
+	unsigned int pixelbands = r_shadow_bouncegrid_state.pixelbands;
+	unsigned int resolution[3];
+#ifndef XRS_RUST
+	unsigned char *pixelbgra8;
+	unsigned short *pixelrgba16f;
 	float *highpixel;
 	float *bandpixel;
 	unsigned int pixelsperband = r_shadow_bouncegrid_state.pixelsperband;
-	unsigned int pixelbands = r_shadow_bouncegrid_state.pixelbands;
 	unsigned int pixelband;
 	unsigned int x, y, z;
 	unsigned int index, bandindex;
-	unsigned int resolution[3];
 	int c[4];
+#endif
 	VectorCopy(r_shadow_bouncegrid_state.resolution, resolution);
 
 	if (r_shadow_bouncegrid_state.createtexture && r_shadow_bouncegrid_state.texture)
@@ -2442,6 +2600,7 @@ static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 	}
 
 	// if bentnormals exist, we need to normalize and bias them for the shader
+#ifndef XRS_RUST
 	if (pixelbands > 1)
 	{
 		pixelband = 1;
@@ -2463,6 +2622,10 @@ static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 			}
 		}
 	}
+#else
+	if (pixelbands > 1)
+		xrs_bouncegrid_directions(&r_shadow_bouncegrid_state);
+#endif
 
 	// start by clearing the pixels array - we won't be writing to all of it
 	//
@@ -2474,6 +2637,7 @@ static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 		if (r_shadow_bouncegrid_state.u8pixels == NULL)
 			r_shadow_bouncegrid_state.u8pixels = (unsigned char *)Mem_Alloc(r_main_mempool, r_shadow_bouncegrid_state.numpixels * sizeof(unsigned char[4]));
 		pixelsbgra8 = r_shadow_bouncegrid_state.u8pixels;
+#ifndef XRS_RUST
 		for (pixelband = 0;pixelband < pixelbands;pixelband++)
 		{
 			if (pixelband == 1)
@@ -2519,6 +2683,9 @@ static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 			}
 		}
 
+#else
+		xrs_bouncegrid_tobgra8(&r_shadow_bouncegrid_state);
+#endif
 		if (!r_shadow_bouncegrid_state.createtexture)
 			R_UpdateTexture(r_shadow_bouncegrid_state.texture, pixelsbgra8, 0, 0, 0, resolution[0], resolution[1], resolution[2]*pixelbands, 0);
 		else
@@ -2528,6 +2695,7 @@ static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 		if (r_shadow_bouncegrid_state.fp16pixels == NULL)
 			r_shadow_bouncegrid_state.fp16pixels = (unsigned short *)Mem_Alloc(r_main_mempool, r_shadow_bouncegrid_state.numpixels * sizeof(unsigned short[4]));
 		pixelsrgba16f = r_shadow_bouncegrid_state.fp16pixels;
+#ifndef XRS_RUST
 		memset(pixelsrgba16f, 0, r_shadow_bouncegrid_state.numpixels * sizeof(unsigned short[4]));
 		for (z = 1;z < resolution[2]-1;z++)
 		{
@@ -2570,6 +2738,9 @@ static void R_Shadow_BounceGrid_ConvertPixelsAndUpload(void)
 			}
 		}
 
+#else
+		xrs_bouncegrid_tohalf(&r_shadow_bouncegrid_state);
+#endif
 		if (!r_shadow_bouncegrid_state.createtexture)
 			R_UpdateTexture(r_shadow_bouncegrid_state.texture, (const unsigned char *)pixelsrgba16f, 0, 0, 0, resolution[0], resolution[1], resolution[2]*pixelbands, 0);
 		else
@@ -2595,6 +2766,7 @@ static void R_Shadow_BounceGrid_ClearTex_Task(taskqueue_task_t *t)
 	t->done = 1;
 }
 
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_TracePhotons_Shot(r_shadow_bouncegrid_photon_t *p, int remainingbounces, vec3_t shotstart, vec3_t shotend, vec3_t shotcolor, float bounceminimumintensity2, float previousrefractiveindex)
 {
 	int hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask;
@@ -2723,13 +2895,42 @@ static void R_Shadow_BounceGrid_TracePhotons_Shot(r_shadow_bouncegrid_photon_t *
 		}
 	}
 }
+#endif
 
+#ifndef XRS_RUST
 static void R_Shadow_BounceGrid_TracePhotons_ShotTask(taskqueue_task_t *t)
 {
 	r_shadow_bouncegrid_photon_t *p = (r_shadow_bouncegrid_photon_t *)t->p[0];
 	R_Shadow_BounceGrid_TracePhotons_Shot(p, r_shadow_bouncegrid_state.settings.maxbounce, p->start, p->end, p->color, p->bounceminimumintensity2, p->startrefractiveindex);
 	t->done = 1;
 }
+#else
+/// Tracer.trace of crates/xrs/src/shadow/bouncegrid/trace.rs, runs on any thread
+static void R_Shadow_BounceGrid_Trace(const float *start, const float *end, trace_t *out)
+{
+	const r_shadow_bouncegrid_settings_t *s = &r_shadow_bouncegrid_state.settings;
+	int type = s->staticmode ? MOVE_WORLDONLY : (s->hitmodels ? MOVE_HITMODEL : MOVE_NOMONSTERS);
+	// static mode fires a LOT of rays but none of them are identical, so they are not cached
+	// non-stable random in dynamic mode also never reuses a direction, so there's no reason to cache it
+	if (s->staticmode || s->rng_seed < 0 || r_shadow_bouncegrid_threaded.integer)
+		*out = CL_TraceLine(start, end, type, NULL, SUPERCONTENTS_SOLID | SUPERCONTENTS_LIQUIDSMASK, 0, MATERIALFLAG_CUSTOMBLEND, collision_extendmovelength.value, true, false, NULL, true, true);
+	else // dynamic mode fires many rays and most will match the cache from the previous frame
+		*out = CL_Cache_TraceLineSurfaces(start, end, type, SUPERCONTENTS_SOLID | SUPERCONTENTS_LIQUIDSMASK, 0, MATERIALFLAG_CUSTOMBLEND);
+}
+
+static void R_Shadow_BounceGrid_TracePhotons_ShotTask(taskqueue_task_t *t)
+{
+	xrs_bouncegrid_tracer_t tracer;
+	tracer.state = &r_shadow_bouncegrid_state;
+	tracer.view = &r_refdef.view;
+	tracer.trace = R_Shadow_BounceGrid_Trace;
+	tracer.refractiveindex = R_Shadow_BounceGrid_RefractiveIndex;
+	tracer.cullpaths = r_shadow_bouncegrid_dynamic_culllightpaths.integer;
+	tracer.trippy = r_trippy.integer;
+	xrs_bouncegrid_tracephoton(&tracer, (r_shadow_bouncegrid_photon_t *)t->p[0]);
+	t->done = 1;
+}
+#endif
 
 static void R_Shadow_BounceGrid_EnqueuePhotons_Task(taskqueue_task_t *t)
 {
@@ -3144,6 +3345,7 @@ void R_Shadow_UncompileWorldLights(void)
 	}
 }
 
+#ifndef XRS_RUST
 static void R_Shadow_ComputeShadowCasterCullingPlanes(rtlight_t *rtlight)
 {
 	int i, j;
@@ -3312,6 +3514,12 @@ static void R_Shadow_ComputeShadowCasterCullingPlanes(rtlight_t *rtlight)
 	}
 #endif
 }
+#else
+static void R_Shadow_ComputeShadowCasterCullingPlanes(rtlight_t *rtlight)
+{
+	xrs_shadow_casterplanes(rtlight, &r_refdef.view, r_trippy.integer);
+}
+#endif
 
 static void R_Shadow_DrawWorldShadow_ShadowMap(int numsurfaces, int *surfacelist, const unsigned char *trispvs, const unsigned char *surfacesides)
 {
@@ -3545,6 +3753,7 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 			return;
 	}
 
+#ifndef XRS_RUST
 	// make a list of lit entities and shadow casting entities
 	numlightentities = 0;
 	numlightentities_noselfshadow = 0;
@@ -3614,6 +3823,27 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 		}
 	}
 
+#else
+	// make a list of lit entities and shadow casting entities
+	{
+		xrs_lightentities_t e;
+		e.entities = r_refdef.scene.entities;
+		e.visible = r_refdef.viewcache.entityvisible;
+		e.world = r_refdef.scene.worldmodel;
+		e.leafpvs = leafpvs;
+		e.lights[0] = lightentities;
+		e.lights[1] = lightentities_noselfshadow;
+		e.shadows[0] = shadowentities;
+		e.shadows[1] = shadowentities_noselfshadow;
+		e.numentities = r_refdef.scene.numentities;
+		e.trippy = r_trippy.integer;
+		xrs_shadow_lightentities(&e, rtlight);
+		numlightentities = e.numlights[0];
+		numlightentities_noselfshadow = e.numlights[1];
+		numshadowentities = e.numshadows[0];
+		numshadowentities_noselfshadow = e.numshadows[1];
+	}
+#endif
 	// return if there's nothing at all to light
 	if (numsurfaces + numlightentities + numlightentities_noselfshadow == 0)
 		return;
@@ -3681,6 +3911,7 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 
 	if (R_Shadow_ShadowMappingEnabled())
 	{
+#ifndef XRS_RUST
 		// figure out the shadowmapping parameters for this light
 		vec3_t nearestpoint;
 		vec_t distance;
@@ -3693,6 +3924,10 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 		//lodlinear = (int)(r_shadow_shadowmapping_lod_bias.value + r_shadow_shadowmapping_lod_scale.value * rtlight->radius / max(1.0f, distance));
 		lodlinear = bound(r_shadow_shadowmapping_minsize.integer, lodlinear, r_shadow_shadowmapmaxsize);
 		rtlight->shadowmapsidesize = bound(r_shadow_shadowmapborder, lodlinear, r_shadow_shadowmapmaxsize);
+#else
+		// figure out the shadowmapping parameters for this light
+		rtlight->shadowmapsidesize = xrs_shadow_sidesize(rtlight, r_refdef.view.origin, r_shadow_shadowmapping_precision.value, r_shadow_shadowmapping_minsize.integer, r_shadow_shadowmapmaxsize, r_shadow_shadowmapborder);
+#endif
 		// shadowmapatlas* variables will be set by R_Shadow_PrepareLights()
 	}
 }
@@ -3718,7 +3953,9 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 	int size;
 	int castermask;
 	int receivermask;
+#ifndef XRS_RUST
 	matrix4x4_t radiustolight;
+#endif
 
 	// check if we cached this light this frame (meaning it is worth drawing)
 	if (!rtlight->draw || !rtlight->castshadows)
@@ -3750,8 +3987,10 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 	// make this the active rtlight for rendering purposes
 	R_Shadow_RenderMode_ActiveLight(rtlight);
 
+#ifndef XRS_RUST
 	radiustolight = rtlight->matrix_worldtolight;
 	Matrix4x4_Abs(&radiustolight);
+#endif
 
 	size = rtlight->shadowmapatlassidesize;
 	borderbias = r_shadow_shadowmapborder / (float)(size - r_shadow_shadowmapborder);
@@ -3769,6 +4008,7 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 		else
 		{
 			surfacesides = r_shadow_buffer_surfacesides;
+#ifndef XRS_RUST
 			for (i = 0; i < numsurfaces; i++)
 			{
 				msurface_t *surface = r_refdef.scene.worldmodel->data_surfaces + surfacelist[i];
@@ -3776,22 +4016,35 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 				castermask |= surfacesides[i];
 				receivermask |= surfacesides[i];
 			}
+#else
+			castermask = receivermask = xrs_shadow_surfacesides(r_refdef.scene.worldmodel->data_surfaces, surfacelist, numsurfaces, surfacesides, &rtlight->matrix_worldtolight, borderbias);
+#endif
 		}
 	}
 
+#ifndef XRS_RUST
 	for (i = 0; i < numlightentities && receivermask < 0x3F; i++)
 		receivermask |= R_Shadow_CalcEntitySideMask(lightentities[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias);
 	for (i = 0; i < numlightentities_noselfshadow && receivermask < 0x3F; i++)
 		receivermask |= R_Shadow_CalcEntitySideMask(lightentities_noselfshadow[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias);
 
+#else
+	receivermask = xrs_shadow_entitysides(lightentities, numlightentities, NULL, receivermask, &rtlight->matrix_worldtolight, borderbias);
+	receivermask = xrs_shadow_entitysides(lightentities_noselfshadow, numlightentities_noselfshadow, NULL, receivermask, &rtlight->matrix_worldtolight, borderbias);
+#endif
 	receivermask &= R_Shadow_CullFrustumSides(rtlight, size, r_shadow_shadowmapborder);
 
 	if (receivermask)
 	{
+#ifndef XRS_RUST
 		for (i = 0; i < numshadowentities; i++)
 			castermask |= (entitysides[i] = R_Shadow_CalcEntitySideMask(shadowentities[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias));
 		for (i = 0; i < numshadowentities_noselfshadow; i++)
 			castermask |= (entitysides_noselfshadow[i] = R_Shadow_CalcEntitySideMask(shadowentities_noselfshadow[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias));
+#else
+		castermask = xrs_shadow_entitysides(shadowentities, numshadowentities, entitysides, castermask, &rtlight->matrix_worldtolight, borderbias);
+		castermask = xrs_shadow_entitysides(shadowentities_noselfshadow, numshadowentities_noselfshadow, entitysides_noselfshadow, castermask, &rtlight->matrix_worldtolight, borderbias);
+#endif
 	}
 
 	// there is no need to render shadows for sides that have no receivers...
@@ -4154,6 +4407,7 @@ void R_Shadow_PrepareLights(void)
 	// if we're doing shadowmaps we need to prepare the atlas layout now
 	if (R_Shadow_ShadowMappingEnabled())
 	{
+#ifndef XRS_RUST
 		int lod;
 
 		// allocate shadowmaps in the atlas now
@@ -4195,6 +4449,9 @@ void R_Shadow_PrepareLights(void)
 			if (packing_failure == 0)
 				break;
 		}
+#else
+		xrs_shadow_packatlas(&r_shadow_shadowmapatlas_state, r_shadow_scenelightlist, r_shadow_scenenumlights, r_shadow_shadowmapborder, r_shadow_shadowmaptexturesize, r_shadow_shadowmapatlas_modelshadows_size, &r_shadow_shadowmapatlas_modelshadows_x, &r_shadow_shadowmapatlas_modelshadows_y);
+#endif
 	}
 
 	if (r_editlights.integer)
@@ -4242,7 +4499,10 @@ static entity_render_t *r_shadow_modelshadows[MAX_MODELSHADOWS];
 void R_Shadow_PrepareModelShadows(void)
 {
 	int i;
-	float scale, size, radius, dot1, dot2;
+	float scale, size, radius, dot1;
+#ifndef XRS_RUST
+	float dot2;
+#endif
 	prvm_vec3_t prvmshadowdir, prvmshadowfocus;
 	vec3_t shadowdir, shadowforward, shadowright, shadoworigin, shadowfocus, shadowmins, shadowmaxs;
 	entity_render_t *ent;
@@ -4259,6 +4519,7 @@ void R_Shadow_PrepareModelShadows(void)
 
 	Math_atov(r_shadows_throwdirection.string, prvmshadowdir);
 	VectorCopy(prvmshadowdir, shadowdir);
+#ifndef XRS_RUST
 	VectorNormalize(shadowdir);
 	dot1 = DotProduct(r_refdef.view.forward, shadowdir);
 	dot2 = DotProduct(r_refdef.view.up, shadowdir);
@@ -4277,13 +4538,23 @@ void R_Shadow_PrepareModelShadows(void)
 	if (shadowfocus[0] || shadowfocus[1] || shadowfocus[2])
 		dot1 = 1;
 	VectorMA(shadoworigin, (1.0f - fabs(dot1)) * radius, shadowforward, shadoworigin);
+#else
+	Math_atov(r_shadows_focus.string, prvmshadowfocus);
+	VectorCopy(prvmshadowfocus, shadowfocus);
+	dot1 = xrs_shadow_modelaxes(&r_refdef.view, shadowdir, shadowfocus, shadowforward, shadowright, shadoworigin);
+	VectorMA(shadoworigin, (1.0f - fabs(dot1)) * radius, shadowforward, shadoworigin);
+#endif
 
+#ifndef XRS_RUST
 	shadowmins[0] = shadoworigin[0] - r_shadows_throwdistance.value * fabs(shadowdir[0]) - radius * (fabs(shadowforward[0]) + fabs(shadowright[0]));
 	shadowmins[1] = shadoworigin[1] - r_shadows_throwdistance.value * fabs(shadowdir[1]) - radius * (fabs(shadowforward[1]) + fabs(shadowright[1]));
 	shadowmins[2] = shadoworigin[2] - r_shadows_throwdistance.value * fabs(shadowdir[2]) - radius * (fabs(shadowforward[2]) + fabs(shadowright[2]));
 	shadowmaxs[0] = shadoworigin[0] + r_shadows_throwdistance.value * fabs(shadowdir[0]) + radius * (fabs(shadowforward[0]) + fabs(shadowright[0]));
 	shadowmaxs[1] = shadoworigin[1] + r_shadows_throwdistance.value * fabs(shadowdir[1]) + radius * (fabs(shadowforward[1]) + fabs(shadowright[1]));
 	shadowmaxs[2] = shadoworigin[2] + r_shadows_throwdistance.value * fabs(shadowdir[2]) + radius * (fabs(shadowforward[2]) + fabs(shadowright[2]));
+#else
+	xrs_shadow_modelbox(shadoworigin, shadowdir, shadowforward, shadowright, r_shadows_throwdistance.value, radius, shadowmins, shadowmaxs);
+#endif
 
 	for (i = 0; i < r_refdef.scene.numentities; i++)
 	{
@@ -4311,7 +4582,10 @@ void R_Shadow_PrepareModelShadows(void)
 static void R_Shadow_DrawModelShadowMaps(void)
 {
 	int i;
-	float relativethrowdistance, scale, size, radius, nearclip, farclip, bias, dot1, dot2;
+	float relativethrowdistance, scale, size, radius, nearclip, farclip, bias, dot1;
+#ifndef XRS_RUST
+	float dot2;
+#endif
 	entity_render_t *ent;
 	vec3_t relativelightorigin;
 	vec3_t relativelightdirection, relativeforward, relativeright;
@@ -4342,6 +4616,7 @@ static void R_Shadow_DrawModelShadowMaps(void)
 
 	Math_atov(r_shadows_throwdirection.string, prvmshadowdir);
 	VectorCopy(prvmshadowdir, shadowdir);
+#ifndef XRS_RUST
 	VectorNormalize(shadowdir);
 	Math_atov(r_shadows_focus.string, prvmshadowfocus);
 	VectorCopy(prvmshadowfocus, shadowfocus);
@@ -4356,11 +4631,20 @@ static void R_Shadow_DrawModelShadowMaps(void)
 	else
 		VectorMA(r_refdef.view.up, -dot2, shadowdir, shadowforward);
 	VectorNormalize(shadowforward);
+#else
+	Math_atov(r_shadows_focus.string, prvmshadowfocus);
+	VectorCopy(prvmshadowfocus, shadowfocus);
+	dot1 = xrs_shadow_modelaxes(&r_refdef.view, shadowdir, shadowfocus, shadowforward, shadowright, shadoworigin);
+#endif
 	VectorM(scale, shadowforward, &m[0]);
+#ifndef XRS_RUST
 	if (shadowfocus[0] || shadowfocus[1] || shadowfocus[2])
 		dot1 = 1;
+#endif
 	m[3] = fabs(dot1) * 0.5f - DotProduct(shadoworigin, &m[0]);
+#ifndef XRS_RUST
 	CrossProduct(shadowdir, shadowforward, shadowright);
+#endif
 	VectorM(scale, shadowright, &m[4]);
 	m[7] = 0.5f - DotProduct(shadoworigin, &m[4]);
 	VectorM(1.0f / (farclip - nearclip), shadowdir, &m[8]);
@@ -4385,12 +4669,16 @@ static void R_Shadow_DrawModelShadowMaps(void)
 		Matrix4x4_Transform3x3(&ent->inversematrix, shadowdir, relativelightdirection);
 		Matrix4x4_Transform3x3(&ent->inversematrix, shadowforward, relativeforward);
 		Matrix4x4_Transform3x3(&ent->inversematrix, shadowright, relativeright);
+#ifndef XRS_RUST
 		relativeshadowmins[0] = relativelightorigin[0] - r_shadows_throwdistance.value * fabs(relativelightdirection[0]) - radius * (fabs(relativeforward[0]) + fabs(relativeright[0]));
 		relativeshadowmins[1] = relativelightorigin[1] - r_shadows_throwdistance.value * fabs(relativelightdirection[1]) - radius * (fabs(relativeforward[1]) + fabs(relativeright[1]));
 		relativeshadowmins[2] = relativelightorigin[2] - r_shadows_throwdistance.value * fabs(relativelightdirection[2]) - radius * (fabs(relativeforward[2]) + fabs(relativeright[2]));
 		relativeshadowmaxs[0] = relativelightorigin[0] + r_shadows_throwdistance.value * fabs(relativelightdirection[0]) + radius * (fabs(relativeforward[0]) + fabs(relativeright[0]));
 		relativeshadowmaxs[1] = relativelightorigin[1] + r_shadows_throwdistance.value * fabs(relativelightdirection[1]) + radius * (fabs(relativeforward[1]) + fabs(relativeright[1]));
 		relativeshadowmaxs[2] = relativelightorigin[2] + r_shadows_throwdistance.value * fabs(relativelightdirection[2]) + radius * (fabs(relativeforward[2]) + fabs(relativeright[2]));
+#else
+		xrs_shadow_modelbox(relativelightorigin, relativelightdirection, relativeforward, relativeright, r_shadows_throwdistance.value, radius, relativeshadowmins, relativeshadowmaxs);
+#endif
 		RSurf_ActiveModelEntity(ent, false, false, false);
 		ent->model->DrawShadowMap(0, ent, relativelightorigin, relativelightdirection, relativethrowdistance, ent->model->submodelsurfaces_end - ent->model->submodelsurfaces_start, ent->model->modelsurfaces_sorted + ent->model->submodelsurfaces_start, NULL, relativeshadowmins, relativeshadowmaxs);
 		rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity

@@ -26,6 +26,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "image.h"
 #include "r_shadow.h"
 #include "polygon.h"
+#ifdef XRS_RUST
+#include "xrs_shadow.h"
+#endif
 
 cvar_t r_mipskins = {CF_CLIENT | CF_ARCHIVE, "r_mipskins", "0", "mipmaps model skins so they render faster in the distance and do not display noise artifacts, can cause discoloration of skins if they contain undesirable border colors"};
 cvar_t r_mipnormalmaps = {CF_CLIENT | CF_ARCHIVE, "r_mipnormalmaps", "1", "mipmaps normalmaps (turning it off looks sharper but may have aliasing)"};
@@ -3537,6 +3540,7 @@ void Mod_AllocLightmap_Init(mod_alloclightmap_state_t *state, mempool_t *mempool
 	}
 }
 
+#ifndef XRS_RUST
 void Mod_AllocLightmap_Reset(mod_alloclightmap_state_t *state)
 {
 	int y;
@@ -3547,6 +3551,12 @@ void Mod_AllocLightmap_Reset(mod_alloclightmap_state_t *state)
 		state->rows[y].rowY = -1;
 	}
 }
+#else
+void Mod_AllocLightmap_Reset(mod_alloclightmap_state_t *state)
+{
+	xrs_atlas_reset(state);
+}
+#endif
 
 void Mod_AllocLightmap_Free(mod_alloclightmap_state_t *state)
 {
@@ -3555,6 +3565,7 @@ void Mod_AllocLightmap_Free(mod_alloclightmap_state_t *state)
 	memset(state, 0, sizeof(*state));
 }
 
+#ifndef XRS_RUST
 qbool Mod_AllocLightmap_Block(mod_alloclightmap_state_t *state, int blockwidth, int blockheight, int *outx, int *outy)
 {
 	mod_alloclightmap_row_t *row;
@@ -3591,6 +3602,12 @@ qbool Mod_AllocLightmap_Block(mod_alloclightmap_state_t *state, int blockwidth, 
 
 	return true;
 }
+#else
+qbool Mod_AllocLightmap_Block(mod_alloclightmap_state_t *state, int blockwidth, int blockheight, int *outx, int *outy)
+{
+	return xrs_atlas_block(state, blockwidth, blockheight, outx, outy);
+}
+#endif
 
 typedef struct lightmapsample_s
 {

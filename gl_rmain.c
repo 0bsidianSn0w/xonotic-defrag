@@ -27,6 +27,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "csprogs.h"
 #include "cl_video.h"
 #include "cl_collision.h"
+#ifdef XRS_RUST
+#include "xrs_shadow.h"
+#endif
 
 #ifdef WIN32
 // Enable NVIDIA High Performance Graphics while using Integrated Graphics.
@@ -4036,6 +4039,7 @@ void R_AnimCache_CacheVisibleEntities(void)
 
 //==================================================================================
 
+#ifndef XRS_RUST
 qbool R_CanSeeBox(int numsamples, vec_t eyejitter, vec_t entboxenlarge, vec_t entboxexpand, vec_t pad, vec3_t eye, vec3_t entboxmins, vec3_t entboxmaxs)
 {
 	long unsigned int i;
@@ -4138,14 +4142,45 @@ qbool R_CanSeeBox(int numsamples, vec_t eyejitter, vec_t entboxenlarge, vec_t en
 
 	return false;
 }
+#else
+/// SeeTrace of crates/xrs/src/shadow/visible.rs
+static void R_CanSee_Trace(const float *start, const float *end, bool cached, double *endpos)
+{
+	trace_t trace;
+	if (cached)
+		trace = CL_Cache_TraceLineSurfaces(start, end, MOVE_NORMAL, SUPERCONTENTS_SOLID, 0, MATERIALFLAGMASK_TRANSLUCENT);
+	else
+		trace = CL_TraceLine(start, end, MOVE_NORMAL, NULL, SUPERCONTENTS_SOLID, SUPERCONTENTS_SKY, MATERIALFLAGMASK_TRANSLUCENT, 0.0f, true, false, NULL, true, true);
+	VectorCopy(trace.endpos, endpos);
+}
+
+void R_CanSee_Setup(xrs_cansee_t *c)
+{
+	c->model = r_refdef.scene.worldmodel;
+	c->trace = R_CanSee_Trace;
+	c->usevieworigin = r_refdef.view.usevieworiginculling;
+	c->entityocclusion = r_cullentities_trace_entityocclusion.integer;
+}
+
+qbool R_CanSeeBox(int numsamples, vec_t eyejitter, vec_t entboxenlarge, vec_t entboxexpand, vec_t pad, vec3_t eye, vec3_t entboxmins, vec3_t entboxmaxs)
+{
+	xrs_cansee_t c;
+	R_CanSee_Setup(&c);
+	return xrs_canseebox(&c, numsamples, eyejitter, entboxenlarge, entboxexpand, pad, eye, entboxmins, entboxmaxs);
+}
+#endif
 
 
 static void R_View_UpdateEntityVisible (void)
 {
-	int i;
 	int renderimask;
+#ifndef XRS_RUST
+	int i;
 	int samples;
 	entity_render_t *ent;
+#else
+	xrs_entityvisible_t v;
+#endif
 
 	if (r_refdef.envmap || r_fb.water.hideplayer)
 		renderimask = RENDER_EXTERIORMODEL | RENDER_VIEWMODEL;
@@ -4157,6 +4192,7 @@ static void R_View_UpdateEntityVisible (void)
 		renderimask |= RENDER_VIEWMODEL;
 	if (!r_drawexteriormodel.integer)
 		renderimask |= RENDER_EXTERIORMODEL;
+#ifndef XRS_RUST
 	memset(r_refdef.viewcache.entityvisible, 0, r_refdef.scene.numentities);
 	if (r_refdef.scene.worldmodel && !r_novis.integer && r_refdef.scene.worldmodel->brush.BoxTouchingVisibleLeafs)
 	{
@@ -4204,6 +4240,29 @@ static void R_View_UpdateEntityVisible (void)
 		}
 	}
 }
+#else
+	v.entities = r_refdef.scene.entities;
+	v.visible = r_refdef.viewcache.entityvisible;
+	v.view = &r_refdef.view;
+	v.world = r_refdef.scene.worldmodel && !r_novis.integer && r_refdef.scene.worldmodel->brush.BoxTouchingVisibleLeafs ? r_refdef.scene.worldmodel : NULL;
+	v.leafvisible = r_refdef.viewcache.world_leafvisible;
+	v.realtime = host.realtime;
+	v.numentities = r_refdef.scene.numentities;
+	v.rendermask = renderimask;
+	v.world_novis = r_refdef.viewcache.world_novis;
+	v.trippy = r_trippy.integer;
+	v.cullbytrace = r_cullentities_trace.integer;
+	v.see.samples = r_cullentities_trace_samples.integer;
+	v.see.tempsamples = r_cullentities_trace_tempentitysamples.integer;
+	v.see.eyejitter = r_cullentities_trace_eyejitter.value;
+	v.see.enlarge = r_cullentities_trace_enlarge.value;
+	v.see.expand = r_cullentities_trace_expand.value;
+	v.see.pad = r_cullentities_trace_pad.value;
+	v.see.delay = r_cullentities_trace_delay.value;
+	R_CanSee_Setup(&v.cansee);
+	xrs_view_entityvisible(&v);
+}
+#endif
 
 /// only used if skyrendermasked, and normally returns false
 static int R_DrawBrushModelsSky (void)
@@ -4337,6 +4396,7 @@ void R_HDR_UpdateIrisAdaptation(const vec3_t point)
 extern cvar_t r_lockvisibility;
 extern cvar_t r_lockpvs;
 
+#ifndef XRS_RUST
 static void R_View_SetFrustum(const int *scissor)
 {
 	int i;
@@ -4521,6 +4581,14 @@ static void R_View_SetFrustum(const int *scissor)
 	//r_refdef.view.frustum[4].dist = DotProduct (r_refdef.view.origin, frustum[4].normal) + r_nearclip.value;
 	//PlaneClassify(&frustum[4]);
 }
+#else
+static void R_View_SetFrustum(const int *scissor)
+{
+	if (r_lockvisibility.integer)
+		return;
+	xrs_view_setfrustum(&r_refdef.view, scissor, r_refdef.nearclip, r_refdef.farclip);
+}
+#endif
 
 static void R_View_Update(const int *myscissor)
 {
