@@ -29,7 +29,8 @@
 
 #ifdef XRS_RUST
 // xonotic-rs: crates/xrs/src/sndmain/wav.rs (the C stays as the reference and for builds without Rust). It checks
-// everything against the size of the file and refuses files that make the C read or write out of bounds.
+// everything against the size of the file and refuses files that make the C read or write out of bounds, unless what
+// it reads there makes no difference (less than a chunk header at the end, a short LIST chunk).
 typedef struct xrs_wavinfo_s
 {
 	int rate;
