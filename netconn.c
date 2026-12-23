@@ -170,15 +170,11 @@ unsigned sv_net_extresponse_last = 0;
 // crates/xrs/src/netchan/. Sockets, encryption, DNS and connecting stay here.
 typedef struct xrs_netenv_s
 {
-	double realtime;
-	netconn_t *client;
-	unsigned int *qw_outgoing_sequence, *qw_incoming_sequence;
+	const double *realtime;
+	netconn_t *const *client;
+	unsigned *qw_outgoing_sequence, *qw_incoming_sequence;
 	sizebuf_t *cl_message, *sv_message;
-	int qw_qport;
-	int net_test;
-	int cl_rate;
-	int cl_rate_burstsize;
-	int developer_networking;
+	const int *qw_qport, *net_test, *cl_rate, *cl_rate_burstsize, *developer_networking;
 } xrs_netenv_t;
 typedef struct xrs_netstatus_s
 {
@@ -219,22 +215,19 @@ _Static_assert(sizeof(netconn_t) == 213816 && offsetof(netconn_t, mysocket) == 8
 _Static_assert(sizeof(server_floodaddress_t) == 272 && offsetof(server_floodaddress_t, address) == 8, "server_floodaddress_t differs from netchan/flood.rs");
 _Static_assert(sizeof(challenge_t) == 288 && offsetof(challenge_t, time) == 264 && offsetof(challenge_t, string) == 272 && MAX_CHALLENGES == 128, "challenge_t differs from netchan/rcon.rs");
 
-static xrs_netenv_t xrs_netenv(void)
-{
-	return (xrs_netenv_t) {
-		.realtime = host.realtime,
-		.client = cls.netcon,
-		.qw_outgoing_sequence = &cls.qw_outgoing_sequence,
-		.qw_incoming_sequence = &cls.qw_incoming_sequence,
-		.cl_message = &cl_message,
-		.sv_message = &sv_message,
-		.qw_qport = cls.qw_qport,
-		.net_test = net_test.integer,
-		.cl_rate = cl_rate.integer,
-		.cl_rate_burstsize = cl_rate_burstsize.integer,
-		.developer_networking = developer_networking.integer,
-	};
-}
+static const xrs_netenv_t xrs_netenv = {
+	.realtime = &host.realtime,
+	.client = &cls.netcon,
+	.qw_outgoing_sequence = &cls.qw_outgoing_sequence,
+	.qw_incoming_sequence = &cls.qw_incoming_sequence,
+	.cl_message = &cl_message,
+	.sv_message = &sv_message,
+	.qw_qport = &cls.qw_qport,
+	.net_test = &net_test.integer,
+	.cl_rate = &cl_rate.integer,
+	.cl_rate_burstsize = &cl_rate_burstsize.integer,
+	.developer_networking = &developer_networking.integer,
+};
 #endif
 
 #ifdef CONFIG_MENU
@@ -1009,8 +1002,7 @@ static int NetConn_AddCryptoFlag(crypto_t *crypto)
 int NetConn_SendUnreliableMessage(netconn_t *conn, sizebuf_t *data, protocolversion_t protocol, int rate, int burstsize, qbool quakesignon_suppressreliables)
 {
 #ifdef XRS_RUST
-	const xrs_netenv_t env = xrs_netenv();
-	return xrs_net_send(conn, data, protocol, rate, burstsize, quakesignon_suppressreliables, &env);
+	return xrs_net_send(conn, data, protocol, rate, burstsize, quakesignon_suppressreliables, &xrs_netenv);
 #else
 	int totallen = 0;
 	unsigned char sendbuffer[NET_HEADERSIZE+NET_MAXMESSAGE];
@@ -1501,8 +1493,7 @@ void NetConn_UpdateSockets(void)
 static int NetConn_ReceivedMessage(netconn_t *conn, const unsigned char *data, size_t length, protocolversion_t protocol, double newtimeout)
 {
 #ifdef XRS_RUST
-	const xrs_netenv_t env = xrs_netenv();
-	return xrs_net_receive(conn, data, length, protocol, newtimeout, &env);
+	return xrs_net_receive(conn, data, length, protocol, newtimeout, &xrs_netenv);
 #else
 	int originallength = (int)length;
 	unsigned char sendbuffer[NET_HEADERSIZE+NET_MAXMESSAGE];
