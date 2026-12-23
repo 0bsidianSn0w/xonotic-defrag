@@ -418,9 +418,11 @@ void FS_Ls_f(cmd_state_t *cmd);
 void FS_Which_f(cmd_state_t *cmd);
 
 static searchpath_t *FS_FindFile (const char *name, int *index, const char **canonicalname, qbool quiet);
+#ifndef XRS_RUST
 static packfile_t* FS_AddFileToPack (const char* name, pack_t* pack,
 									fs_offset_t offset, fs_offset_t packsize,
 									fs_offset_t realsize, int flags);
+#endif
 
 
 /*
@@ -627,6 +629,86 @@ qbool FS_HasZlib(void)
 #endif
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: loading archives, finding and searching files, reading and the path functions are in
+// crates/xrs/src/fsys/ (same results); the C they replace stays below as the fallback and as the reference for its tests.
+#ifdef WIN32
+_Static_assert(MAX_OSPATH == 260, "fsys/types.rs MAX_OSPATH");
+#elif defined(__linux__)
+_Static_assert(MAX_OSPATH == 4096, "fsys/types.rs MAX_OSPATH");
+#else
+_Static_assert(MAX_OSPATH == 1024, "fsys/types.rs MAX_OSPATH");
+#endif
+#define XRS_FS_CHECK(e) _Static_assert(sizeof(void *) != 8 || (e), "fsys/types.rs layout")
+XRS_FS_CHECK(sizeof(filedesc_t) == sizeof(int) && sizeof(qbool) == 1 && MAX_QPATH == 128 && MAX_FILES_IN_PACK == 65536);
+XRS_FS_CHECK(sizeof(packfile_t) == 160 && offsetof(packfile_t, name) == 0 && offsetof(packfile_t, flags) == 128 && offsetof(packfile_t, offset) == 136
+	&& offsetof(packfile_t, packsize) == 144 && offsetof(packfile_t, realsize) == 152);
+XRS_FS_CHECK(sizeof(pack_t) == ((MAX_OSPATH + 142 + 7) & ~7) + 8 && offsetof(pack_t, shortname) == MAX_OSPATH && offsetof(pack_t, handle) == MAX_OSPATH + 128
+	&& offsetof(pack_t, ignorecase) == MAX_OSPATH + 132 && offsetof(pack_t, numfiles) == MAX_OSPATH + 136 && offsetof(pack_t, vpack) == MAX_OSPATH + 140
+	&& offsetof(pack_t, dlcache) == MAX_OSPATH + 141 && offsetof(pack_t, files) == ((MAX_OSPATH + 142 + 7) & ~7));
+XRS_FS_CHECK(sizeof(searchpath_t) == ((MAX_OSPATH + 7) & ~7) + 16 && offsetof(searchpath_t, pack) == ((MAX_OSPATH + 7) & ~7)
+	&& offsetof(searchpath_t, next) == ((MAX_OSPATH + 7) & ~7) + 8);
+XRS_FS_CHECK(offsetof(z_stream, next_in) == 0 && offsetof(z_stream, avail_in) == 8 && offsetof(z_stream, next_out) == (sizeof(long) == 8 ? 24 : 16)
+	&& offsetof(z_stream, avail_out) == (sizeof(long) == 8 ? 32 : 24) && sizeof(z_stream) == (sizeof(long) == 8 ? 112 : 88));
+XRS_FS_CHECK(sizeof(ztoolkit_t) == sizeof(z_stream) + 32 + FILE_BUFF_SIZE && offsetof(ztoolkit_t, comp_length) == sizeof(z_stream)
+	&& offsetof(ztoolkit_t, in_ind) == sizeof(z_stream) + 8 && offsetof(ztoolkit_t, in_len) == sizeof(z_stream) + 16
+	&& offsetof(ztoolkit_t, in_position) == sizeof(z_stream) + 24 && offsetof(ztoolkit_t, input) == sizeof(z_stream) + 32 && FILE_BUFF_SIZE == 2048);
+XRS_FS_CHECK(sizeof(qfile_t) == 2128 && offsetof(qfile_t, flags) == 0 && offsetof(qfile_t, handle) == 4 && offsetof(qfile_t, real_length) == 8
+	&& offsetof(qfile_t, position) == 16 && offsetof(qfile_t, offset) == 24 && offsetof(qfile_t, ungetc) == 32 && offsetof(qfile_t, buff_ind) == 40
+	&& offsetof(qfile_t, buff_len) == 48 && offsetof(qfile_t, buff) == 56 && offsetof(qfile_t, ztk) == 2104 && offsetof(qfile_t, data) == 2112
+	&& offsetof(qfile_t, filename) == 2120);
+XRS_FS_CHECK(sizeof(fssearch_t) == 24 && offsetof(fssearch_t, filenames) == 8 && offsetof(fssearch_t, filenamesbuffer) == 16);
+_Static_assert(PACKFILE_FLAG_TRUEOFFS == 1 && PACKFILE_FLAG_DEFLATED == 2 && PACKFILE_FLAG_SYMLINK == 4 && QFILE_FLAG_DEFLATED == 2 && QFILE_FLAG_DATA == 4
+	&& EOF == -1 && SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2 && Z_OK == 0 && Z_STREAM_END == 1, "fsys/types.rs constants");
+
+pack_t *xrs_fs_loadpk3(const char *packfile, int fd, qbool silent);
+pack_t *xrs_fs_loadpak(const char *packfile, int fd);
+qbool xrs_fs_truefileoffset(packfile_t *pfile, const pack_t *pack);
+int xrs_fs_findinpack(const pack_t *pack, const char *name);
+searchpath_t *xrs_fs_findfile(searchpath_t *paths, const char *name, int *index, const char **canonicalname, qbool mark_deletions, qbool verbose);
+fssearch_t *xrs_fs_search(const searchpath_t *paths, const char *pattern, const char *packfile, qbool verbose);
+fs_offset_t xrs_fs_read(qfile_t *file, void *buffer, size_t buffersize);
+int xrs_fs_getc(qfile_t *file);
+int xrs_fs_seek(qfile_t *file, fs_offset_t offset, int whence);
+int xrs_fs_checknastypath(const char *path, qbool isgamedir);
+const char *xrs_fs_fileextension(const char *in);
+const char *xrs_fs_filewithoutpath(const char *in);
+void xrs_fs_stripextension(const char *in, char *out, size_t size_out);
+qbool xrs_fs_hasextension(const char *path);
+
+// what the Rust calls back
+fs_offset_t xrs_fs_fd_seek(int fd, fs_offset_t offset, int whence);
+fs_offset_t xrs_fs_fd_read(int fd, void *buf, size_t length);
+void *xrs_fs_alloc(int pool, size_t size);
+void xrs_fs_free(void *data);
+int xrs_fs_inflate(qfile_t *file);
+void xrs_fs_inflatereset(qfile_t *file);
+fs_offset_t xrs_fs_fd_seek(int fd, fs_offset_t offset, int whence)
+{
+	return FILEDESC_SEEK (fd, offset, whence);
+}
+fs_offset_t xrs_fs_fd_read(int fd, void *buf, size_t length)
+{
+	return FILEDESC_READ (fd, buf, length);
+}
+void *xrs_fs_alloc(int pool, size_t size)
+{
+	return Mem_Alloc (pool ? zonemempool : fs_mempool, size);
+}
+void xrs_fs_free(void *data)
+{
+	Mem_Free (data);
+}
+int xrs_fs_inflate(qfile_t *file)
+{
+	return qz_inflate (&file->ztk->zstream, Z_SYNC_FLUSH);
+}
+void xrs_fs_inflatereset(qfile_t *file)
+{
+	qz_inflateReset (&file->ztk->zstream);
+}
+#endif // XRS_RUST
+
 /*
 ====================
 PK3_GetEndOfCentralDir
@@ -634,6 +716,7 @@ PK3_GetEndOfCentralDir
 Extract the end of the central directory from a PK3 package
 ====================
 */
+#ifndef XRS_RUST
 static qbool PK3_GetEndOfCentralDir (const char *packfile, filedesc_t packhandle, pk3_endOfCentralDir_t *eocd)
 {
 	fs_offset_t filesize, maxsize;
@@ -824,6 +907,7 @@ static int PK3_BuildFileList (pack_t *pack, const pk3_endOfCentralDir_t *eocd)
 		Mem_Free (central_dir);
 	return pack->numfiles;
 }
+#endif // XRS_RUST
 
 
 /*
@@ -833,6 +917,7 @@ FS_LoadPackPK3
 Create a package entry associated with a PK3 file
 ====================
 */
+#ifndef XRS_RUST
 static pack_t *FS_LoadPackPK3FromFD (const char *packfile, filedesc_t packhandle, qbool silent)
 {
 	pk3_endOfCentralDir_t eocd;
@@ -886,6 +971,15 @@ static pack_t *FS_LoadPackPK3FromFD (const char *packfile, filedesc_t packhandle
 	Con_DPrintf("Added packfile %s (%i files)\n", packfile, real_nb_files);
 	return pack;
 }
+#else
+static pack_t *FS_LoadPackPK3FromFD (const char *packfile, filedesc_t packhandle, qbool silent)
+{
+	pack_t *pack = xrs_fs_loadpk3 (packfile, packhandle, silent);
+	if (!pack)
+		FILEDESC_CLOSE(packhandle);
+	return pack;
+}
+#endif // XRS_RUST
 
 static filedesc_t FS_SysOpenFiledesc(const char *filepath, const char *mode, qbool nonblocking);
 static pack_t *FS_LoadPackPK3 (const char *packfile)
@@ -905,6 +999,7 @@ PK3_GetTrueFileOffset
 Find where the true file data offset is
 ====================
 */
+#ifndef XRS_RUST
 static qbool PK3_GetTrueFileOffset (packfile_t *pfile, pack_t *pack)
 {
 	unsigned char buffer [ZIP_LOCAL_CHUNK_BASE_SIZE];
@@ -933,6 +1028,12 @@ static qbool PK3_GetTrueFileOffset (packfile_t *pfile, pack_t *pack)
 	pfile->flags |= PACKFILE_FLAG_TRUEOFFS;
 	return true;
 }
+#else
+static qbool PK3_GetTrueFileOffset (packfile_t *pfile, pack_t *pack)
+{
+	return xrs_fs_truefileoffset (pfile, pack);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -951,6 +1052,7 @@ FS_AddFileToPack
 Add a file to the list of files contained into a package
 ====================
 */
+#ifndef XRS_RUST
 static packfile_t* FS_AddFileToPack (const char* name, pack_t* pack,
 									 fs_offset_t offset, fs_offset_t packsize,
 									 fs_offset_t realsize, int flags)
@@ -995,6 +1097,7 @@ static packfile_t* FS_AddFileToPack (const char* name, pack_t* pack,
 
 	return pfile;
 }
+#endif // XRS_RUST
 
 static void FS_mkdir (const char *path)
 {
@@ -1078,6 +1181,7 @@ FS_LoadPackPAK
  *Loads the header and directory, adding the files at the beginning
  *of the list so they override previous pack files.
  */
+#ifndef XRS_RUST
 static pack_t *FS_LoadPackPAK (const char *packfile)
 {
 	dpackheader_t header;
@@ -1154,6 +1258,21 @@ static pack_t *FS_LoadPackPAK (const char *packfile)
 	Con_DPrintf("Added packfile %s (%i files)\n", packfile, numpackfiles);
 	return pack;
 }
+#else
+static pack_t *FS_LoadPackPAK (const char *packfile)
+{
+	filedesc_t packhandle;
+	pack_t *pack;
+
+	packhandle = FS_SysOpenFiledesc(packfile, "rb", false);
+	if (!FILEDESC_ISVALID(packhandle))
+		return NULL;
+	pack = xrs_fs_loadpak (packfile, packhandle);
+	if (!pack)
+		FILEDESC_CLOSE(packhandle);
+	return pack;
+}
+#endif // XRS_RUST
 
 /*
 ====================
@@ -1400,6 +1519,7 @@ static void FS_AddGameHierarchy (const char *dir)
 FS_FileExtension
 ============
 */
+#ifndef XRS_RUST
 const char *FS_FileExtension (const char *in)
 {
 	const char *separator, *backslash, *colon, *dot;
@@ -1421,6 +1541,12 @@ const char *FS_FileExtension (const char *in)
 
 	return dot + 1;
 }
+#else
+const char *FS_FileExtension (const char *in)
+{
+	return xrs_fs_fileextension (in);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -1428,6 +1554,7 @@ const char *FS_FileExtension (const char *in)
 FS_FileWithoutPath
 ============
 */
+#ifndef XRS_RUST
 const char *FS_FileWithoutPath (const char *in)
 {
 	const char *separator, *backslash, *colon;
@@ -1441,6 +1568,12 @@ const char *FS_FileWithoutPath (const char *in)
 		separator = colon;
 	return separator ? separator + 1 : in;
 }
+#else
+const char *FS_FileWithoutPath (const char *in)
+{
+	return xrs_fs_filewithoutpath (in);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -2616,6 +2749,7 @@ Return true if the path should be rejected due to one of the following:
    or are just not a good idea for a mod to be using.
 ====================
 */
+#ifndef XRS_RUST
 int FS_CheckNastyPath (const char *path, qbool isgamedir)
 {
 	// all: never allow an empty path, as for gamedir it would access the parent directory and a non-gamedir path it is just useless
@@ -2662,6 +2796,12 @@ int FS_CheckNastyPath (const char *path, qbool isgamedir)
 	// and won't do much if any harm
 	return false;
 }
+#else
+int FS_CheckNastyPath (const char *path, qbool isgamedir)
+{
+	return xrs_fs_checknastypath (path, isgamedir);
+}
+#endif // XRS_RUST
 
 /*
 ====================
@@ -2688,6 +2828,7 @@ Return the searchpath where the file was found (or NULL)
 and the file index in the package if relevant
 ====================
 */
+#ifndef XRS_RUST
 static searchpath_t *FS_FindFile (const char *name, int *index, const char **canonicalname, qbool quiet)
 {
 	searchpath_t *search;
@@ -2775,6 +2916,12 @@ static searchpath_t *FS_FindFile (const char *name, int *index, const char **can
 		*canonicalname = NULL;
 	return NULL;
 }
+#else
+static searchpath_t *FS_FindFile (const char *name, int *index, const char **canonicalname, qbool quiet)
+{
+	return xrs_fs_findfile (fs_searchpaths, name, index, canonicalname, fs_empty_files_in_pack_mark_deletions.integer != 0, !quiet && developer_extra.integer);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3064,6 +3211,7 @@ FS_Read
 Read up to "buffersize" bytes from a file
 ====================
 */
+#ifndef XRS_RUST
 fs_offset_t FS_Read (qfile_t* file, void* buffer, size_t buffersize)
 {
 	fs_offset_t count, done;
@@ -3250,6 +3398,12 @@ fs_offset_t FS_Read (qfile_t* file, void* buffer, size_t buffersize)
 
 	return done;
 }
+#else
+fs_offset_t FS_Read (qfile_t* file, void* buffer, size_t buffersize)
+{
+	return xrs_fs_read (file, buffer, buffersize);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3321,6 +3475,7 @@ FS_Getc
 Get the next character of a file
 ====================
 */
+#ifndef XRS_RUST
 int FS_Getc (qfile_t* file)
 {
 	unsigned char c;
@@ -3330,6 +3485,12 @@ int FS_Getc (qfile_t* file)
 
 	return c;
 }
+#else
+int FS_Getc (qfile_t* file)
+{
+	return xrs_fs_getc (file);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3357,6 +3518,7 @@ FS_Seek
 Move the position index in a file
 ====================
 */
+#ifndef XRS_RUST
 int FS_Seek (qfile_t* file, fs_offset_t offset, int whence)
 {
 	ztoolkit_t *ztk;
@@ -3450,6 +3612,12 @@ int FS_Seek (qfile_t* file, fs_offset_t offset, int whence)
 	Mem_Free (buffer);
 	return 0;
 }
+#else
+int FS_Seek (qfile_t* file, fs_offset_t offset, int whence)
+{
+	return xrs_fs_seek (file, offset, whence);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3609,6 +3777,7 @@ OTHERS PUBLIC FUNCTIONS
 FS_StripExtension
 ============
 */
+#ifndef XRS_RUST
 void FS_StripExtension (const char *in, char *out, size_t size_out)
 {
 	char *last = NULL;
@@ -3632,6 +3801,12 @@ void FS_StripExtension (const char *in, char *out, size_t size_out)
 	else
 		*out = 0;
 }
+#else
+void FS_StripExtension (const char *in, char *out, size_t size_out)
+{
+	xrs_fs_stripextension (in, out, size_out);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3639,6 +3814,7 @@ void FS_StripExtension (const char *in, char *out, size_t size_out)
 FS_DefaultExtension
 ==================
 */
+#ifndef XRS_RUST
 void FS_DefaultExtension (char *path, const char *extension, size_t size_path)
 {
 	const char *src;
@@ -3656,6 +3832,13 @@ void FS_DefaultExtension (char *path, const char *extension, size_t size_path)
 
 	dp_strlcat (path, extension, size_path);
 }
+#else
+void FS_DefaultExtension (char *path, const char *extension, size_t size_path)
+{
+	if (!xrs_fs_hasextension (path))
+		dp_strlcat (path, extension, size_path);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3754,6 +3937,7 @@ FS_Search
 Allocate and fill a search structure with information on matching filenames.
 ===========
 */
+#ifndef XRS_RUST
 fssearch_t *FS_Search(const char *pattern, int caseinsensitive, int quiet, const char *packfile)
 {
 	fssearch_t *search;
@@ -3960,6 +4144,12 @@ fssearch_t *FS_Search(const char *pattern, int caseinsensitive, int quiet, const
 	Mem_Free(basepath);
 	return search;
 }
+#else
+fssearch_t *FS_Search(const char *pattern, int caseinsensitive, int quiet, const char *packfile)
+{
+	return xrs_fs_search (fs_searchpaths, pattern, packfile, !quiet && developer_loading.integer);
+}
+#endif // XRS_RUST
 
 void FS_FreeSearch(fssearch_t *search)
 {
@@ -4110,6 +4300,7 @@ Look for a proof of purchase file file in the requested package
 If it is found, this file should NOT be downloaded.
 ====================
 */
+#ifndef XRS_RUST
 qbool FS_IsRegisteredQuakePack(const char *name)
 {
 	searchpath_t *search;
@@ -4155,6 +4346,17 @@ qbool FS_IsRegisteredQuakePack(const char *name)
 
 	return false;
 }
+#else
+qbool FS_IsRegisteredQuakePack(const char *name)
+{
+	searchpath_t *search;
+
+	for (search = fs_searchpaths;search;search = search->next)
+		if (search->pack && !search->pack->vpack && !strcasecmp(FS_FileWithoutPath(search->filename), name))
+			return xrs_fs_findinpack (search->pack, "gfx/pop.lmp") >= 0;
+	return false;
+}
+#endif // XRS_RUST
 
 int FS_CRCFile(const char *filename, size_t *filesizepointer)
 {
