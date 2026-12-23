@@ -61,6 +61,102 @@ cvar_t prvm_gameplayfix_div0is0 = {CF_SERVER, "prvm_gameplayfix_div0is0", "0", "
 static double prvm_reuseedicts_always_allow = 0;
 qbool prvm_runawaycheck = true;
 
+#define PRVM_KNOWNSTRINGBASE 0x40000000
+
+#ifdef XRS_RUST
+// xonotic-rs: loading, strings, lookup by name, entity text and garbage collection are in crates/xrs/src/progs/ (same
+// results); the C they replace stays below as the fallback and as the reference for its tests. The Rust never calls
+// anything that can raise an error: it returns a code, and the wrappers here call prog->error_cmd.
+#define XRS_PROGS_CHECK(e) _Static_assert(sizeof(void *) != 8 || (e), "progs layout (crates/xrs/src/sys.rs)")
+XRS_PROGS_CHECK(sizeof(prvm_vec_t) == 4 && sizeof(prvm_int_t) == 4 && sizeof(prvm_eval_t) == 12 && sizeof(qbool) == 1);
+XRS_PROGS_CHECK(sizeof(mdef_t) == 12 && offsetof(mdef_t, type) == 0 && offsetof(mdef_t, ofs) == 4 && offsetof(mdef_t, s_name) == 8);
+XRS_PROGS_CHECK(sizeof(mstatement_t) == 16 && offsetof(mstatement_t, op) == 0 && offsetof(mstatement_t, operand) == 4);
+XRS_PROGS_CHECK(sizeof(mfunction_t) == 112 && offsetof(mfunction_t, parm_start) == 4 && offsetof(mfunction_t, locals) == 8 && offsetof(mfunction_t, s_name) == 92
+	&& offsetof(mfunction_t, s_file) == 96 && offsetof(mfunction_t, numparms) == 100 && offsetof(mfunction_t, parm_size) == 104);
+XRS_PROGS_CHECK(sizeof(dprograms_t) == 60 && sizeof(dprograms_v7_t) == 92 && offsetof(dprograms_v7_t, numbodylessfuncs) == 72 && offsetof(dprograms_v7_t, numtypes) == 80
+	&& offsetof(dprograms_v7_t, blockscompressed) == 84 && offsetof(dprograms_v7_t, secondaryversion) == 88);
+XRS_PROGS_CHECK(sizeof(dstatement16_t) == 8 && sizeof(dstatement32_t) == 16 && sizeof(ddef16_t) == 8 && sizeof(ddef32_t) == 12 && sizeof(dfunction_t) == 36);
+XRS_PROGS_CHECK(sizeof(prvm_required_field_t) == 16 && offsetof(prvm_required_field_t, name) == 8);
+XRS_PROGS_CHECK(sizeof(prvm_edict_t) == 32 && offsetof(prvm_edict_t, free) == 0 && offsetof(prvm_edict_t, freetime) == 8 && offsetof(prvm_edict_t, priv) == 16
+	&& offsetof(prvm_edict_t, fields) == 24 && offsetof(prvm_edict_private_t, mark) == 0);
+XRS_PROGS_CHECK(sizeof(sizebuf_t) == 32 && offsetof(sizebuf_t, data) == 8 && offsetof(sizebuf_t, maxsize) == 16 && offsetof(sizebuf_t, cursize) == 20);
+XRS_PROGS_CHECK(offsetof(cvar_t, string) == 16 && offsetof(cvar_t, integer) == 32);
+XRS_PROGS_CHECK(offsetof(prvm_prog_t, functions) == 24 && offsetof(prvm_prog_t, strings) == 40 && offsetof(prvm_prog_t, stringssize) == 48 && offsetof(prvm_prog_t, fielddefs) == 56
+	&& offsetof(prvm_prog_t, globaldefs) == 64 && offsetof(prvm_prog_t, statements) == 72 && offsetof(prvm_prog_t, entityfields) == 80 && offsetof(prvm_prog_t, progs_version) == 88
+	&& offsetof(prvm_prog_t, progs_entityfields) == 120 && offsetof(prvm_prog_t, numstatements) == 124 && offsetof(prvm_prog_t, numglobaldefs) == 128 && offsetof(prvm_prog_t, numfielddefs) == 132
+	&& offsetof(prvm_prog_t, numfunctions) == 136 && offsetof(prvm_prog_t, numglobals) == 144 && offsetof(prvm_prog_t, statement_profile) == 168 && offsetof(prvm_prog_t, explicit_profile) == 184
+	&& offsetof(prvm_prog_t, numexplicitcoveragestatements) == 196 && offsetof(prvm_prog_t, globals) == 200 && offsetof(prvm_prog_t, maxknownstrings) == 208 && offsetof(prvm_prog_t, numknownstrings) == 212
+	&& offsetof(prvm_prog_t, firstfreeknownstring) == 216 && offsetof(prvm_prog_t, knownstrings) == 224 && offsetof(prvm_prog_t, knownstrings_flags) == 232 && offsetof(prvm_prog_t, knownstrings_origin) == 240
+	&& offsetof(prvm_prog_t, gc) == 304 && offsetof(prvm_prog_t, progs_mempool) == 328 && offsetof(prvm_prog_t, filecrc) == 107000 && offsetof(prvm_prog_t, tempstringsbuf) == 375304
+	&& offsetof(prvm_prog_t, num_edicts) == 375496 && offsetof(prvm_prog_t, max_edicts) == 375500 && offsetof(prvm_prog_t, limit_edicts) == 375504 && offsetof(prvm_prog_t, edicts) == 375512
+	&& offsetof(prvm_prog_t, edictsfields) == 375520 && offsetof(prvm_prog_t, name) == 377064 && offsetof(prvm_prog_t, leaktest_active) == 377090 && offsetof(prvm_prog_t, statestring) == 377104);
+_Static_assert(PRVM_KNOWNSTRINGBASE == 0x40000000 && KNOWNSTRINGFLAG_ENGINE == 1 && KNOWNSTRINGFLAG_GCMARK == 2 && KNOWNSTRINGFLAG_GCPRUNE == 4
+	&& VM_TEMPSTRING_MAXSIZE == 16384 && MAX_INPUTLINE == 16384 && DEF_SAVEGLOBAL == 1 << 15 && ev_pointer == 7 && PRVM_GC_RESET == 4, "progs/types.rs constants");
+_Static_assert(OP_ADDRESS == 30 && OP_STORE_FNC == 36 && OP_STOREP_FNC == 42 && OP_NOT_FNC == 48 && OP_CALL8 == 59 && OP_BITOR_F == 65 && OP_STORE_I == 113
+	&& OP_CONV_FTOI == 123 && OP_STOREP_I == 127 && OP_NE_I == 135 && OP_DIV_VF == 139 && OP_LOADA_I == 151 && OP_EQ_FI == 174 && OP_MUL_VI == 181
+	&& OP_NE_FI == 196 && OP_GSTOREP_V == 203 && OP_GLOAD_FNC == 210 && OP_GLOAD_V == 216 && OP_RSHIFT_U == 228 && OP_NUMREALOPS == 282, "progs/load.rs opcodes");
+
+/// what the Rust uses of the engine (types.rs Env)
+typedef struct xrs_progs_env_s
+{
+	char *com_token;
+	unsigned *com_token_len;
+	const cvar_t *developer_entityparsing, *developer_insane, *stringdebug, *noescapes;
+	const double *realtime;
+	void *(*alloc)(mempool_t *pool, size_t size);
+	void (*free)(void *data);
+	int (*print)(char *buffer, size_t buffersize, const char *format, ...);
+	void (*warning)(prvm_prog_t *prog, const char *format, ...);
+	fs_offset_t (*write)(qfile_t *file, const void *data, size_t datasize);
+	void (*increase_edicts)(prvm_prog_t *prog);
+	const char *(*allocation_origin)(prvm_prog_t *prog);
+	qbool (*is_edict_relevant)(prvm_prog_t *prog, prvm_edict_t *edict);
+}
+xrs_progs_env_t;
+static void *XRS_Progs_Alloc(mempool_t *pool, size_t size) { return Mem_Alloc(pool, size); }
+static void XRS_Progs_Free(void *data) { Mem_Free(data); }
+static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict);
+extern const xrs_progs_env_t xrs_progs_env;
+const xrs_progs_env_t xrs_progs_env =
+{
+	com_token, &com_token_len,
+	&developer_entityparsing, &developer_insane, &prvm_stringdebug, &sv_entfields_noescapes,
+	&host.realtime,
+	XRS_Progs_Alloc, XRS_Progs_Free, dpsnprintf, VM_Warning, FS_Write, PRVM_MEM_IncreaseEdicts, PRVM_AllocationOrigin, PRVM_IsEdictRelevant,
+};
+
+int xrs_progs_load(prvm_prog_t *prog, const char *filename, const void *data, size_t size, int numfields, const prvm_required_field_t *fields, int numglobals, const prvm_required_field_t *globals, int *arg);
+mdef_t *xrs_progs_findfield(prvm_prog_t *prog, const char *name);
+mdef_t *xrs_progs_findglobal(prvm_prog_t *prog, const char *name);
+mfunction_t *xrs_progs_findfunction(prvm_prog_t *prog, const char *name);
+mdef_t *xrs_progs_fieldatofs(prvm_prog_t *prog, unsigned ofs);
+mdef_t *xrs_progs_globalatofs(prvm_prog_t *prog, unsigned ofs);
+char *xrs_progs_valuestring(prvm_prog_t *prog, unsigned type, const prvm_eval_t *val, char *line, size_t size);
+char *xrs_progs_uglyvaluestring(prvm_prog_t *prog, unsigned type, const prvm_eval_t *val, char *line, size_t size);
+void xrs_progs_writeedict(prvm_prog_t *prog, qfile_t *f, prvm_edict_t *ed);
+void xrs_progs_writeglobals(prvm_prog_t *prog, qfile_t *f);
+int xrs_progs_parseepair(prvm_prog_t *prog, prvm_edict_t *ent, const mdef_t *key, const char *s, qbool parsebackslash, int *bad);
+int xrs_progs_parseglobals(prvm_prog_t *prog, const char *data, int *bad);
+int xrs_progs_parseedict(prvm_prog_t *prog, const char **data, prvm_edict_t *ent, qbool saveload, int *bad);
+void *xrs_progs_po_add(void *po, const char *file);
+void xrs_progs_po_translate(prvm_prog_t *prog, void *po, qbool all);
+void xrs_progs_po_dump(prvm_prog_t *prog, qfile_t *f, qbool all);
+const char *xrs_progs_getstring(prvm_prog_t *prog, int num);
+int xrs_progs_setenginestring(prvm_prog_t *prog, const char *s);
+int xrs_progs_changeenginestring(prvm_prog_t *prog, int num, const char *s, const char **old);
+int xrs_progs_settempstring(prvm_prog_t *prog, const char *s, size_t slen);
+int xrs_progs_allocstring(prvm_prog_t *prog, size_t size, char **pointer);
+int xrs_progs_freestring(prvm_prog_t *prog, int num);
+void xrs_progs_gc(prvm_prog_t *prog, int limit, qbool strings, qbool notify);
+qbool xrs_progs_leakedstrings(prvm_prog_t *prog);
+int xrs_progs_markedicts(prvm_prog_t *prog, int targetname, int target, int *bad);
+
+/// words behind the last entity's fields: the engine reads vectors at offsets a program may define as floats
+#define PRVM_FIELDS_SLACK 2
+#else
+#define PRVM_FIELDS_SLACK 0
+#endif // XRS_RUST
+
 //============================================================================
 // mempool handling
 
@@ -89,7 +185,7 @@ static void PRVM_MEM_Alloc(prvm_prog_t *prog)
 
 	// alloc edict fields
 	prog->entityfieldsarea = prog->entityfields * prog->max_edicts;
-	prog->edictsfields.fp = (prvm_vec_t *)Mem_Alloc(prog->progs_mempool, prog->entityfieldsarea * sizeof(prvm_vec_t));
+	prog->edictsfields.fp = (prvm_vec_t *)Mem_Alloc(prog->progs_mempool, (prog->entityfieldsarea + PRVM_FIELDS_SLACK) * sizeof(prvm_vec_t));
 
 	// set edict pointers
 	for(i = 0; i < prog->max_edicts; i++)
@@ -117,7 +213,7 @@ void PRVM_MEM_IncreaseEdicts(prvm_prog_t *prog)
 	prog->max_edicts = min(prog->max_edicts + 256, prog->limit_edicts);
 
 	prog->entityfieldsarea = prog->entityfields * prog->max_edicts;
-	prog->edictsfields.fp = (prvm_vec_t*)Mem_Realloc(prog->progs_mempool, (void *)prog->edictsfields.fp, prog->entityfieldsarea * sizeof(prvm_vec_t));
+	prog->edictsfields.fp = (prvm_vec_t*)Mem_Realloc(prog->progs_mempool, (void *)prog->edictsfields.fp, (prog->entityfieldsarea + PRVM_FIELDS_SLACK) * sizeof(prvm_vec_t));
 	prog->edictprivate = (void *)Mem_Realloc(prog->progs_mempool, (void *)prog->edictprivate, prog->max_edicts * prog->edictprivate_size);
 
 	//set e and v pointers
@@ -139,6 +235,10 @@ int PRVM_ED_FindFieldOffset(prvm_prog_t *prog, const char *field)
 	d = PRVM_ED_FindField(prog, field);
 	if (!d)
 		return -1;
+#ifdef XRS_RUST
+	if (d->ofs >= (unsigned)prog->entityfields)
+		return -1; // a void def may be behind the last field
+#endif
 	return d->ofs;
 }
 
@@ -148,6 +248,10 @@ int PRVM_ED_FindGlobalOffset(prvm_prog_t *prog, const char *global)
 	d = PRVM_ED_FindGlobal(prog, global);
 	if (!d)
 		return -1;
+#ifdef XRS_RUST
+	if (d->ofs >= (unsigned)prog->numglobals)
+		return -1; // a void def may be behind the last global
+#endif
 	return d->ofs;
 }
 
@@ -332,6 +436,7 @@ void PRVM_ED_Free(prvm_prog_t *prog, prvm_edict_t *ed)
 
 //===========================================================================
 
+#ifndef XRS_RUST
 /*
 ============
 PRVM_ED_GlobalAtOfs
@@ -592,6 +697,48 @@ char *PRVM_UglyValueString (prvm_prog_t *prog, etype_t type, prvm_eval_t *val, c
 
 	return line;
 }
+#else // XRS_RUST
+static mdef_t *PRVM_ED_GlobalAtOfs (prvm_prog_t *prog, unsigned int ofs)
+{
+	return xrs_progs_globalatofs(prog, ofs);
+}
+
+mdef_t *PRVM_ED_FieldAtOfs (prvm_prog_t *prog, unsigned int ofs)
+{
+	return xrs_progs_fieldatofs(prog, ofs);
+}
+
+mdef_t *PRVM_ED_FindField (prvm_prog_t *prog, const char *name)
+{
+	return xrs_progs_findfield(prog, name);
+}
+
+mdef_t *PRVM_ED_FindGlobal (prvm_prog_t *prog, const char *name)
+{
+	return xrs_progs_findglobal(prog, name);
+}
+
+prvm_eval_t *PRVM_ED_FindGlobalEval(prvm_prog_t *prog, const char *name)
+{
+	mdef_t *def = xrs_progs_findglobal(prog, name);
+	return def && def->ofs < (unsigned)prog->numglobals ? (prvm_eval_t *) &prog->globals.fp[def->ofs] : NULL;
+}
+
+mfunction_t *PRVM_ED_FindFunction (prvm_prog_t *prog, const char *name)
+{
+	return xrs_progs_findfunction(prog, name);
+}
+
+static char *PRVM_ValueString (prvm_prog_t *prog, etype_t type, prvm_eval_t *val, char *line, size_t linelength)
+{
+	return xrs_progs_valuestring(prog, type, val, line, linelength);
+}
+
+char *PRVM_UglyValueString (prvm_prog_t *prog, etype_t type, prvm_eval_t *val, char *line, size_t linelength)
+{
+	return xrs_progs_uglyvaluestring(prog, type, val, line, linelength);
+}
+#endif // XRS_RUST
 
 /*
 ============
@@ -731,6 +878,7 @@ void PRVM_ED_Print(prvm_prog_t *prog, prvm_edict_t *ed, const char *wildcard_fie
 		Con_Print(tempstring);
 }
 
+#ifndef XRS_RUST
 /*
 =============
 PRVM_ED_Write
@@ -786,6 +934,12 @@ void PRVM_ED_Write (prvm_prog_t *prog, qfile_t *f, prvm_edict_t *ed)
 
 	FS_Print(f, "}\n");
 }
+#else // XRS_RUST
+void PRVM_ED_Write (prvm_prog_t *prog, qfile_t *f, prvm_edict_t *ed)
+{
+	xrs_progs_writeedict(prog, f, ed);
+}
+#endif // XRS_RUST
 
 void PRVM_ED_PrintNum (prvm_prog_t *prog, int ent, const char *wildcard_fieldname)
 {
@@ -895,6 +1049,7 @@ FIXME: need to tag constants, doesn't really work
 ==============================================================================
 */
 
+#ifndef XRS_RUST
 /*
 =============
 PRVM_ED_WriteGlobals
@@ -1090,6 +1245,41 @@ qbool PRVM_ED_ParseEpair(prvm_prog_t *prog, prvm_edict_t *ent, mdef_t *key, cons
 	}
 	return true;
 }
+#else // XRS_RUST
+void PRVM_ED_WriteGlobals (prvm_prog_t *prog, qfile_t *f)
+{
+	xrs_progs_writeglobals(prog, f);
+}
+
+/// raises the errors of xrs_progs_parseglobals and xrs_progs_parseedict
+static void PRVM_RaiseParseError(prvm_prog_t *prog, const char *func, int error, int bad)
+{
+	switch (error)
+	{
+	case 1: prog->error_cmd("%s: EOF without closing brace", func);
+	case 2: prog->error_cmd("%s: closing brace without data", func);
+	case 3: prog->error_cmd("%s: parse error", func);
+	case 4: PRVM_EDICT_NUM_ERROR(prog, bad, __FILE__, __LINE__);
+	}
+}
+
+void PRVM_ED_ParseGlobals (prvm_prog_t *prog, const char *data)
+{
+	int bad = 0;
+	int error = xrs_progs_parseglobals(prog, data, &bad);
+	if (error)
+		PRVM_RaiseParseError(prog, "PRVM_ED_ParseGlobals", error, bad);
+}
+
+qbool PRVM_ED_ParseEpair(prvm_prog_t *prog, prvm_edict_t *ent, mdef_t *key, const char *s, qbool parsebackslash)
+{
+	int bad = 0;
+	int r = xrs_progs_parseepair(prog, ent, key, s, parsebackslash, &bad);
+	if (r < 0)
+		PRVM_EDICT_NUM_ERROR(prog, bad, __FILE__, __LINE__);
+	return r > 0;
+}
+#endif // XRS_RUST
 
 /*
 =============
@@ -1277,6 +1467,7 @@ static void PRVM_ED_EdictSet_f(cmd_state_t *cmd)
 		PRVM_ED_ParseEpair(prog, ed, key, Cmd_Argv(cmd, 4), true);
 }
 
+#ifndef XRS_RUST
 /*
 ====================
 PRVM_ED_ParseEdict
@@ -1393,6 +1584,16 @@ const char *PRVM_ED_ParseEdict (prvm_prog_t *prog, const char *data, prvm_edict_
 
 	return data;
 }
+#else // XRS_RUST
+const char *PRVM_ED_ParseEdict (prvm_prog_t *prog, const char *data, prvm_edict_t *ent, qbool saveload)
+{
+	int bad = 0;
+	int error = xrs_progs_parseedict(prog, &data, ent, saveload, &bad);
+	if (error)
+		PRVM_RaiseParseError(prog, "PRVM_ED_ParseEdict", error, bad);
+	return data;
+}
+#endif // XRS_RUST
 
 void PRVM_ED_CallPrespawnFunction(prvm_prog_t *prog, prvm_edict_t *ent)
 {
@@ -1693,6 +1894,7 @@ PRVM_ResetProg
 ===============
 */
 
+#ifndef XRS_RUST
 #define PO_HASHSIZE 16384
 typedef struct po_string_s
 {
@@ -1947,6 +2149,7 @@ static void PRVM_PO_Destroy(po_t *po)
 	}
 	Mem_Free(po);
 }
+#endif // XRS_RUST
 
 void PRVM_LeakTest(prvm_prog_t *prog);
 void PRVM_Prog_Reset(prvm_prog_t *prog)
@@ -1961,8 +2164,10 @@ void PRVM_Prog_Reset(prvm_prog_t *prog)
 		PRVM_Native_Free(prog);
 		PRVM_FieldOrder_Free(prog);
 		Mem_FreePool(&prog->progs_mempool);
+#ifndef XRS_RUST
 		if(prog->po)
 			PRVM_PO_Destroy((po_t *) prog->po);
+#endif
 	}
 	memset(prog,0,sizeof(prvm_prog_t));
 	prog->break_statement = -1;
@@ -2031,11 +2236,39 @@ PRVM_Prog_Load
 ===============
 */
 static void PRVM_UpdateBreakpoints(prvm_prog_t *prog);
+#ifdef XRS_RUST
+/// raises the errors of xrs_progs_load (load.rs LoadError)
+static void PRVM_RaiseLoadError(prvm_prog_t *prog, const char *filename, int error, int arg)
+{
+	static const char *sections[] = {"functions", "globaldefs", "fielddefs", "globals", "statements"};
+	const char *func = "PRVM_Prog_Load";
+	switch (error)
+	{
+	case 1: prog->error_cmd("%s: %s targets unknown engine", prog->name, filename);
+	case 2: prog->error_cmd("%s: %s uses unsupported features.", prog->name, filename);
+	case 3: prog->error_cmd("%s: %s has wrong version number (%i should be %i)", prog->name, filename, prog->progs_version, PROG_VERSION);
+	case 4: prog->error_cmd("%s: %s strings go past end of file", prog->name, filename);
+	case 5: prog->error_cmd("%s: %s %s go past end of file", prog->name, filename, sections[arg]);
+	case 6: prog->error_cmd("%s: out of bounds function statement (function %d) in %s", func, arg, prog->name);
+	case 7: prog->error_cmd("%s: out of bounds global index (globaldef %d) in %s", func, arg, prog->name);
+	case 8: prog->error_cmd("%s: out of bounds field index (fielddef %d) in %s", func, arg, prog->name);
+	case 9: prog->error_cmd("%s: prog->fielddefs[i].type & DEF_SAVEGLOBAL in %s", func, prog->name);
+	case 10: prog->error_cmd("%s: %s has a wrong number of entity fields (%i)", prog->name, filename, prog->progs_entityfields);
+	case 11: prog->error_cmd("%s: out of bounds IF/IFNOT (statement %d) in %s", func, arg, prog->name);
+	case 12: prog->error_cmd("%s: out of bounds GOTO (statement %d) in %s", func, arg, prog->name);
+	case 13: prog->error_cmd("%s: out of bounds global index (statement %d)", func, arg);
+	case 14: prog->error_cmd("%s: out of bounds global index (statement %d) in %s", func, arg, prog->name);
+	case 15: prog->error_cmd("%s: empty program in %s", func, prog->name);
+	default: prog->error_cmd("%s: program may fall off the edge (does not end with RETURN, GOTO or DONE) in %s", func, prog->name);
+	}
+}
+#endif
 void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data, fs_offset_t size, void CheckRequiredFuncs(prvm_prog_t *prog, const char *filename), int numrequiredfields, prvm_required_field_t *required_field, int numrequiredglobals, prvm_required_field_t *required_global)
 {
 	int i;
 	dprograms_t *dprograms;
 
+#ifndef XRS_RUST
 	dstatement16_t *instatements16;
 	dstatement32_t *instatements32;
 	ddef16_t *infielddefs16;
@@ -2046,7 +2279,6 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 	int *inglobals;
 	dfunction_t *infunctions;
 	char *instrings;
-	fs_offset_t filesize;
 	int requiredglobalspace;
 	opcode_t op;
 	int a;
@@ -2059,12 +2291,16 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 	}
 	u;
 	unsigned int d;
+	int structtype = 0;
+	bool gaddress_warned = false;
+#else
+	int error, errorarg = 0;
+#endif
+	fs_offset_t filesize;
 	char vabuf[1024];
 	char vabuf2[1024];
 	cvar_t *cvar;
-	int structtype = 0;
 	int max_safe_edicts;
-	bool gaddress_warned = false;
 
 	if (prog->loaded)
 		prog->error_cmd("%s: there is already a %s program loaded!", __func__, prog->name);
@@ -2086,6 +2322,12 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 	prog->profiletime = Sys_DirtyTime();
 	prog->starttime = host.realtime;
 
+#ifdef XRS_RUST
+	Mem_ExpandableArray_NewArray(&prog->stringbuffersarray, prog->progs_mempool, sizeof(prvm_stringbuffer_t), 64);
+	error = xrs_progs_load(prog, filename, dprograms, filesize, numrequiredfields, required_field, numrequiredglobals, required_global, &errorarg);
+	if (error)
+		PRVM_RaiseLoadError(prog, filename, error, errorarg);
+#else
 	requiredglobalspace = 0;
 	for (i = 0;i < numrequiredglobals;i++)
 		requiredglobalspace += required_global[i].type == ev_vector ? 3 : 1;
@@ -2572,6 +2814,7 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 			prog->error_cmd("%s: program may fall off the edge (does not end with RETURN, GOTO or DONE) in %s", __func__, prog->name);
 			break;
 	}
+#endif // XRS_RUST
 
 	// xonotic-rs: engine-hot entity fields in one cache line (client program only)
 	PRVM_FieldOrder_Apply(prog);
@@ -2595,6 +2838,36 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 	{
 		qbool deftrans = prog == CLVM_prog;
 		const char *realfilename = (prog != CLVM_prog ? filename : csqc_progname.string);
+#ifdef XRS_RUST
+		if(!strcmp(prvm_language.string, "dump"))
+		{
+			qfile_t *f = FS_OpenRealFile(va(vabuf, sizeof(vabuf), "%s.pot", realfilename), "w", false);
+			Con_Printf("Dumping to %s.pot\n", realfilename);
+			if(f)
+			{
+				xrs_progs_po_dump(prog, f, deftrans);
+				FS_Close(f);
+			}
+		}
+		else
+		{
+			// the common file first, so that the one of this program wins
+			void *po = NULL;
+			const char *filenames[2];
+			filenames[0] = va(vabuf2, sizeof(vabuf2), "common.%s.po", prvm_language.string);
+			filenames[1] = va(vabuf, sizeof(vabuf), "%s.%s.po", realfilename, prvm_language.string);
+			for (i = 0;i < 2;i++)
+			{
+				char *buf = (char *)FS_LoadFile(filenames[i], prog->progs_mempool, true, NULL);
+				if(!buf)
+					continue;
+				po = xrs_progs_po_add(po, buf);
+				Mem_Free(buf);
+			}
+			if(po)
+				xrs_progs_po_translate(prog, po, deftrans);
+		}
+#else
 		if(deftrans) // once we have dotranslate_ strings, ALWAYS use the opt-in method!
 		{
 			for (i=0 ; i<prog->numglobaldefs ; i++)
@@ -2662,6 +2935,7 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 				}
 			}
 		}
+#endif // XRS_RUST
 	}
 
 	for (cvar = prog->console_cmd->cvars->vars; cvar; cvar = cvar->next)
@@ -2796,6 +3070,10 @@ fail:
 	{
 		Con_Printf("%s: reducing maximum entity count to %d to avoid address overflow in %s\n", __func__, max_safe_edicts, prog->name);
 		prog->limit_edicts = max_safe_edicts;
+#ifdef XRS_RUST
+		if (prog->limit_edicts < 1 + prog->reserved_edicts)
+			PRVM_RaiseLoadError(prog, filename, 10, 0); // no room for the entities every program has
+#endif
 	}
 
 	prog->init_cmd(prog);
@@ -3325,8 +3603,7 @@ unsigned int PRVM_EDICT_NUM_ERROR(prvm_prog_t *prog, unsigned int n, const char 
 	return 0;
 }
 
-#define PRVM_KNOWNSTRINGBASE 0x40000000
-
+#ifndef XRS_RUST
 const char *PRVM_GetString(prvm_prog_t *prog, int num)
 {
 	if (num < 0)
@@ -3619,6 +3896,56 @@ static qbool PRVM_IsStringReferenced(prvm_prog_t *prog, string_t string)
 
 	return false;
 }
+#else // XRS_RUST
+const char *PRVM_GetString(prvm_prog_t *prog, int num)
+{
+	return xrs_progs_getstring(prog, num);
+}
+
+const char *PRVM_ChangeEngineString(prvm_prog_t *prog, int i, const char *s)
+{
+	const char *old = NULL;
+	switch (xrs_progs_changeenginestring(prog, i, s, &old))
+	{
+	case 1: prog->error_cmd("PRVM_ChangeEngineString: string index %i is out of bounds", (int)((unsigned)i - PRVM_KNOWNSTRINGBASE));
+	case 2: prog->error_cmd("PRVM_ChangeEngineString: string index %i is not an engine string", i - PRVM_KNOWNSTRINGBASE);
+	}
+	return old;
+}
+
+int PRVM_SetEngineString(prvm_prog_t *prog, const char *s)
+{
+	int num = xrs_progs_setenginestring(prog, s);
+	if (num < 0)
+		prog->error_cmd("PRVM_SetEngineString: s in prog->strings area");
+	return num;
+}
+
+int PRVM_SetTempString(prvm_prog_t *prog, const char *s, size_t slen)
+{
+	int num = xrs_progs_settempstring(prog, s, slen);
+	if (num < 0)
+		prog->error_cmd("PRVM_SetTempString %s: ran out of tempstring memory!  (refusing to grow tempstring buffer over 256MB, cursize %i, new tempstring size %lu)\n", prog->name, prog->tempstringsbuf.cursize, (unsigned long)slen + 1);
+	return num;
+}
+
+int PRVM_AllocString(prvm_prog_t *prog, size_t bufferlength, char **pointer)
+{
+	return xrs_progs_allocstring(prog, bufferlength, pointer);
+}
+
+void PRVM_FreeString(prvm_prog_t *prog, int num)
+{
+	switch (xrs_progs_freestring(prog, num))
+	{
+	case 1: prog->error_cmd("PRVM_FreeString %s: attempt to free a NULL string", prog->name);
+	case 2: prog->error_cmd("PRVM_FreeString %s: attempt to free a constant string", prog->name);
+	case 3: prog->error_cmd("PRVM_FreeString %s: attempt to free a non-existent or already freed string", prog->name);
+	case 4: prog->error_cmd("PRVM_FreeString %s: attempt to free a string owned by the engine", prog->name);
+	case 5: prog->error_cmd("PRVM_FreeString %s: invalid string offset %i", prog->name, num);
+	}
+}
+#endif // XRS_RUST
 
 static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict)
 {
@@ -3672,6 +3999,7 @@ static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict)
 	return false;
 }
 
+#ifndef XRS_RUST
 static qbool PRVM_IsEdictReferenced(prvm_prog_t *prog, prvm_edict_t *edict, int mark)
 {
 	int i, j;
@@ -3764,6 +4092,15 @@ static void PRVM_MarkReferencedEdicts(prvm_prog_t *prog)
 	while(found_new);
 	Con_DPrintf("leak check used %d stages to find all references\n", stage);
 }
+#else // XRS_RUST
+static void PRVM_MarkReferencedEdicts(prvm_prog_t *prog)
+{
+	int bad = 0;
+	qbool follow = prog == SVVM_prog && prvm_leaktest_follow_targetname.integer;
+	if (xrs_progs_markedicts(prog, follow ? prog->fieldoffsets.targetname : -1, follow ? prog->fieldoffsets.target : -1, &bad))
+		PRVM_EDICT_NUM_ERROR(prog, bad, __FILE__, __LINE__);
+}
+#endif // XRS_RUST
 
 void PRVM_LeakTest(prvm_prog_t *prog)
 {
@@ -3774,6 +4111,9 @@ void PRVM_LeakTest(prvm_prog_t *prog)
 		return;
 
 	// 1. Strings
+#ifdef XRS_RUST
+	leaked = xrs_progs_leakedstrings(prog);
+#else
 	for (i = 0; i < prog->numknownstrings; ++i)
 	{
 		if(prog->knownstrings[i])
@@ -3785,6 +4125,7 @@ void PRVM_LeakTest(prvm_prog_t *prog)
 			leaked = true;
 		}
 	}
+#endif
 
 	// 2. Edicts
 	PRVM_MarkReferencedEdicts(prog);
@@ -3840,6 +4181,7 @@ void PRVM_LeakTest(prvm_prog_t *prog)
 		Con_Printf("Congratulations. No leaks found.\n");
 }
 
+#ifndef XRS_RUST
 void PRVM_GarbageCollection(prvm_prog_t *prog)
 {
 	int limit = prvm_garbagecollection_scan_limit.integer * (prog == SVVM_prog ? sv.frametime : cl.realframetime);
@@ -3970,3 +4312,11 @@ void PRVM_GarbageCollection(prvm_prog_t *prog)
 //		Con_Printf("%s%s GC: reset @ %f frametime %f scan_limit per frame %i\n", prog == SVVM_prog ? "^6" : "^5", prog->name, host.realtime, prog == SVVM_prog ? sv.frametime : cl.realframetime, limit);
 	}
 }
+#else // XRS_RUST
+void PRVM_GarbageCollection(prvm_prog_t *prog)
+{
+	int limit = prvm_garbagecollection_scan_limit.integer * (prog == SVVM_prog ? sv.frametime : cl.realframetime);
+	if (prvm_garbagecollection_enable.integer)
+		xrs_progs_gc(prog, limit, prvm_garbagecollection_strings.integer != 0, prvm_garbagecollection_notify.integer != 0);
+}
+#endif // XRS_RUST
