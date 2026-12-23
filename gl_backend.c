@@ -4,6 +4,7 @@
 #ifdef XRS_RUST
 #include "r_shadow.h"
 #include "xrs_shadow.h"
+#include "xrs_glstate.h"
 #endif
 
 #define MAX_RENDERTARGETS 4
@@ -115,6 +116,7 @@ static void GLAPIENTRY GL_DebugOutputCallback(GLenum source, GLenum type, GLuint
 
 void SCR_ScreenShot_f(cmd_state_t *cmd);
 
+#ifndef XRS_RUST
 typedef struct gltextureunit_s
 {
 	int pointer_texcoord_components;
@@ -129,7 +131,9 @@ typedef struct gltextureunit_s
 	int arrayenabled;
 }
 gltextureunit_t;
+#endif
 
+#ifndef XRS_RUST
 typedef struct gl_state_s
 {
 	int cullface;
@@ -185,6 +189,93 @@ typedef struct gl_state_s
 gl_state_t;
 
 static gl_state_t gl_state;
+#else
+typedef struct gl_state_s
+{
+	// what every draw call looks at, as crates/xrs/src/glstate/arrays.rs has it
+	unsigned int arraysenabled; // bit per GLSLATTRIB_
+	int vertexbufferobject;
+	unsigned int unit;
+	int pad;
+	float color4f[4];
+	// copies of the functions the Rust calls, set by GL_Backend_SetFunctions
+	void (GLAPIENTRY *BindBuffer)(GLenum target, GLuint buffer);
+	void (GLAPIENTRY *VertexAttribPointer)(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid *pointer);
+	void (GLAPIENTRY *EnableVertexAttribArray)(GLuint index);
+	void (GLAPIENTRY *DisableVertexAttribArray)(GLuint index);
+	void (GLAPIENTRY *VertexAttrib4f)(GLuint index, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3);
+	void (GLAPIENTRY *ActiveTexture)(GLenum texture);
+	void (GLAPIENTRY *BindTexture)(GLenum target, GLuint texture);
+	r_meshbuffer_t *(*BufferData_Store)(size_t size, const void *data, r_bufferdata_type_t type, int *returnbufferoffset);
+	xrs_glarray_t arrays[XRS_NUM_GLARRAYS];
+	xrs_gltexunit_t units[MAX_TEXTUREUNITS];
+
+	int cullface;
+	int cullfaceenable;
+	int blendfunc1;
+	int blendfunc2;
+	int glblendfunc1; // what GL has: set only when blending is on
+	int glblendfunc2;
+	qbool blend;
+	GLboolean depthmask;
+	int colormask; // stored as bottom 4 bits: r g b a (3 2 1 0 order)
+	int depthtest;
+	int depthfunc;
+	float depthrange[2];
+	float polygonoffset[2];
+	qbool alphatocoverage;
+	qbool viewportknown;
+	qbool scissorknown;
+	int scissortest;
+	int viewport[4];
+	int scissor[4];
+	int lockrange_first;
+	int lockrange_count;
+	int elementbufferobject;
+	int uniformbufferobject;
+	int framebufferobject;
+	int defaultframebufferobject; // deal with platforms that use a non-zero default fbo
+
+	// GL3.2 Core requires that we have a GL_VERTEX_ARRAY_OBJECT, but... just one.
+	unsigned int defaultvao;
+
+	void *preparevertices_tempdata;
+
+	memexpandablearray_t meshbufferarray;
+
+	qbool active;
+}
+gl_state_t;
+XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, vertexbufferobject) == 4 && offsetof(gl_state_t, unit) == 8 && offsetof(gl_state_t, color4f) == 16 && offsetof(gl_state_t, BindBuffer) == 32 && offsetof(gl_state_t, VertexAttribPointer) == 40 && offsetof(gl_state_t, EnableVertexAttribArray) == 48 && offsetof(gl_state_t, DisableVertexAttribArray) == 56 && offsetof(gl_state_t, VertexAttrib4f) == 64);
+XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, ActiveTexture) == 72 && offsetof(gl_state_t, BindTexture) == 80 && offsetof(gl_state_t, BufferData_Store) == 88 && offsetof(gl_state_t, arrays) == 96 && offsetof(gl_state_t, units) == 336);
+
+static _Alignas(64) gl_state_t gl_state;
+
+/// after every memset of gl_state
+static void GL_Backend_SetFunctions(void)
+{
+	gl_state.BindBuffer = qglBindBuffer;
+	gl_state.VertexAttribPointer = qglVertexAttribPointer;
+	gl_state.EnableVertexAttribArray = qglEnableVertexAttribArray;
+	gl_state.DisableVertexAttribArray = qglDisableVertexAttribArray;
+	gl_state.VertexAttrib4f = qglVertexAttrib4f;
+	gl_state.ActiveTexture = qglActiveTexture;
+	gl_state.BindTexture = qglBindTexture;
+	gl_state.BufferData_Store = R_BufferData_Store;
+	gl_state.arraysenabled = 1 << GLSLATTRIB_POSITION;
+}
+
+/// GL_VERTEX_ATTRIB_ARRAY_POINTER of an enabled array, if GL would see a difference
+static inline void GL_SetArray(unsigned int i, int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
+{
+	const xrs_glarray_t *a = gl_state.arrays + i;
+	int bufferobject = vertexbuffer ? vertexbuffer->bufferobject : 0;
+	if (bufferobject)
+		pointer = (const void *)bufferoffset;
+	if (a->pointer != pointer || a->bufferobject != bufferobject || a->gltype != gltype || a->stride != (GLsizei)stride || a->components != components)
+		xrs_gl_setarray(&gl_state, i, components, gltype, (GLsizei)stride, bufferobject, pointer);
+}
+#endif
 
 
 /*
@@ -256,6 +347,9 @@ static void GL_Backend_ResetState(void);
 static void gl_backend_start(void)
 {
 	memset(&gl_state, 0, sizeof(gl_state));
+#ifdef XRS_RUST
+	GL_Backend_SetFunctions();
+#endif
 
 	Mem_ExpandableArray_NewArray(&gl_state.meshbufferarray, r_main_mempool, sizeof(r_meshbuffer_t), 128);
 
@@ -299,6 +393,9 @@ static void gl_backend_shutdown(void)
 	Mem_ExpandableArray_FreeArray(&gl_state.meshbufferarray);
 
 	memset(&gl_state, 0, sizeof(gl_state));
+#ifdef XRS_RUST
+	GL_Backend_SetFunctions();
+#endif
 }
 
 static void gl_backend_newmap(void)
@@ -384,6 +481,7 @@ void gl_backend_init(void)
 
 void GL_SetMirrorState(qbool state);
 
+#ifndef XRS_RUST
 void R_Viewport_TransformToScreen(const r_viewport_t *v, const vec4_t in, vec4_t out)
 {
 	vec4_t temp;
@@ -399,6 +497,12 @@ void R_Viewport_TransformToScreen(const r_viewport_t *v, const vec4_t in, vec4_t
 
 	out[2] = v->z + (out[2] * iw + 1.0f) * v->depth * 0.5f;
 }
+#else
+void R_Viewport_TransformToScreen(const r_viewport_t *v, const vec4_t in, vec4_t out)
+{
+	xrs_viewport_transformtoscreen(v, in, out);
+}
+#endif
 
 #ifndef USE_GLES2
 #define MAXFRAMELATENCY 4
@@ -616,6 +720,7 @@ qbool R_ScissorForBBox(const float *mins, const float *maxs, int *scissor)
 #endif
 
 
+#ifndef XRS_RUST
 static void R_Viewport_ApplyNearClipPlaneFloatGL(const r_viewport_t *v, float *m, float normalx, float normaly, float normalz, float dist)
 {
 	float q[4];
@@ -826,6 +931,28 @@ void R_Viewport_InitPerspectiveInfinite(r_viewport_t *v, const matrix4x4_t *came
 	Matrix4x4_FromArrayFloatGL(&v->projectmatrix, m);
 }
 
+#else
+void R_Viewport_InitOrtho(r_viewport_t *v, const matrix4x4_t *cameramatrix, int x, int y, int width, int height, float x1, float y1, float x2, float y2, float nearclip, float farclip, const float *nearplane)
+{
+	xrs_viewport_initortho(v, cameramatrix, x, y, width, height, x1, y1, x2, y2, nearclip, farclip, nearplane);
+}
+
+void R_Viewport_InitOrtho3D(r_viewport_t *v, const matrix4x4_t *cameramatrix, int x, int y, int width, int height, float frustumx, float frustumy, float nearclip, float farclip, const float *nearplane)
+{
+	xrs_viewport_initortho3d(v, cameramatrix, x, y, width, height, frustumx, frustumy, nearclip, farclip, nearplane, v_flipped.integer != 0);
+}
+
+void R_Viewport_InitPerspective(r_viewport_t *v, const matrix4x4_t *cameramatrix, int x, int y, int width, int height, float frustumx, float frustumy, float nearclip, float farclip, const float *nearplane)
+{
+	xrs_viewport_initperspective(v, cameramatrix, x, y, width, height, frustumx, frustumy, nearclip, farclip, nearplane, v_flipped.integer != 0);
+}
+
+void R_Viewport_InitPerspectiveInfinite(r_viewport_t *v, const matrix4x4_t *cameramatrix, int x, int y, int width, int height, float frustumx, float frustumy, float nearclip, const float *nearplane)
+{
+	xrs_viewport_initperspectiveinfinite(v, cameramatrix, x, y, width, height, frustumx, frustumy, nearclip, nearplane, v_flipped.integer != 0);
+}
+#endif
+
 float cubeviewmatrix[6][16] =
 {
     // standard cubemap projections
@@ -907,6 +1034,7 @@ float rectviewmatrix[6][16] =
     },
 };
 
+#ifndef XRS_RUST
 void R_Viewport_InitCubeSideView(r_viewport_t *v, const matrix4x4_t *cameramatrix, int side, int size, float nearclip, float farclip, const float *nearplane)
 {
 	matrix4x4_t tempmatrix, basematrix;
@@ -960,6 +1088,17 @@ void R_Viewport_InitRectSideView(r_viewport_t *v, const matrix4x4_t *cameramatri
 
 	Matrix4x4_FromArrayFloatGL(&v->projectmatrix, m);
 }
+#else
+void R_Viewport_InitCubeSideView(r_viewport_t *v, const matrix4x4_t *cameramatrix, int side, int size, float nearclip, float farclip, const float *nearplane)
+{
+	xrs_viewport_initcubesideview(v, cameramatrix, cubeviewmatrix[side], size, nearclip, farclip, nearplane);
+}
+
+void R_Viewport_InitRectSideView(r_viewport_t *v, const matrix4x4_t *cameramatrix, int side, int size, int border, float nearclip, float farclip, const float *nearplane, int offsetx, int offsety)
+{
+	xrs_viewport_initrectsideview(v, cameramatrix, rectviewmatrix[side], offsetx + (side & 1) * size, offsety + (side >> 1) * size, size, border, nearclip, farclip, nearplane);
+}
+#endif
 
 void R_SetViewport(const r_viewport_t *v)
 {
@@ -977,6 +1116,13 @@ void R_SetViewport(const r_viewport_t *v)
 	case RENDERPATH_GL32:
 	case RENDERPATH_GLES2:
 		CHECKGLERROR
+#ifdef XRS_RUST
+		// nothing but this function sets it
+		if (gl_state.viewportknown && gl_state.viewport[0] == v->x && gl_state.viewport[1] == v->y && gl_state.viewport[2] == v->width && gl_state.viewport[3] == v->height)
+			break;
+		gl_state.viewportknown = true;
+		Vector4Set(gl_state.viewport, v->x, v->y, v->width, v->height);
+#endif
 		qglViewport(v->x, v->y, v->width, v->height);CHECKGLERROR
 		break;
 	}
@@ -1144,8 +1290,13 @@ static void GL_Backend_ResetState(void)
 	gl_state.active = true;
 	gl_state.depthtest = true;
 	gl_state.alphatocoverage = false;
+#ifndef XRS_RUST
 	gl_state.blendfunc1 = GL_ONE;
 	gl_state.blendfunc2 = GL_ZERO;
+#else
+	gl_state.blendfunc1 = gl_state.glblendfunc1 = GL_ONE;
+	gl_state.blendfunc2 = gl_state.glblendfunc2 = GL_ZERO;
+#endif
 	gl_state.blend = false;
 	gl_state.depthmask = GL_TRUE;
 	gl_state.colormask = 15;
@@ -1221,6 +1372,7 @@ void GL_ActiveTexture(unsigned int num)
 	}
 }
 
+#ifndef XRS_RUST
 void GL_BlendFunc(int blendfunc1, int blendfunc2)
 {
 	if (gl_state.blendfunc1 != blendfunc1 || gl_state.blendfunc2 != blendfunc2)
@@ -1258,6 +1410,44 @@ void GL_BlendFunc(int blendfunc1, int blendfunc2)
 		}
 	}
 }
+#else
+void GL_BlendFunc(int blendfunc1, int blendfunc2)
+{
+	if (gl_state.blendfunc1 != blendfunc1 || gl_state.blendfunc2 != blendfunc2)
+	{
+		qbool blendenable = blendfunc1 != GL_ONE || blendfunc2 != GL_ZERO;
+		gl_state.blendfunc1 = blendfunc1;
+		gl_state.blendfunc2 = blendfunc2;
+		CHECKGLERROR
+		// the function matters only while blending is on, so GL keeps the last one through GL_ONE, GL_ZERO
+		if (blendenable && (gl_state.glblendfunc1 != blendfunc1 || gl_state.glblendfunc2 != blendfunc2))
+		{
+			gl_state.glblendfunc1 = blendfunc1;
+			gl_state.glblendfunc2 = blendfunc2;
+			if (qglBlendFuncSeparate)
+			{
+				qglBlendFuncSeparate(blendfunc1, blendfunc2, GL_ZERO, GL_ONE);CHECKGLERROR // ELUAN: Adreno 225 (and others) compositing workaround
+			}
+			else
+			{
+				qglBlendFunc(blendfunc1, blendfunc2);CHECKGLERROR
+			}
+		}
+		if (gl_state.blend != blendenable)
+		{
+			gl_state.blend = blendenable;
+			if (blendenable)
+			{
+				qglEnable(GL_BLEND);CHECKGLERROR
+			}
+			else
+			{
+				qglDisable(GL_BLEND);CHECKGLERROR
+			}
+		}
+	}
+}
+#endif
 
 void GL_DepthMask(int state)
 {
@@ -1485,6 +1675,7 @@ void GL_ColorMask(int r, int g, int b, int a)
 	}
 }
 
+#ifndef XRS_RUST
 void GL_Color(float cr, float cg, float cb, float ca)
 {
 	if (gl_state.pointer_color_enabled || gl_state.color4f[0] != cr || gl_state.color4f[1] != cg || gl_state.color4f[2] != cb || gl_state.color4f[3] != ca)
@@ -1502,6 +1693,21 @@ void GL_Color(float cr, float cg, float cb, float ca)
 		}
 	}
 }
+#else
+void GL_Color(float cr, float cg, float cb, float ca)
+{
+	// while the color array is on GL doesn't use it, and it's set again when the array is turned off
+	qbool arrayenabled = (gl_state.arraysenabled & (1 << GLSLATTRIB_COLOR)) != 0;
+	if (arrayenabled || gl_state.color4f[0] != cr || gl_state.color4f[1] != cg || gl_state.color4f[2] != cb || gl_state.color4f[3] != ca)
+	{
+		Vector4Set(gl_state.color4f, cr, cg, cb, ca);
+		if (!arrayenabled)
+		{
+			qglVertexAttrib4f(GLSLATTRIB_COLOR, cr, cg, cb, ca);CHECKGLERROR
+		}
+	}
+}
+#endif
 
 void GL_Scissor (int x, int y, int width, int height)
 {
@@ -1510,6 +1716,13 @@ void GL_Scissor (int x, int y, int width, int height)
 	case RENDERPATH_GL32:
 	case RENDERPATH_GLES2:
 		CHECKGLERROR
+#ifdef XRS_RUST
+		// nothing but this function sets it
+		if (gl_state.scissorknown && gl_state.scissor[0] == x && gl_state.scissor[1] == y && gl_state.scissor[2] == width && gl_state.scissor[3] == height)
+			break;
+		gl_state.scissorknown = true;
+		Vector4Set(gl_state.scissor, x, y, width, height);
+#endif
 		qglScissor(x, y,width,height);CHECKGLERROR
 		break;
 	}
@@ -1870,6 +2083,7 @@ void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtri
 	r_refdef.stats[r_stat_draws_elements] += numelements;
 	if (gl_paranoid.integer)
 	{
+#ifndef XRS_RUST
 		unsigned int i;
 		if (element3i)
 		{
@@ -1893,6 +2107,19 @@ void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtri
 				}
 			}
 		}
+#else
+		int bad;
+		if (element3i && (bad = xrs_gl_badelement3i(element3i, numelements, firstvertex, numvertices)) >= 0)
+		{
+			Con_Printf(CON_WARN "R_Mesh_Draw: invalid vertex index %i (outside range %i - %i) in element3i array\n", element3i[bad], firstvertex, firstvertex + numvertices);
+			return;
+		}
+		if (element3s && (bad = xrs_gl_badelement3s(element3s, numelements, firstvertex, numvertices)) >= 0)
+		{
+			Con_Printf(CON_WARN "R_Mesh_Draw: invalid vertex index %i (outside range %i - %i) in element3s array\n", element3s[bad], firstvertex, firstvertex + numvertices);
+			return;
+		}
+#endif
 	}
 	if (r_render.integer || r_refdef.draw2dstage)
 	{
@@ -2061,6 +2288,10 @@ void R_Mesh_DestroyMeshBuffer(r_meshbuffer_t *buffer)
 			gl_state.vertexbufferobject = 0;
 		if (gl_state.elementbufferobject == buffer->bufferobject)
 			gl_state.elementbufferobject = 0;
+#ifdef XRS_RUST
+		// and the arrays in it (the C goes on as if they were still set if the next buffer gets the same name)
+		xrs_gl_forgetbuffer(&gl_state, buffer->bufferobject);
+#endif
 		CHECKGLERROR
 		qglDeleteBuffers(1, (GLuint *)&buffer->bufferobject);CHECKGLERROR
 		break;
@@ -2117,6 +2348,7 @@ void GL_Mesh_ListVBOs(qbool printeach)
 
 
 
+#ifndef XRS_RUST
 void R_Mesh_VertexPointer(int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
 {
 	switch(vid.renderpath)
@@ -2255,6 +2487,67 @@ int R_Mesh_TexBound(unsigned int unitnum, int id)
 	return 0;
 }
 
+#else
+void R_Mesh_VertexPointer(int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
+{
+	if (gl_paranoid.integer && !(vertexbuffer && vertexbuffer->bufferobject))
+		Con_DPrintf(CON_WARN "Warning: no bufferobject in R_Mesh_VertexPointer(%i, %i, %i, %p, %p, %08x)", components, gltype, (int)stride, pointer, (void *)vertexbuffer, (unsigned int)bufferoffset);
+	GL_SetArray(GLSLATTRIB_POSITION, components, gltype, stride, pointer, vertexbuffer, bufferoffset);
+}
+
+void R_Mesh_ColorPointer(int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
+{
+	const unsigned int bit = 1 << GLSLATTRIB_COLOR;
+	// note: vertexbuffer may be non-NULL even if pointer is NULL, so check
+	// the pointer only.
+	if (pointer)
+	{
+		if (!(gl_state.arraysenabled & bit))
+		{
+			gl_state.arraysenabled |= bit;
+			qglEnableVertexAttribArray(GLSLATTRIB_COLOR);CHECKGLERROR
+		}
+		GL_SetArray(GLSLATTRIB_COLOR, components, gltype, stride, pointer, vertexbuffer, bufferoffset);
+	}
+	else if (gl_state.arraysenabled & bit)
+	{
+		gl_state.arraysenabled &= ~bit;
+		qglDisableVertexAttribArray(GLSLATTRIB_COLOR);CHECKGLERROR
+		// when color array is on the current color gets trashed, set it again
+		qglVertexAttrib4f(GLSLATTRIB_COLOR, gl_state.color4f[0], gl_state.color4f[1], gl_state.color4f[2], gl_state.color4f[3]);CHECKGLERROR
+	}
+}
+
+void R_Mesh_TexCoordPointer(unsigned int unitnum, int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
+{
+	const unsigned int i = unitnum + GLSLATTRIB_TEXCOORD0;
+	if (i >= XRS_NUM_GLARRAYS)
+		Sys_Error("R_Mesh_TexCoordPointer: unitnum %i > max units %i\n", unitnum, XRS_NUM_GLARRAYS - GLSLATTRIB_TEXCOORD0);
+	if (pointer)
+	{
+		if (!(gl_state.arraysenabled & (1u << i)))
+		{
+			gl_state.arraysenabled |= 1u << i;
+			qglEnableVertexAttribArray(i);CHECKGLERROR
+		}
+		GL_SetArray(i, components, gltype, stride, pointer, vertexbuffer, bufferoffset);
+	}
+	else if (gl_state.arraysenabled & (1u << i))
+	{
+		gl_state.arraysenabled &= ~(1u << i);
+		qglDisableVertexAttribArray(i);CHECKGLERROR
+	}
+}
+
+int R_Mesh_TexBound(unsigned int unitnum, int id)
+{
+	const xrs_gltexunit_t *unit = gl_state.units + unitnum;
+	if (unitnum >= MAX_TEXTUREUNITS)
+		Sys_Error("R_Mesh_TexCoordPointer: unitnum %i > max units %i\n", unitnum, MAX_TEXTUREUNITS);
+	return unit->target == id ? unit->texnum : 0;
+}
+#endif
+
 void R_Mesh_CopyToTexture(rtexture_t *tex, int tx, int ty, int sx, int sy, int width, int height)
 {
 	switch(vid.renderpath)
@@ -2268,6 +2561,7 @@ void R_Mesh_CopyToTexture(rtexture_t *tex, int tx, int ty, int sx, int sy, int w
 	}
 }
 
+#ifndef XRS_RUST
 void R_Mesh_ClearBindingsForTexture(int texnum)
 {
 	gltextureunit_t *unit;
@@ -2323,6 +2617,34 @@ void R_Mesh_TexBind(unsigned int unitnum, rtexture_t *tex)
 	unit->texture = tex;
 }
 
+#else
+void R_Mesh_ClearBindingsForTexture(int texnum)
+{
+	unsigned int unitnum;
+	// unbind the texture from any units it is bound on - this prevents accidental reuse of certain textures whose bindings can linger far too long otherwise (e.g. bouncegrid which is a 3D texture) and confuse the driver later.
+	for (unitnum = 0; unitnum < MAX_TEXTUREUNITS; unitnum++)
+		if (gl_state.units[unitnum].texnum == texnum && gl_state.units[unitnum].texture)
+			R_Mesh_TexBind(unitnum, NULL);
+}
+
+void R_Mesh_TexBind(unsigned int unitnum, rtexture_t *tex)
+{
+	xrs_gltexunit_t *unit = gl_state.units + unitnum;
+	if (unitnum >= MAX_TEXTUREUNITS)
+		Sys_Error("R_Mesh_TexBind: unitnum %i > max units %i\n", unitnum, MAX_TEXTUREUNITS);
+	if (tex)
+	{
+		// this may upload the texture
+		int texnum = R_GetTexture(tex);
+		if (unit->texnum != texnum || unit->target != tex->gltexturetypeenum)
+			xrs_gl_texbind(&gl_state, unitnum, tex->gltexturetypeenum, texnum);
+	}
+	else if (unit->texnum)
+		xrs_gl_texbind(&gl_state, unitnum, unit->target, 0);
+	unit->texture = tex;
+}
+#endif
+
 void R_Mesh_ResetTextureState(void)
 {
 #if 0
@@ -2335,6 +2657,7 @@ void R_Mesh_ResetTextureState(void)
 #endif
 }
 
+#ifndef XRS_RUST
 void R_Mesh_PrepareVertices_Vertex3f(int numvertices, const float *vertex3f, const r_meshbuffer_t *vertexbuffer, int bufferoffset)
 {
 	// upload temporary vertexbuffer for this rendering
@@ -2419,6 +2742,23 @@ void R_Mesh_PrepareVertices_Mesh_Arrays(int numvertices, const float *vertex3f, 
 	R_Mesh_TexCoordPointer(6, 4, GL_UNSIGNED_BYTE, sizeof(unsigned char[4]), NULL              , NULL                     , 0                              );
 	R_Mesh_TexCoordPointer(7, 4, GL_UNSIGNED_BYTE, sizeof(unsigned char[4]), NULL              , NULL                     , 0                              );
 }
+
+#else
+void R_Mesh_PrepareVertices_Vertex3f(int numvertices, const float *vertex3f, const r_meshbuffer_t *vertexbuffer, int bufferoffset)
+{
+	xrs_gl_preparevertices_vertex3f(&gl_state, numvertices, vertex3f, vertexbuffer, bufferoffset);
+}
+
+void R_Mesh_PrepareVertices_Generic_Arrays(int numvertices, const float *vertex3f, const float *color4f, const float *texcoord2f)
+{
+	xrs_gl_preparevertices_generic(&gl_state, numvertices, vertex3f, color4f, texcoord2f);
+}
+
+void R_Mesh_PrepareVertices_Mesh_Arrays(int numvertices, const float *vertex3f, const float *svector3f, const float *tvector3f, const float *normal3f, const float *color4f, const float *texcoordtexture2f, const float *texcoordlightmap2f)
+{
+	xrs_gl_preparevertices_mesh(&gl_state, numvertices, vertex3f, svector3f, tvector3f, normal3f, color4f, texcoordtexture2f, texcoordlightmap2f);
+}
+#endif
 
 void GL_BlendEquationSubtract(qbool negated)
 {
