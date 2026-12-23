@@ -73,6 +73,153 @@ _Static_assert(offsetof(surfmesh_t, blends) == 360, "layout crates/xrs/src/anim.
 void xrs_anim_build_transforms(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, float *bonepose, float *boneposerelative);
 void xrs_anim_md3_vertices(const model_t *model, const frameblend_t *frameblend, float *vertex3f, float *normal3f, float *svector3f, float *tvector3f);
 void xrs_anim_mdl_vertices(const model_t *model, const frameblend_t *frameblend, float *vertex3f, float *normal3f, float *svector3f, float *tvector3f);
+
+// xonotic-rs: loading, tags and traces are crates/xrs/src/modload (differential test); what they rely on:
+_Static_assert(sizeof(model_t) == 3272, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, name) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, type) == 136, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, effects) == 160, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, numframes) == 164, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, numskins) == 168, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, synctype) == 172, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, normalmins) == 176, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, normalmaxs) == 188, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, yawmins) == 200, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, yawmaxs) == 212, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, rotatedmins) == 224, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, rotatedmaxs) == 236, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, radius) == 248, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, radius2) == 252, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, skinscenes) == 256, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, animscenes) == 264, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, submodelsurfaces_start) == 272, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, submodelsurfaces_end) == 276, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, modelsurfaces_sorted) == 280, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_tags) == 488, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_tagframes) == 492, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, data_tags) == 496, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_bones) == 504, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, data_bones) == 512, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_posescale) == 520, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_poseinvscale) == 524, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_poses) == 528, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, data_poses7s) == 536, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, data_baseboneposeinverse) == 544, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_textures) == 552, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_texturesperskin) == 560, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, data_textures) == 568, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, num_surfaces) == 580, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, data_surfaces) == 592, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, surfmesh) == 608, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, modeldatatypestring) == 1008, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(model_t, AnimateVertices) == 1016, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(surfmesh_t) == 400, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, num_triangles) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_element3i) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, num_vertices) == 16, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_vertex3f) == 24, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_svector3f) == 32, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_tvector3f) == 40, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_normal3f) == 48, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_texcoordtexture2f) == 56, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_lightmapcolor4f) == 72, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_skeletalindex4ub) == 80, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_skeletalweight4ub) == 88, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_element3s) == 120, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, num_morphframes) == 284, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphmd3vertex) == 288, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphmdlvertex) == 296, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphtexvecvertex) == 304, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_morphmd2framesize6f) == 312, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, num_morphmdlframescale) == 320, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, num_morphmdlframetranslate) == 332, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, data_blendweights) == 344, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, num_blends) == 352, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, blends) == 360, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(surfmesh_t, isanimated) == 368, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(msurface_t) == 96, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(msurface_t, num_triangles) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(msurface_t, num_firsttriangle) == 4, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(msurface_t, num_vertices) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(msurface_t, num_firstvertex) == 12, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(msurface_t, texture) == 16, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(animscene_t) == 48, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(animscene_t, name) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(animscene_t, firstframe) == 32, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(animscene_t, framecount) == 36, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(animscene_t, loop) == 40, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(animscene_t, framerate) == 44, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(aliastag_t) == 112, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(aliastag_t, name) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(aliastag_t, matrixgl) == 64, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(aliasbone_t) == 72, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(aliasbone_t, name) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(aliasbone_t, flags) == 64, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(aliasbone_t, parent) == 68, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(blendweights_t) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(blendweights_t, index) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(blendweights_t, influence) == 4, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(texvecvertex_t) == 6, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(texvecvertex_t, svec) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(texvecvertex_t, tvec) == 3, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(md3vertex_t) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(md3vertex_t, origin) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(md3vertex_t, pitch) == 6, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(md3vertex_t, yaw) == 7, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(trivertx_t) == 4, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(trivertx_t, v) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(trivertx_t, lightnormalindex) == 3, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(frameblend_t) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(frameblend_t, subframe) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(frameblend_t, lerp) == 4, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(skeleton_t) == 16, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(skeleton_t, model) == 0, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(skeleton_t, relativetransforms) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(texture_t) == 1096, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(texture_t, basematerialflags) == 72, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(colboxbrushf_t) == 480, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(colboxbrushf_t, brush) == 360, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(trace_t) == 144, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(trace_t, fraction) == 8, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(trace_t, hitsupercontentsmask) == 64, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(trace_t, skipsupercontentsmask) == 68, "layout crates/xrs/src/modload relies on");
+_Static_assert(offsetof(trace_t, skipmaterialflagsmask) == 72, "layout crates/xrs/src/modload relies on");
+_Static_assert(sizeof(modtype_t) == 4 && mod_alias == 3 && sizeof(synctype_t) == 4 && ST_SYNC == 0 && ST_RAND == 1, "constants crates/xrs/src/modload relies on");
+_Static_assert(MAX_FRAMEBLENDS == 8 && ALIAS_VERSION == 6 && MD2ALIAS_VERSION == 8 && MD3VERSION == 15, "constants crates/xrs/src/modload relies on");
+_Static_assert(SUPERCONTENTS_SOLID == 1 && SUPERCONTENTS_OPAQUE == 0x1000 && MATERIALFLAGMASK_TRANSLUCENT == 0xc1a90, "constants crates/xrs/src/modload/trace.rs relies on");
+_Static_assert(alignof(max_align_t) <= 16, "alignment crates/xrs/src/modload relies on");
+#ifdef MATRIX4x4_OPENGLORIENTATION
+#error crates/xrs/src/modload relies on matrices by rows
+#endif
+qbool xrs_modload_mdl(model_t *model, const void *buffer, const void *bufferend, qbool areaweighting, unsigned char **startskins, int *totalskins);
+qbool xrs_modload_md2_header(model_t *model, const void *buffer, const void *bufferend);
+qbool xrs_modload_md2_mesh(model_t *model, const void *buffer, const void *bufferend, qbool areaweighting);
+qbool xrs_modload_md3(model_t *model, const void *buffer, const void *bufferend, qbool areaweighting);
+qbool xrs_modload_zym(model_t *model, void *buffer, const void *bufferend, qbool areaweighting);
+qbool xrs_modload_dpm(model_t *model, void *buffer, const void *bufferend, qbool areaweighting);
+qbool xrs_modload_psk(model_t *model, const void *buffer, const void *bufferend, const void *animbuffer, const void *animbufferend, const char *animname, qbool areaweighting);
+qbool xrs_modload_iqm(model_t *model, const void *buffer, const void *bufferend, qbool areaweighting);
+int xrs_modload_tagmatrix(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, matrix4x4_t *outmatrix, qbool supporttagscale);
+int xrs_modload_extendedtaginfo(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, int *parentindex, const char **tagname, matrix4x4_t *tag_localmatrix);
+int xrs_modload_tagindexforname(const model_t *model, const char *tagname);
+void xrs_modload_traceline(model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, trace_t *trace, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float impactnudge);
+// the engine's side of the loaders
+void xrs_modload_error(const char *format, ...) DP_FUNC_PRINTF(1) DP_FUNC_NORETURN;
+void xrs_modload_printf(const char *format, ...) DP_FUNC_PRINTF(1);
+void xrs_modload_dprintf(const char *format, ...) DP_FUNC_PRINTF(1);
+void *xrs_modload_alloc(qbool temporary, size_t size, size_t alignment);
+void *xrs_modload_realloc(void *data, size_t size, size_t alignment);
+void xrs_modload_free(void *data);
+void xrs_modload_strlcpy(char *dst, const char *src, size_t size, const char *function);
+void xrs_modload_setfunctions(int animate);
+void *xrs_modload_loadskinfiles(void);
+void xrs_modload_buildskins(texture_t *skin, void *skinfiles, const char *meshname, const char *shadername);
+void xrs_modload_freeskinfiles(void *skinfiles);
+void xrs_modload_sortsurfaces(void);
+void xrs_modload_validateelements(int *element3i, unsigned short *element3s, int numtriangles, int firstvertex, int numvertices);
+extern cvar_t collision_impactnudge;
+extern cvar_t collision_triangle_bevelsides;
+extern cvar_t collision_triangle_axialsides;
 #endif
 
 #ifdef SSE_POSSIBLE
@@ -269,6 +416,7 @@ void Mod_AliasInit (void)
 #endif
 }
 
+#ifndef XRS_RUST
 static int Mod_Skeletal_AddBlend(model_t *model, const blendweights_t *newweights)
 {
 	int i;
@@ -328,6 +476,7 @@ static int Mod_Skeletal_CompressBlend(model_t *model, const int *newindex, const
 	}
 	return Mod_Skeletal_AddBlend(model, &newweights);
 }
+#endif
 
 #ifndef XRS_RUST
 static void Mod_MD3_AnimateVertices(const model_t * RESTRICT model, const frameblend_t * RESTRICT frameblend, const skeleton_t *skeleton, float * RESTRICT vertex3f, float * RESTRICT normal3f, float * RESTRICT svector3f, float * RESTRICT tvector3f)
@@ -528,6 +677,7 @@ static void Mod_MDL_AnimateVertices(const model_t * RESTRICT model, const frameb
 }
 #endif
 
+#ifndef XRS_RUST
 int Mod_Alias_GetTagMatrix(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, matrix4x4_t *outmatrix)
 {
 	matrix4x4_t temp;
@@ -594,7 +744,14 @@ int Mod_Alias_GetTagMatrix(const model_t *model, const frameblend_t *frameblend,
 
 	return 0;
 }
+#else
+int Mod_Alias_GetTagMatrix(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, matrix4x4_t *outmatrix)
+{
+	return xrs_modload_tagmatrix(model, frameblend, skeleton, tagindex, outmatrix, mod_alias_supporttagscale.integer != 0);
+}
+#endif
 
+#ifndef XRS_RUST
 int Mod_Alias_GetExtendedTagInfoForIndex(const model_t *model, unsigned int skin, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, int *parentindex, const char **tagname, matrix4x4_t *tag_localmatrix)
 {
 	int blendindex;
@@ -651,12 +808,23 @@ int Mod_Alias_GetExtendedTagInfoForIndex(const model_t *model, unsigned int skin
 
 	return 2;
 }
+#else
+int Mod_Alias_GetExtendedTagInfoForIndex(const model_t *model, unsigned int skin, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, int *parentindex, const char **tagname, matrix4x4_t *tag_localmatrix)
+{
+	return xrs_modload_extendedtaginfo(model, frameblend, skeleton, tagindex, parentindex, tagname, tag_localmatrix);
+}
+#endif
 
 int Mod_Alias_GetTagIndexForName(const model_t *model, unsigned int skin, const char *tagname)
 {
 	int i;
 	if(skin >= (unsigned int)model->numskins)
 		skin = 0;
+#ifdef XRS_RUST
+	// (a few names are found faster here)
+	if (model->num_bones + model->num_tags >= 12)
+		return xrs_modload_tagindexforname(model, tagname);
+#endif
 	if (model->num_bones)
 		for (i = 0;i < model->num_bones;i++)
 			if (!strcasecmp(tagname, model->data_bones[i].name))
@@ -668,6 +836,7 @@ int Mod_Alias_GetTagIndexForName(const model_t *model, unsigned int skin, const 
 	return 0;
 }
 
+#ifndef XRS_RUST
 static void Mod_BuildBaseBonePoses(void)
 {
 	int boneindex;
@@ -821,21 +990,27 @@ static void Mod_Alias_MorphMesh_CompileFrames(void)
 		}
 	}
 }
+#endif
 
 static void Mod_MDLMD2MD3_TraceLine(model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, trace_t *trace, const vec3_t start, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
 {
+#ifndef XRS_RUST
 	int i;
 	float segmentmins[3], segmentmaxs[3];
 	msurface_t *surface;
 	float vertex3fbuf[1024 * 3];
 	float *vertex3f = vertex3fbuf;
 	float *freevertex3f = NULL;
+#endif
 	// for static cases we can just call CollisionBIH which is much faster
 	if ((frameblend == NULL || (frameblend[0].subframe == 0 && frameblend[1].lerp == 0)) && (skeleton == NULL || skeleton->relativetransforms == NULL))
 	{
 		Mod_CollisionBIH_TraceLine(model, frameblend, skeleton, trace, start, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
 		return;
 	}
+#ifdef XRS_RUST
+	xrs_modload_traceline(model, frameblend, skeleton, trace, start, end, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, collision_impactnudge.value);
+#else
 	memset(trace, 0, sizeof(*trace));
 	trace->fraction = 1;
 	trace->hitsupercontentsmask = hitsupercontentsmask;
@@ -859,6 +1034,7 @@ static void Mod_MDLMD2MD3_TraceLine(model_t *model, const frameblend_t *frameble
 		Collision_TraceLineTriangleMeshFloat(trace, start, end, surface->num_triangles, model->surfmesh.data_element3i + 3 * surface->num_firsttriangle, vertex3f, 0, NULL, SUPERCONTENTS_SOLID | (surface->texture->basematerialflags & MATERIALFLAGMASK_TRANSLUCENT ? 0 : SUPERCONTENTS_OPAQUE), 0, surface->texture, segmentmins, segmentmaxs);
 	if (freevertex3f)
 		Mem_Free(freevertex3f);
+#endif
 }
 
 static void Mod_MDLMD2MD3_TraceBox(model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, trace_t *trace, const vec3_t start, const vec3_t boxmins, const vec3_t boxmaxs, const vec3_t end, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
@@ -910,11 +1086,12 @@ static void Mod_MDLMD2MD3_TraceBox(model_t *model, const frameblend_t *frameblen
 	Collision_BrushForBox(&thisbrush_end, boxendmins, boxendmaxs, 0, 0, NULL);
 	model->AnimateVertices(model, frameblend, skeleton, vertex3f, NULL, NULL, NULL);
 	for (i = 0, surface = model->data_surfaces;i < model->num_surfaces;i++, surface++)
-		Collision_TraceBrushTriangleMeshFloat(trace, &thisbrush_start.brush, &thisbrush_end.brush, surface->num_triangles, model->surfmesh.data_element3i + 3 * surface->num_firsttriangle, vertex3f, 0, NULL, SUPERCONTENTS_SOLID | (surface->texture->basematerialflags & MATERIALFLAGMASK_TRANSLUCENT ? 0 : SUPERCONTENTS_OPAQUE), 0, surface->texture, segmentmins, segmentmaxs);
+		Collision_TraceBrushTriangleMeshFloat(trace, &thisbrush_start.brush, &thisbrush_end.brush, surface->num_triangles, model->surfmesh.data_element3i + 3 * surface->num_firsttriangle, vertex3f, 0, NULL, SUPERCONTENTS_SOLID | (surface->texture && surface->texture->basematerialflags & MATERIALFLAGMASK_TRANSLUCENT ? 0 : SUPERCONTENTS_OPAQUE), 0, surface->texture, segmentmins, segmentmaxs);
 	if (vertex3f != vertex3fbuf)
 		Mem_Free(vertex3f);
 }
 
+#ifndef XRS_RUST
 static void Mod_ConvertAliasVerts (int inverts, trivertx_t *v, trivertx_t *out, int *vertremap)
 {
 	int i, j;
@@ -991,6 +1168,7 @@ static void Mod_MDL_LoadFrames (unsigned char* datapointer, int inverts, int *ve
 		}
 	}
 }
+#endif
 
 void Mod_BuildAliasSkinsFromSkinFiles(texture_t *skin, skinfile_t *skinfile, const char *meshname, const char *shadername)
 {
@@ -1036,31 +1214,160 @@ void Mod_BuildAliasSkinsFromSkinFiles(texture_t *skin, skinfile_t *skinfile, con
 		Mod_LoadTextureFromQ3Shader(loadmodel->mempool, loadmodel->name, skin, stripbuf, true, true, (r_mipskins.integer ? TEXF_MIPMAP : 0) | TEXF_ALPHA | TEXF_PICMIP | TEXF_COMPRESS, MATERIALFLAG_WALL);
 	}
 }
+
+#ifdef XRS_RUST
+void xrs_modload_error(const char *format, ...)
+{
+	char text[MAX_INPUTLINE];
+	va_list args;
+	va_start(args, format);
+	dpvsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+	Host_Error("%s", text);
+}
+
+void xrs_modload_printf(const char *format, ...)
+{
+	char text[MAX_INPUTLINE];
+	va_list args;
+	va_start(args, format);
+	dpvsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+	Con_Print(text);
+}
+
+void xrs_modload_dprintf(const char *format, ...)
+{
+	char text[MAX_INPUTLINE];
+	va_list args;
+	if (!developer_extra.integer)
+		return;
+	va_start(args, format);
+	dpvsnprintf(text, sizeof(text), format, args);
+	va_end(args);
+	Con_DPrintf("%s", text);
+}
+
+void *xrs_modload_alloc(qbool temporary, size_t size, size_t alignment)
+{
+	return _Mem_Alloc(temporary ? tempmempool : loadmodel->mempool, NULL, size, alignment, __FILE__, __LINE__);
+}
+
+void *xrs_modload_realloc(void *data, size_t size, size_t alignment)
+{
+	return _Mem_Alloc(loadmodel->mempool, data, size, alignment, __FILE__, __LINE__);
+}
+
+void xrs_modload_free(void *data)
+{
+	Mem_Free(data);
+}
+
+void xrs_modload_strlcpy(char *dst, const char *src, size_t size, const char *function)
+{
+	dp__strlcpy(dst, src, size, function, __LINE__);
+}
+
+void xrs_modload_setfunctions(int animate)
+{
+	loadmodel->Draw = R_Mod_Draw;
+	loadmodel->DrawDepth = R_Mod_DrawDepth;
+	loadmodel->DrawDebug = R_Mod_DrawDebug;
+	loadmodel->DrawPrepass = R_Mod_DrawPrepass;
+	loadmodel->CompileShadowMap = R_Mod_CompileShadowMap;
+	loadmodel->DrawShadowMap = R_Mod_DrawShadowMap;
+	loadmodel->DrawLight = R_Mod_DrawLight;
+	loadmodel->TraceBox = Mod_MDLMD2MD3_TraceBox;
+	loadmodel->TraceLine = Mod_MDLMD2MD3_TraceLine;
+	// FIXME add TraceBrush!
+	loadmodel->PointSuperContents = NULL;
+	// (the ANIMATE_ constants of modload.rs)
+	loadmodel->AnimateVertices = animate == 0 ? Mod_MDL_AnimateVertices : animate == 1 ? Mod_MD3_AnimateVertices : Mod_Skeletal_AnimateVertices;
+}
+
+void *xrs_modload_loadskinfiles(void)
+{
+	return Mod_LoadSkinFiles();
+}
+
+void xrs_modload_buildskins(texture_t *skin, void *skinfiles, const char *meshname, const char *shadername)
+{
+	Mod_BuildAliasSkinsFromSkinFiles(skin, (skinfile_t *)skinfiles, meshname, shadername);
+}
+
+void xrs_modload_freeskinfiles(void *skinfiles)
+{
+	Mod_FreeSkinFiles((skinfile_t *)skinfiles);
+}
+
+void xrs_modload_sortsurfaces(void)
+{
+	Mod_MakeSortedSurfaces(loadmodel);
+}
+
+void xrs_modload_validateelements(int *element3i, unsigned short *element3s, int numtriangles, int firstvertex, int numvertices)
+{
+	Mod_ValidateElements(element3i, element3s, numtriangles, firstvertex, numvertices, __FILE__, __LINE__);
+}
+
+// the end of every loader
+static void Mod_Alias_MakeCollision(void)
+{
+	if(mod_alias_force_animated.string[0])
+		loadmodel->surfmesh.isanimated = mod_alias_force_animated.integer != 0;
+
+	// Always make a BIH for the first frame, we can use it where possible.
+	Mod_MakeCollisionBIH(loadmodel, true, &loadmodel->collision_bih);
+	if (!loadmodel->surfmesh.isanimated)
+	{
+		loadmodel->TraceBox = Mod_CollisionBIH_TraceBox;
+		loadmodel->TraceBrush = Mod_CollisionBIH_TraceBrush;
+		loadmodel->TraceLine = Mod_CollisionBIH_TraceLine;
+		loadmodel->TracePoint = Mod_CollisionBIH_TracePoint_Mesh;
+		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
+	}
+}
+#endif
+
 extern cvar_t r_nolerp_list;
+#ifndef XRS_RUST
 #define BOUNDI(VALUE,MIN,MAX) if (VALUE < MIN || VALUE >= MAX) Host_Error("model %s has an invalid ##VALUE (%d exceeds %d - %d)", loadmodel->name, VALUE, MIN, MAX);
 #define BOUNDF(VALUE,MIN,MAX) if (VALUE < MIN || VALUE >= MAX) Host_Error("model %s has an invalid ##VALUE (%f exceeds %f - %f)", loadmodel->name, VALUE, MIN, MAX);
+#endif
 void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 {
-	int i, j, version, totalskins, skinwidth, skinheight, groupframes, groupskins, numverts;
-	float scales, scalet, interval;
+	int i, j, totalskins, skinwidth, skinheight, groupskins;
+	float interval;
 	msurface_t *surface;
-	unsigned char *data;
 	mdl_t *pinmodel;
-	stvert_t *pinstverts;
-	dtriangle_t *pintriangles;
 	daliasskintype_t *pinskintype;
 	daliasskingroup_t *pinskingroup;
 	daliasskininterval_t *pinskinintervals;
-	daliasframetype_t *pinframetype;
-	daliasgroup_t *pinframegroup;
-	unsigned char *datapointer, *startframes, *startskins;
+	unsigned char *datapointer, *startskins;
 	char name[MAX_QPATH];
 	skinframe_t *tempskinframe;
 	animscene_t *tempskinscenes;
 	texture_t *tempaliasskins;
+	skinfile_t *skinfiles;
+#ifdef XRS_RUST
+	xrs_modload_mdl(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0, &startskins, &totalskins);
+	pinmodel = (mdl_t *)buffer;
+	skinwidth = LittleLong (pinmodel->skinwidth);
+	skinheight = LittleLong (pinmodel->skinheight);
+
+	if (strstr(r_nolerp_list.string, loadmodel->name))
+		loadmodel->nolerp = true;
+#else
+	int version, groupframes, numverts;
+	float scales, scalet;
+	unsigned char *data;
+	stvert_t *pinstverts;
+	dtriangle_t *pintriangles;
+	daliasframetype_t *pinframetype;
+	daliasgroup_t *pinframegroup;
+	unsigned char *startframes;
 	float *vertst;
 	int *vertonseam, *vertremap;
-	skinfile_t *skinfiles;
 
 	datapointer = (unsigned char *)buffer;
 	pinmodel = (mdl_t *)datapointer;
@@ -1256,6 +1563,7 @@ void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 
 	Mem_Free(vertst);
 	Mem_Free(vertremap);
+#endif
 
 	// load the skins
 	skinfiles = Mod_LoadSkinFiles();
@@ -1364,7 +1672,8 @@ void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 
 			// fix up the pointers since they are pointing at the old textures array
 			// FIXME: this is a hack!
-			for (j = 0;j < loadmodel->numskins * loadmodel->num_surfaces;j++)
+			// (groups without skins can make more skins than textures)
+			for (j = 0;j < loadmodel->numskins * loadmodel->num_surfaces && j < loadmodel->num_textures;j++)
 				loadmodel->data_textures[j].currentframe = &loadmodel->data_textures[j];
 		}
 	}
@@ -1393,14 +1702,18 @@ void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 
 void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 {
-	int i, j, hashindex, numxyz, numst, xyz, st, skinwidth, skinheight, *vertremap, version, end;
-	float iskinwidth, iskinheight;
-	unsigned char *data;
+	int i;
 	msurface_t *surface;
 	md2_t *pinmodel;
-	unsigned char *base, *datapointer;
-	md2frame_t *pinframe;
+	unsigned char *base;
 	char *inskin;
+	skinfile_t *skinfiles;
+#ifndef XRS_RUST
+	int j, hashindex, numxyz, numst, xyz, st, skinwidth, skinheight, *vertremap, version, end;
+	float iskinwidth, iskinheight;
+	unsigned char *data;
+	unsigned char *datapointer;
+	md2frame_t *pinframe;
 	md2triangle_t *intri;
 	unsigned short *inst;
 	struct md2verthash_s
@@ -1410,11 +1723,14 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 		unsigned short st;
 	}
 	*hash, **md2verthash, *md2verthashdata;
-	skinfile_t *skinfiles;
+#endif
 
 	pinmodel = (md2_t *)buffer;
 	base = (unsigned char *)buffer;
 
+#ifdef XRS_RUST
+	xrs_modload_md2_header(loadmodel, buffer, bufferend);
+#else
 	version = LittleLong (pinmodel->version);
 	if (version != MD2ALIAS_VERSION)
 		Host_Error ("%s has wrong version number (%i should be %i)",
@@ -1480,6 +1796,7 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 	loadmodel->surfmesh.data_element3i = (int *)data;data += loadmodel->surfmesh.num_triangles * sizeof(int[3]);
 
 	loadmodel->synctype = ST_RAND;
+#endif
 
 	// load the skins
 	inskin = (char *)(base + LittleLong(pinmodel->ofs_skins));
@@ -1520,6 +1837,9 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->skinscenes[i].framerate = 10;
 	}
 
+#ifdef XRS_RUST
+	xrs_modload_md2_mesh(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0);
+#else
 	// load the triangles and stvert data
 	inst = (unsigned short *)(base + LittleLong(pinmodel->ofs_st));
 	intri = (md2triangle_t *)(base + LittleLong(pinmodel->ofs_tris));
@@ -1623,6 +1943,7 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 
 	loadmodel->surfmesh.isanimated = Mod_Alias_CalculateBoundingBox();
 	Mod_Alias_MorphMesh_CompileFrames();
+#endif
 	if(mod_alias_force_animated.string[0])
 		loadmodel->surfmesh.isanimated = mod_alias_force_animated.integer != 0;
 
@@ -1645,6 +1966,7 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 	}
 }
 
+#ifndef XRS_RUST
 void Mod_IDP3_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	int i, j, k, version, meshvertices, meshtriangles;
@@ -1834,7 +2156,15 @@ void Mod_IDP3_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
 	}
 }
+#else
+void Mod_IDP3_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	if (xrs_modload_md3(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0))
+		Mod_Alias_MakeCollision();
+}
+#endif
 
+#ifndef XRS_RUST
 void Mod_ZYMOTICMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	zymtype1header_t *pinmodel, *pheader;
@@ -2229,7 +2559,15 @@ void Mod_ZYMOTICMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
 	}
 }
+#else
+void Mod_ZYMOTICMODEL_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	if (xrs_modload_zym(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0))
+		Mod_Alias_MakeCollision();
+}
+#endif
 
+#ifndef XRS_RUST
 void Mod_DARKPLACESMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	dpmheader_t *pheader;
@@ -2604,9 +2942,17 @@ void Mod_DARKPLACESMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
 	}
 }
+#else
+void Mod_DARKPLACESMODEL_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	if (xrs_modload_dpm(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0))
+		Mod_Alias_MakeCollision();
+}
+#endif
 
 // no idea why PSK/PSA files contain weird quaternions but they do...
 #define PSKQUATNEGATIONS
+#ifndef XRS_RUST
 void Mod_PSKMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	int i, j, index, version, recordsize, numrecords, meshvertices, meshtriangles;
@@ -3285,7 +3631,32 @@ void Mod_PSKMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
 	}
 }
+#else
+void Mod_PSKMODEL_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	char animname[MAX_QPATH];
+	unsigned char *animbuffer;
+	fs_offset_t filesize = 0;
 
+	if (strcmp((const char *)buffer, "ACTRHEAD"))
+		Host_Error ("Mod_PSKMODEL_Load: %s is not an Unreal Engine ActorX (.psk + .psa) model", loadmodel->name);
+
+	loadmodel->modeldatatypestring = "PSK";
+	loadmodel->type = mod_alias;
+	xrs_modload_setfunctions(2);
+	loadmodel->synctype = ST_RAND;
+
+	FS_StripExtension(loadmodel->name, animname, sizeof(animname));
+	dp_strlcat(animname, ".psa", sizeof(animname));
+	animbuffer = FS_LoadFile(animname, loadmodel->mempool, false, &filesize);
+	xrs_modload_psk(loadmodel, buffer, bufferend, animbuffer, animbuffer ? animbuffer + (int)filesize : NULL, animname, r_smoothnormals_areaweighting.integer != 0);
+	if (animbuffer)
+		Mem_Free(animbuffer);
+	Mod_Alias_MakeCollision();
+}
+#endif
+
+#ifndef XRS_RUST
 void Mod_INTERQUAKEMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	unsigned char *data;
@@ -4049,3 +4420,10 @@ void Mod_INTERQUAKEMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 	if (pose)   { Mem_Free(pose);   pose   = NULL; }
 	if (pose1)  { Mem_Free(pose1);  pose1  = NULL; }
 }
+#else
+void Mod_INTERQUAKEMODEL_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	if (xrs_modload_iqm(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0))
+		Mod_Alias_MakeCollision();
+}
+#endif
