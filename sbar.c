@@ -24,6 +24,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_collision.h"
 #include "csprogs.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: the scoreboard, the numbers and the larger pieces of the HUD are crates/xrs/src/draw2d/ (hud.rs,
+// scores.rs, info.rs); what is only a list of pictures to draw is here, and so are loading and the cvars
+#include "xrs_draw2d.h"
+#endif
+
 cachepic_t *sb_disc;
 
 #define STAT_MINUS 10 // num frame for '-' stats digit
@@ -440,27 +446,37 @@ Sbar_DrawCharacter
 Draws one solid graphics character
 ================
 */
+#ifndef XRS_RUST
 static void Sbar_DrawCharacter (int x, int y, int num)
 {
 	char vabuf[1024];
 	DrawQ_String (sbar_x + x + 4 , sbar_y + y, va(vabuf, sizeof(vabuf), "%c", num), 0, 8, 8, 1, 1, 1, sbar_alpha_fg.value, 0, NULL, true, FONT_SBAR);
 }
+#endif
 
 /*
 ================
 Sbar_DrawString
 ================
 */
+#ifndef XRS_RUST
 static void Sbar_DrawString (int x, int y, char *str)
 {
 	DrawQ_String (sbar_x + x, sbar_y + y, str, 0, 8, 8, 1, 1, 1, sbar_alpha_fg.value, 0, NULL, false, FONT_SBAR);
 }
+#endif
 
 /*
 =============
 Sbar_DrawNum
 =============
 */
+#ifdef XRS_RUST
+static void Sbar_DrawNum (int x, int y, int num, int digits, int color)
+{
+	xrs_sbar_drawnum(x, y, num, digits, color);
+}
+#else
 static void Sbar_DrawNum (int x, int y, int num, int digits, int color)
 {
 	char str[32], *ptr;
@@ -486,6 +502,7 @@ static void Sbar_DrawNum (int x, int y, int num, int digits, int color)
 		ptr++;
 	}
 }
+#endif
 
 /*
 =============
@@ -493,6 +510,12 @@ Sbar_DrawXNum
 =============
 */
 
+#ifdef XRS_RUST
+static void Sbar_DrawXNum (int x, int y, int num, int digits, int lettersize, float r, float g, float b, float a, int flags)
+{
+	xrs_sbar_drawxnum(x, y, num, digits, lettersize, r, g, b, a, flags);
+}
+#else
 static void Sbar_DrawXNum (int x, int y, int num, int digits, int lettersize, float r, float g, float b, float a, int flags)
 {
 	char str[32], *ptr;
@@ -524,16 +547,19 @@ static void Sbar_DrawXNum (int x, int y, int num, int digits, int lettersize, fl
 		ptr++;
 	}
 }
+#endif
 
 //=============================================================================
 
 
+#ifndef XRS_RUST
 static int Sbar_IsTeammatch(void)
 {
 	// currently only nexuiz uses the team score board
 	return (IS_OLDNEXUIZ_DERIVED(gamemode)
 		&& (teamplay.integer > 0));
 }
+#endif
 
 /*
 ===============
@@ -551,6 +577,12 @@ int Sbar_GetSortedPlayerIndex (int index)
 static scoreboard_t teams[MAX_SCOREBOARD];
 static int teamsort[MAX_SCOREBOARD];
 static int teamlines;
+#ifdef XRS_RUST
+void Sbar_SortFrags (void)
+{
+	xrs_sbar_sortfrags();
+}
+#else
 void Sbar_SortFrags (void)
 {
 	int i, j, k, color;
@@ -652,12 +684,19 @@ void Sbar_SortFrags (void)
 		}
 	}
 }
+#endif
 
 /*
 ===============
 Sbar_SoloScoreboard
 ===============
 */
+#ifdef XRS_RUST
+static void Sbar_SoloScoreboard (void)
+{
+	xrs_sbar_solo();
+}
+#else
 static void Sbar_SoloScoreboard (void)
 {
 #if 1
@@ -734,6 +773,7 @@ static void Sbar_SoloScoreboard (void)
 	}
 #endif
 }
+#endif
 
 /*
 ===============
@@ -780,6 +820,12 @@ static void Sbar_DrawWeapon(int nr, float fade, int active)
 Sbar_DrawInventory
 ===============
 */
+#ifdef XRS_RUST
+static void Sbar_DrawInventory (void)
+{
+	xrs_sbar_inventory();
+}
+#else
 static void Sbar_DrawInventory (void)
 {
 	int i;
@@ -923,6 +969,7 @@ static void Sbar_DrawInventory (void)
 				Sbar_DrawPic (320-32 + i*8, -16, sb_sigil[i]);
 	}
 }
+#endif
 
 //=============================================================================
 
@@ -931,6 +978,12 @@ static void Sbar_DrawInventory (void)
 Sbar_DrawFrags
 ===============
 */
+#ifdef XRS_RUST
+static void Sbar_DrawFrags (void)
+{
+	xrs_sbar_frags();
+}
+#else
 static void Sbar_DrawFrags (void)
 {
 	int i, k, l, x, f;
@@ -971,6 +1024,7 @@ static void Sbar_DrawFrags (void)
 		x += 32;
 	}
 }
+#endif
 
 //=============================================================================
 
@@ -980,6 +1034,12 @@ static void Sbar_DrawFrags (void)
 Sbar_DrawFace
 ===============
 */
+#ifdef XRS_RUST
+static void Sbar_DrawFace (void)
+{
+	xrs_sbar_face(vid_conheight.integer - SBAR_HEIGHT);
+}
+#else
 static void Sbar_DrawFace (void)
 {
 	int f;
@@ -1039,6 +1099,8 @@ static void Sbar_DrawFace (void)
 		Sbar_DrawPic (112, 0, sb_faces[f][cl.time <= cl.faceanimtime]);
 	}
 }
+#endif
+#ifndef XRS_RUST
 double topspeed = 0;
 double topspeedxy = 0;
 time_t current_time = 3;
@@ -1074,6 +1136,7 @@ static void get_showspeed_unit(int unitnumber, double *conversion_factor, const 
 			break;
 	}
 }
+#endif
 
 static double showfps_nexttime = 0, showfps_lasttime = -1;
 static double showfps_framerate = 0;
@@ -1096,6 +1159,108 @@ void Sbar_ShowFPS_Update(void)
 	showfps_framecount++;
 }
 
+#ifdef XRS_RUST
+void Sbar_ShowFPS(void)
+{
+	static xrs_sbar_topspeed_t topspeed = {{0, 0}, {0, 0}, 3};
+	xrs_sbar_info_t info;
+	char timestring[32];
+	char datestring[32];
+	char texstring[MAX_QPATH];
+	char entstring[32];
+	if (!cl_showfps.integer && !cl_showtime.integer && !cl_showdate.integer && !cl_showblur.integer && !cl_showsound.integer && !cl_showspeed.integer && !cl_showtopspeed.integer && !cl_showtex.integer)
+		return;
+	memset(&info, 0, sizeof(info));
+	info.top = &topspeed;
+	info.force = &r_draw2d_force;
+	info.framerate = showfps_framerate;
+	info.td_time = host.realtime - cls.td_starttime;
+	info.td_minfps = cls.td_onesecondminfps;
+	info.td_avgfps = cls.td_onesecondavgfps;
+	info.td_maxfps = cls.td_onesecondmaxfps;
+	info.showfps = cl_showfps.integer;
+	info.showblur = cl_showblur.integer;
+	info.showsound = cl_showsound.integer;
+	info.showspeed = cl_showspeed.integer;
+	info.showtopspeed = cl_showtopspeed.integer;
+	info.info_pos = sbar_info_pos.integer;
+	info.speed_factor = cl_showspeed_factor.value;
+	info.blur = cl.motionbluralpha;
+	VectorCopy(cl.movement_velocity, info.velocity);
+	info.sound[0] = cls.soundstats.mixedsounds;
+	info.sound[1] = cls.soundstats.totalsounds;
+	info.sound[2] = cls.soundstats.latency_milliseconds;
+	info.timedemo = cls.timedemo;
+	info.td_frames = cls.td_frames;
+	info.td_avgcount = cls.td_onesecondavgcount;
+	if (cl_showtopspeed.integer)
+		info.now = (long long)time(NULL);
+	if (cl_showtime.integer)
+	{
+		timestring[0] = 0;
+		Sys_TimeString(timestring, sizeof(timestring), cl_showtime_format.string);
+		info.time_text = timestring;
+	}
+	if (cl_showdate.integer)
+	{
+		datestring[0] = 0;
+		Sys_TimeString(datestring, sizeof(datestring), cl_showdate_format.string);
+		info.date_text = datestring;
+	}
+	if (cl_showtex.integer)
+	{
+		vec3_t org;
+		vec3_t dest;
+		vec3_t temp;
+		trace_t svtrace, cltrace;
+		int hitnetentity = -1;
+
+		Matrix4x4_OriginFromMatrix(&r_refdef.view.matrix, org);
+		VectorSet(temp, 65536, 0, 0);
+		Matrix4x4_Transform(&r_refdef.view.matrix, temp, dest);
+		// clear the traces as we may or may not fill them out, and mark them with an invalid fraction so we know if we did
+		memset(&svtrace, 0, sizeof(svtrace));
+		memset(&cltrace, 0, sizeof(cltrace));
+		svtrace.fraction = 2.0;
+		cltrace.fraction = 2.0;
+		// ray hits models (even animated ones) and ignores translucent materials
+		if (sv.active)
+			svtrace = SV_TraceLine(org, dest, MOVE_HITMODEL, NULL, SUPERCONTENTS_SOLID, 0, MATERIALFLAGMASK_TRANSLUCENT, collision_extendmovelength.value);
+		cltrace = CL_TraceLine(org, dest, MOVE_HITMODEL, NULL, SUPERCONTENTS_SOLID, 0, MATERIALFLAGMASK_TRANSLUCENT, collision_extendmovelength.value, true, false, &hitnetentity, true, true);
+		if (cltrace.hittexture)
+			dp_strlcpy(texstring, cltrace.hittexture->name, sizeof(texstring));
+		else
+			dp_strlcpy(texstring, "(no texture hit)", sizeof(texstring));
+		if (svtrace.fraction < cltrace.fraction)
+		{
+			if (svtrace.ent != NULL)
+			{
+				prvm_prog_t *prog = SVVM_prog;
+				dpsnprintf(entstring, sizeof(entstring), "server entity %i", (int)PRVM_EDICT_TO_PROG(svtrace.ent));
+			}
+			else
+				dp_strlcpy(entstring, "(no entity hit)", sizeof(entstring));
+		}
+		else
+		{
+			if (cltrace.ent != NULL)
+			{
+				prvm_prog_t *prog = CLVM_prog;
+				dpsnprintf(entstring, sizeof(entstring), "client entity %i", (int)PRVM_EDICT_TO_PROG(cltrace.ent));
+			}
+			else if (hitnetentity > 0)
+				dpsnprintf(entstring, sizeof(entstring), "network entity %i", hitnetentity);
+			else if (hitnetentity == 0)
+				dp_strlcpy(entstring, "world entity", sizeof(entstring));
+			else
+				dp_strlcpy(entstring, "(no entity hit)", sizeof(entstring));
+		}
+		info.texture_text = texstring;
+		info.entity_text = entstring;
+	}
+	xrs_sbar_showfps(&info);
+}
+#else
 void Sbar_ShowFPS(void)
 {
 	float fps_x, fps_y, fps_scalex, fps_scaley, fps_strings = 0;
@@ -1340,7 +1505,15 @@ void Sbar_ShowFPS(void)
 		}
 	}
 }
+#endif
 
+#ifdef XRS_RUST
+static void Sbar_DrawGauge(float x, float y, cachepic_t *pic, float width, float height, float rangey, float rangeheight, float c1, float c2, float c1r, float c1g, float c1b, float c1a, float c2r, float c2g, float c2b, float c2a, float c3r, float c3g, float c3b, float c3a, int drawflags)
+{
+	const float colors[3][4] = {{c1r, c1g, c1b, c1a}, {c2r, c2g, c2b, c2a}, {c3r, c3g, c3b, c3a}};
+	xrs_sbar_gauge(x, y, pic, width, height, rangey, rangeheight, c1, c2, colors, drawflags);
+}
+#else
 static void Sbar_DrawGauge(float x, float y, cachepic_t *pic, float width, float height, float rangey, float rangeheight, float c1, float c2, float c1r, float c1g, float c1b, float c1a, float c2r, float c2g, float c2b, float c2a, float c3r, float c3g, float c3b, float c3a, int drawflags)
 {
 	float r[5];
@@ -1360,6 +1533,7 @@ static void Sbar_DrawGauge(float x, float y, cachepic_t *pic, float width, float
 	if (r[4] > r[3])
 		DrawQ_SuperPic(x, y + r[3], pic, width, (r[4] - r[3]), 0,(r[3] / height), c3r,c3g,c3b,c3a, 1,(r[3] / height), c3r,c3g,c3b,c3a, 0,(r[4] / height), c3r,c3g,c3b,c3a, 1,(r[4] / height), c3r,c3g,c3b,c3a, drawflags);
 }
+#endif
 
 /*
 ===============
@@ -1793,6 +1967,7 @@ Sbar_DeathmatchOverlay
 
 ==================
 */
+#ifndef XRS_RUST
 static float Sbar_PrintScoreboardItem(scoreboard_t *s, float x, float y)
 {
 	int minutes;
@@ -1862,11 +2037,14 @@ static float Sbar_PrintScoreboardItem(scoreboard_t *s, float x, float y)
 	}
 	return 8;
 }
+#endif
 
 void Sbar_DeathmatchOverlay (void)
 {
+#ifndef XRS_RUST
 	int i, y, xmin, xmax, ymin, ymax;
 	char vabuf[1024];
+#endif
 
 	// request new ping times every two second
 	if (cl.last_ping_request < host.realtime - 2 && cls.netcon)
@@ -1903,6 +2081,9 @@ void Sbar_DeathmatchOverlay (void)
 		}
 	}
 
+#ifdef XRS_RUST
+	xrs_sbar_scoreboard(Draw_GetPicWidth(sb_ranking));
+#else
 	// scores
 	Sbar_SortFrags ();
 
@@ -1942,6 +2123,7 @@ void Sbar_DeathmatchOverlay (void)
 
 	for (i = 0;i < scoreboardlines && y < vid_conheight.integer;i++)
 		y += (int)Sbar_PrintScoreboardItem(cl.scores + fragsort[i], xmin, y);
+#endif
 }
 
 /*
@@ -1950,6 +2132,12 @@ Sbar_MiniDeathmatchOverlay
 
 ==================
 */
+#ifdef XRS_RUST
+void Sbar_MiniDeathmatchOverlay (int x, int y)
+{
+	xrs_sbar_miniscoreboard(x, y);
+}
+#else
 void Sbar_MiniDeathmatchOverlay (int x, int y)
 {
 	int i, j, numlines, range_begin, range_end, myteam, teamsep;
@@ -2027,7 +2215,9 @@ void Sbar_MiniDeathmatchOverlay (int x, int y)
 			y += (int)Sbar_PrintScoreboardItem(cl.scores + fragsort[i], x, y);
 	}
 }
+#endif
 
+#ifndef XRS_RUST
 static int Sbar_TeamColorCompare(const void *t1_, const void *t2_)
 {
 	static int const sortorder[16] =
@@ -2055,7 +2245,14 @@ static int Sbar_TeamColorCompare(const void *t1_, const void *t2_)
 	int tc2 = sortorder[t2->colors & 15];
 	return tc1 - tc2;
 }
+#endif
 
+#ifdef XRS_RUST
+void Sbar_Score (int margin)
+{
+	xrs_sbar_score(margin);
+}
+#else
 void Sbar_Score (int margin)
 {
 	int i, me, score, otherleader, place, distribution, minutes, seconds;
@@ -2195,6 +2392,7 @@ void Sbar_Score (int margin)
 	sbar_x = sbar_x_save;
 	sbar_y = sbar_y_save;
 }
+#endif
 
 /*
 ==================
@@ -2265,3 +2463,26 @@ void Sbar_FinaleOverlay (void)
 	DrawQ_Pic((vid_conwidth.integer - Draw_GetPicWidth(sb_finale))/2, 16, sb_finale, 0, 0, 1, 1, 1, 1 * sbar_alpha_fg.value, 0);
 }
 
+#ifdef XRS_RUST
+_Static_assert(MAX_SCOREBOARD == 255 && STAT_HEALTH == 0 && STAT_SHELLS == 6 && STAT_ACTIVEWEAPON == 10 && STAT_TOTALSECRETS == 11 && STAT_TOTALMONSTERS == 12 && STAT_SECRETS == 13 && STAT_MONSTERS == 14 && STAT_ITEMS == 15 && STAT_TIMELIMIT == 236, "constants (xrs draw2d/hud.rs)");
+_Static_assert(GAME_HIPNOTIC == 1 && GAME_ROGUE == 2 && GAME_QUOTH == 3 && GAME_NEXUIZ == 5 && GAME_TRANSFUSION == 7 && GAME_VORETOURNAMENT == 32 && PROTOCOL_QUAKEWORLD == 12 && sizeof(gamemode_t) == 4 && sizeof(protocolversion_t) == 4, "enums (xrs draw2d/hud.rs, scores.rs)");
+_Static_assert(IT_SHOTGUN == 1 && IT_INVISIBILITY == 1 << 19 && IT_INVULNERABILITY == 1 << 20 && IT_QUAD == 1 << 22 && RIT_LAVA_NAILGUN == 4096 && HIT_PROXIMITY_GUN == 1 << 16, "items (xrs draw2d/hud.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_sbar_info_t) == 168 && sizeof(xrs_sbar_topspeed_t) == 40), "xrs_sbar_info_t layout (xrs draw2d/info.rs)");
+_Static_assert(sizeof(scoreboard_t) == 1576 && offsetof(scoreboard_t, frags) == 128 && offsetof(scoreboard_t, qw_team) == 1440, "scoreboard_t layout (xrs sys.rs)");
+
+const xrs_sbar_env_t xrs_sbar_env =
+{
+	&cl, &gamemode, &cls.protocol, &teamplay.integer,
+	&vid_conwidth, &vid_conheight, &sbar_alpha_fg, &sbar_alpha_bg, &sbar_miniscoreboard_size, &sbar_scorerank, &sbar_gametime,
+	&sbar_x, &sbar_y,
+	&fragsort, &scoreboardlines, &teams, &teamsort, &teamlines,
+	&palette_rgb_pantsscoreboard, &palette_rgb_shirtscoreboard,
+	&dp_fonts.f,
+	&sb_nums, &sb_weapons, &sb_items, &sb_sigil, &sb_faces,
+	&sb_face_invis, &sb_face_quad, &sb_face_invuln, &sb_face_invis_invuln,
+	&sb_ibar, &sb_colon, &sb_ranking,
+	&rsb_invbar, &rsb_weapons, &rsb_items, &rsb_teambord,
+	&hsb_weapons, &hsb_items, &hipweapons,
+	DrawQ_Pic, DrawQ_Fill, DrawQ_SuperPic, DrawQ_String, DrawQ_TextWidth, Draw_IsPicLoaded, dpsnprintf
+};
+#endif
