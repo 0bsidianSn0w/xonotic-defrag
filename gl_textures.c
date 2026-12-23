@@ -23,6 +23,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "image.h"
 #include "jpeg.h"
 #include "image_png.h"
+#ifdef XRS_RUST
+#include "xrs_glstate.h"
+#endif
 
 cvar_t gl_max_size = {CF_CLIENT | CF_ARCHIVE, "gl_max_size", "2048", "maximum allowed texture size, can be used to reduce video memory usage, limited by hardware capabilities (typically 2048, 4096, or 8192)"};
 cvar_t gl_max_lightmapsize = {CF_CLIENT | CF_ARCHIVE, "gl_max_lightmapsize", "512", "maximum allowed texture size for lightmap textures, use larger values to improve rendering speed, as long as there is enough video memory available (setting it too high for the hardware will cause very bad performance)"};
@@ -77,6 +80,7 @@ typedef struct textypeinfo_s
 }
 textypeinfo_t;
 
+#ifndef XRS_RUST // else in crates/xrs/src/glstate/textype.rs
 #ifdef USE_GLES2
 
 // we use these internally even if we never deliver such data to the driver
@@ -150,6 +154,7 @@ static textypeinfo_t textype_sRGB_dxt1                   = {"sRGB_dxt1",        
 static textypeinfo_t textype_sRGB_dxt1a                  = {"sRGB_dxt1a",               TEXTYPE_DXT1A         ,  4,  0,  0.5f, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT, 0                 , 0                };
 static textypeinfo_t textype_sRGB_dxt3                   = {"sRGB_dxt3",                TEXTYPE_DXT3          ,  4,  0,  1.0f, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT, 0                 , 0                };
 static textypeinfo_t textype_sRGB_dxt5                   = {"sRGB_dxt5",                TEXTYPE_DXT5          ,  4,  0,  1.0f, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 0                 , 0                };
+#endif
 #endif
 
 typedef enum gltexturetype_e
@@ -233,8 +238,21 @@ typedef struct gltexture_s
 	int glinternalformat;
 	// GL_UNSIGNED_BYTE or GL_UNSIGNED_INT or GL_UNSIGNED_SHORT or GL_FLOAT
 	int gltype;
+#ifdef XRS_RUST
+	// what points here in the pool's chain
+	struct gltexture_s **link;
+	// the parameters set in GL: GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, anisotropy
+	qbool paramsknown;
+	int params[3];
+#endif
 }
 gltexture_t;
+#ifdef XRS_RUST
+XRS_GLSTATE_LAYOUT(sizeof(textypeinfo_t) == 40 && offsetof(textypeinfo_t, textype) == 8 && offsetof(textypeinfo_t, inputbytesperpixel) == 12 && offsetof(textypeinfo_t, glinternalbytesperpixel) == 20 && offsetof(textypeinfo_t, glinternalformat) == 24 && offsetof(textypeinfo_t, gltype) == 32);
+XRS_GLSTATE_LAYOUT(sizeof(gltexture_t) == 376 && offsetof(gltexture_t, dirty) == 8 && offsetof(gltexture_t, gltexturetypeenum) == 12 && offsetof(gltexture_t, bufferpixels) == 32 && offsetof(gltexture_t, modified_mins) == 40 && offsetof(gltexture_t, modified_maxs) == 52 && offsetof(gltexture_t, buffermodified) == 64 && offsetof(gltexture_t, chain) == 80 && offsetof(gltexture_t, inputwidth) == 248);
+XRS_GLSTATE_LAYOUT(offsetof(gltexture_t, flags) == 276 && offsetof(gltexture_t, miplevel) == 280 && offsetof(gltexture_t, textype) == 288 && offsetof(gltexture_t, texturetype) == 296 && offsetof(gltexture_t, palette) == 304 && offsetof(gltexture_t, tilewidth) == 312 && offsetof(gltexture_t, tiledepth) == 320 && offsetof(gltexture_t, sides) == 324 && offsetof(gltexture_t, bytesperpixel) == 332 && offsetof(gltexture_t, link) == 352);
+_Static_assert(GLTEXTURETYPE_2D == 0 && GLTEXTURETYPE_3D == 1 && GLTEXTURETYPE_CUBEMAP == 2, "constants crates/xrs/src/glstate relies on");
+#endif
 
 #define TEXTUREPOOL_SENTINEL 0xC0DEDBAD
 
@@ -252,6 +270,7 @@ static unsigned char *resizebuffer = NULL, *colorconvertbuffer;
 static int resizebuffersize = 0;
 static const unsigned char *texturebuffer;
 
+#ifndef XRS_RUST
 static textypeinfo_t *R_GetTexTypeInfo(textype_t textype, int flags)
 {
 	switch(textype)
@@ -307,6 +326,15 @@ static textypeinfo_t *R_GetTexTypeInfo(textype_t textype, int flags)
 	}
 	return NULL;
 }
+#else
+static textypeinfo_t *R_GetTexTypeInfo(textype_t textype, int flags)
+{
+	const textypeinfo_t *info = xrs_tex_typeinfo(textype, flags, vid.support.ext_texture_compression_s3tc);
+	if (!info)
+		Host_Error("R_GetTexTypeInfo: unknown texture format %i with flags %x", (int)textype, flags);
+	return (textypeinfo_t *)info;
+}
+#endif
 
 // dynamic texture code [11/22/2007 Black]
 void R_MarkDirtyTexture(rtexture_t *rt) {
@@ -350,16 +378,24 @@ void R_PurgeTexture(rtexture_t *rt)
 
 void R_FreeTexture(rtexture_t *rt)
 {
+#ifndef XRS_RUST
 	gltexture_t *glt, **gltpointer;
+#else
+	gltexture_t *glt;
+#endif
 
 	glt = (gltexture_t *)rt;
 	if (glt == NULL)
 		Host_Error("R_FreeTexture: texture == NULL");
 
+#ifndef XRS_RUST
 	for (gltpointer = &glt->pool->gltchain;*gltpointer && *gltpointer != glt;gltpointer = &(*gltpointer)->chain);
 	if (*gltpointer == glt)
 		*gltpointer = glt->chain;
 	else
+#else
+	if (!xrs_tex_unlink(glt))
+#endif
 		Host_Error("R_FreeTexture: texture \"%s\" not linked in pool", glt->identifier);
 
 	R_Mesh_ClearBindingsForTexture(glt->texnum);
@@ -383,6 +419,11 @@ void R_FreeTexture(rtexture_t *rt)
 
 	if (glt->inputtexels)
 		Mem_Free(glt->inputtexels);
+#ifdef XRS_RUST
+	// the C leaks this until the renderer shuts down
+	if (glt->bufferpixels)
+		Mem_Free(glt->bufferpixels);
+#endif
 	Mem_ExpandableArray_FreeRecord(&texturearray, glt);
 }
 
@@ -489,6 +530,9 @@ static void GL_TextureMode_f(cmd_state_t *cmd)
 				// only update already uploaded images
 				if (glt->texnum && (gl_filter_force || !(glt->flags & (TEXF_FORCENEAREST | TEXF_FORCELINEAR))))
 				{
+#ifdef XRS_RUST
+					glt->paramsknown = false;
+#endif
 					oldbindtexnum = R_Mesh_TexBound(0, gltexturetypeenums[glt->texturetype]);
 					qglBindTexture(gltexturetypeenums[glt->texturetype], glt->texnum);CHECKGLERROR
 					if (glt->flags & TEXF_MIPMAP)
@@ -508,6 +552,7 @@ static void GL_TextureMode_f(cmd_state_t *cmd)
 	}
 }
 
+#ifndef XRS_RUST
 static void GL_Texture_CalcImageSize(int texturetype, int flags, int miplevel, int inwidth, int inheight, int indepth, int *outwidth, int *outheight, int *outdepth, int *outmiplevels)
 {
 	int picmip = 0, maxsize = 0, width2 = 1, height2 = 1, depth2 = 1, miplevels = 1;
@@ -578,6 +623,30 @@ static int R_CalcTexelDataSize (gltexture_t *glt)
 
 	return (int)(size * glt->textype->glinternalbytesperpixel) * glt->sides;
 }
+#else
+static xrs_texlimits_t R_TextureLimits(void)
+{
+	xrs_texlimits_t l = {{vid.maxtexturesize_2d, vid.maxtexturesize_3d, vid.maxtexturesize_cubemap}, gl_max_size.integer};
+	return l;
+}
+
+static void GL_Texture_CalcImageSize(int texturetype, int flags, int miplevel, int inwidth, int inheight, int indepth, int *outwidth, int *outheight, int *outdepth, int *outmiplevels)
+{
+	xrs_texlimits_t l = R_TextureLimits();
+	int out[4];
+	xrs_tex_imagesize(&l, texturetype, flags, miplevel, inwidth, inheight, indepth, out);
+	*outwidth = out[0];
+	*outheight = out[1];
+	*outdepth = out[2];
+	*outmiplevels = out[3];
+}
+
+static int R_CalcTexelDataSize(gltexture_t *glt)
+{
+	xrs_texlimits_t l = R_TextureLimits();
+	return xrs_tex_texeldatasize(&l, glt);
+}
+#endif
 
 void R_TextureStats_Print(qbool printeach, qbool printpool, qbool printtotal)
 {
@@ -631,8 +700,16 @@ static void R_TextureStats_f(cmd_state_t *cmd)
 	R_TextureStats_Print(true, true, true);
 }
 
+#ifdef XRS_RUST
+/// GL_TEXTURE_COMPRESSION_HINT as set in this context, 0 if not yet
+static int r_texturecompressionhint;
+#endif
+
 static void r_textures_start(void)
 {
+#ifdef XRS_RUST
+	r_texturecompressionhint = 0;
+#endif
 	switch(vid.renderpath)
 	{
 	case RENDERPATH_GL32:
@@ -803,6 +880,9 @@ void R_Textures_Frame (void)
 					// only update already uploaded images
 					if (glt->texnum && (glt->flags & TEXF_MIPMAP) == TEXF_MIPMAP)
 					{
+#ifdef XRS_RUST
+						glt->paramsknown = false;
+#endif
 						oldbindtexnum = R_Mesh_TexBound(0, gltexturetypeenums[glt->texturetype]);
 
 						qglBindTexture(gltexturetypeenums[glt->texturetype], glt->texnum);CHECKGLERROR
@@ -834,6 +914,7 @@ static void R_MakeResizeBufferBigger(int size)
 	}
 }
 
+#ifndef XRS_RUST
 static void GL_SetupTextureParameters(int flags, textype_t textype, int texturetype)
 {
 	int textureenum = gltexturetypeenums[texturetype];
@@ -924,6 +1005,66 @@ static void GL_SetupTextureParameters(int flags, textype_t textype, int texturet
 
 	CHECKGLERROR
 }
+#else
+static void GL_SetupTextureParameters(gltexture_t *glt)
+{
+	int textureenum = gltexturetypeenums[glt->texturetype];
+	int params[3] = {0, 0, 0};
+
+#ifdef GL_TEXTURE_MAX_ANISOTROPY_EXT
+	if (vid.support.ext_texture_filter_anisotropic && (glt->flags & TEXF_MIPMAP))
+	{
+		params[2] = bound(1, gl_texture_anisotropy.integer, (int)vid.max_anisotropy);
+		if (gl_texture_anisotropy.integer != params[2])
+			Cvar_SetValueQuick(&gl_texture_anisotropy, params[2]);
+	}
+#endif
+	xrs_tex_filters(glt->flags, gl_filter_force, gl_filter_min, gl_filter_mag, params);
+	// they stay with the texture, so a texture that is only uploaded again has them
+	if (glt->paramsknown && !memcmp(params, glt->params, sizeof(params)))
+		return;
+
+	CHECKGLERROR
+#ifdef GL_TEXTURE_MAX_ANISOTROPY_EXT
+	if (params[2])
+	{
+		qglTexParameteri(textureenum, GL_TEXTURE_MAX_ANISOTROPY_EXT, params[2]);CHECKGLERROR
+	}
+#endif
+	qglTexParameteri(textureenum, GL_TEXTURE_MIN_FILTER, params[0]);CHECKGLERROR
+	qglTexParameteri(textureenum, GL_TEXTURE_MAG_FILTER, params[1]);CHECKGLERROR
+	if (!glt->paramsknown)
+	{
+		// these depend only on what the texture was made with
+		int wrapmode = (glt->flags & TEXF_CLAMP) ? GL_CLAMP_TO_EDGE : GL_REPEAT;
+		qglTexParameteri(textureenum, GL_TEXTURE_WRAP_S, wrapmode);CHECKGLERROR
+		qglTexParameteri(textureenum, GL_TEXTURE_WRAP_T, wrapmode);CHECKGLERROR
+#ifdef GL_TEXTURE_WRAP_R
+		if (gltexturetypedimensions[glt->texturetype] >= 3)
+		{
+			qglTexParameteri(textureenum, GL_TEXTURE_WRAP_R, wrapmode);CHECKGLERROR
+		}
+#endif
+		switch(glt->textype->textype)
+		{
+		case TEXTYPE_SHADOWMAP16_COMP:
+		case TEXTYPE_SHADOWMAP24_COMP:
+			qglTexParameteri(textureenum, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);CHECKGLERROR
+			qglTexParameteri(textureenum, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);CHECKGLERROR
+			break;
+		case TEXTYPE_SHADOWMAP16_RAW:
+		case TEXTYPE_SHADOWMAP24_RAW:
+			qglTexParameteri(textureenum, GL_TEXTURE_COMPARE_MODE, GL_NONE);CHECKGLERROR
+			qglTexParameteri(textureenum, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);CHECKGLERROR
+			break;
+		default:
+			break;
+		}
+	}
+	memcpy(glt->params, params, sizeof(params));
+	glt->paramsknown = true;
+}
+#endif
 
 static void R_UploadPartialTexture(gltexture_t *glt, const unsigned char *data, int fragx, int fragy, int fragz, int fragwidth, int fragheight, int fragdepth)
 {
@@ -962,6 +1103,7 @@ static void R_UploadPartialTexture(gltexture_t *glt, const unsigned char *data, 
 	}
 }
 
+#ifndef XRS_RUST
 static void R_UploadFullTexture(gltexture_t *glt, const unsigned char *data)
 {
 	int i, mip = 0, width, height, depth;
@@ -1122,10 +1264,64 @@ static void R_UploadFullTexture(gltexture_t *glt, const unsigned char *data)
 		break;
 	}
 }
+#else
+/// glTexImage for xrs_tex_uploadfull
+static void R_UploadImage(gltexture_t *glt, int side, int level, int width, int height, int depth, const void *pixels)
+{
+	switch(glt->texturetype)
+	{
+	case GLTEXTURETYPE_2D:
+		qglTexImage2D(GL_TEXTURE_2D, level, glt->glinternalformat, width, height, 0, glt->glformat, glt->gltype, pixels);CHECKGLERROR
+		break;
+	case GLTEXTURETYPE_3D:
+		qglTexImage3D(GL_TEXTURE_3D, level, glt->glinternalformat, width, height, depth, 0, glt->glformat, glt->gltype, pixels);CHECKGLERROR
+		break;
+	case GLTEXTURETYPE_CUBEMAP:
+		qglTexImage2D(cubemapside[side], level, glt->glinternalformat, width, height, 0, glt->glformat, glt->gltype, pixels);CHECKGLERROR
+		break;
+	}
+}
+
+static void R_UploadFullTextureSized(gltexture_t *glt, const unsigned char *data, size_t datasize)
+{
+	xrs_texupload_t up = {R_MakeResizeBufferBigger, R_UploadImage, &resizebuffer, &colorconvertbuffer, r_lerpimages.integer};
+	int hint = gl_texturecompression.integer >= 2 ? GL_NICEST : GL_FASTEST;
+	GLint oldbindtexnum;
+
+	// error out if a stretch is needed on special texture types
+	if (glt->texturetype != GLTEXTURETYPE_2D && (glt->tilewidth != glt->inputwidth || glt->tileheight != glt->inputheight || glt->tiledepth != glt->inputdepth))
+		Sys_Error("R_UploadFullTexture \"%s\": stretch uploads allowed only on 2D textures\n", glt->identifier);
+	if (!glt->texnum) // renderbuffer
+		return;
+
+	CHECKGLERROR
+	// we need to restore the texture binding after finishing the upload
+	GL_ActiveTexture(0);
+	oldbindtexnum = R_Mesh_TexBound(0, gltexturetypeenums[glt->texturetype]);
+	qglBindTexture(gltexturetypeenums[glt->texturetype], glt->texnum);CHECKGLERROR
+	if (r_texturecompressionhint != hint)
+	{
+		r_texturecompressionhint = hint;
+		qglHint(GL_TEXTURE_COMPRESSION_HINT, hint);CHECKGLERROR
+	}
+	if (!xrs_tex_uploadfull(&up, glt, data, datasize))
+		Con_Printf(CON_ERROR "R_UploadFullTexture \"%s\": %ix%ix%i is too big\n", glt->identifier, glt->inputwidth, glt->inputheight, glt->inputdepth);
+	GL_SetupTextureParameters(glt);
+	qglBindTexture(gltexturetypeenums[glt->texturetype], oldbindtexnum);CHECKGLERROR
+}
+
+static void R_UploadFullTexture(gltexture_t *glt, const unsigned char *data)
+{
+	R_UploadFullTextureSized(glt, data, glt->inputdatasize);
+}
+#endif
 
 static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *identifier, int width, int height, int depth, int sides, int flags, int miplevel, textype_t textype, int texturetype, const unsigned char *data, const unsigned int *palette)
 {
-	int i, size;
+#ifndef XRS_RUST
+	int i;
+#endif
+	int size;
 	gltexture_t *glt;
 	gltexturepool_t *pool = (gltexturepool_t *)rtexturepool;
 	textypeinfo_t *texinfo, *texinfo2;
@@ -1135,6 +1331,16 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 	if (cls.state == ca_dedicated)
 		return NULL;
 
+#ifdef XRS_RUST
+	// sizes may come from a file the server made us download
+	texinfo = R_GetTexTypeInfo(textype, flags);
+	if (!xrs_tex_validsize(width, height, depth, sides, max(4, texinfo->inputbytesperpixel)))
+	{
+		Con_Printf ("R_LoadTexture: bogus texture size (%dx%dx%dx%dbppx%dsides)\n", width, height, depth, texinfo->inputbytesperpixel * 8, sides);
+		return NULL;
+	}
+#endif
+
 	// see if we need to swap red and blue (BGRA <-> RGBA conversion)
 	if (textype == TEXTYPE_PALETTE && vid.forcetextype == TEXTYPE_RGBA)
 	{
@@ -1143,6 +1349,7 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 		temppixels = (unsigned char *)Mem_Alloc(tempmempool, size);
 		if (data)
 		{
+#ifndef XRS_RUST
 			const unsigned char *p;
 			unsigned char *o = temppixels;
 			for (i = 0;i < numpixels;i++, o += 4)
@@ -1153,6 +1360,9 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 				o[2] = p[0];
 				o[3] = p[3];
 			}
+#else
+			xrs_tex_palettetorgba(data, temppixels, numpixels, palette);
+#endif
 		}
 		data = temppixels;
 		textype = TEXTYPE_RGBA;
@@ -1210,6 +1420,10 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 	size = width * height * depth * sides * texinfo->inputbytesperpixel;
 	if (size < 1)
 	{
+#ifdef XRS_RUST
+		if (temppixels)
+			Mem_Free(temppixels);
+#endif
 		Con_Printf ("R_LoadTexture: bogus texture size (%dx%dx%dx%dbppx%dsides = %d bytes)\n", width, height, depth, texinfo->inputbytesperpixel * 8, sides, size);
 		return NULL;
 	}
@@ -1224,6 +1438,7 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 			flags &= ~TEXF_ALPHA;
 			if (data)
 			{
+#ifndef XRS_RUST
 				for (i = 0;i < size;i++)
 				{
 					if (((unsigned char *)&palette[data[i]])[3] < 255)
@@ -1232,6 +1447,10 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 						break;
 					}
 				}
+#else
+				if (xrs_tex_hasalpha_palette(data, size, palette))
+					flags |= TEXF_ALPHA;
+#endif
 			}
 		}
 		break;
@@ -1244,6 +1463,7 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 			flags &= ~TEXF_ALPHA;
 			if (data)
 			{
+#ifndef XRS_RUST
 				for (i = 3;i < size;i += 4)
 				{
 					if (data[i] < 255)
@@ -1252,6 +1472,10 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 						break;
 					}
 				}
+#else
+				if (xrs_tex_hasalpha(data, size))
+					flags |= TEXF_ALPHA;
+#endif
 			}
 		}
 		break;
@@ -1293,8 +1517,12 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 	if (identifier)
 		dp_strlcpy (glt->identifier, identifier, sizeof(glt->identifier));
 	glt->pool = pool;
+#ifndef XRS_RUST
 	glt->chain = pool->gltchain;
 	pool->gltchain = glt;
+#else
+	xrs_tex_link(&pool->gltchain, glt);
+#endif
 	glt->inputwidth = width;
 	glt->inputheight = height;
 	glt->inputdepth = depth;
@@ -1384,8 +1612,12 @@ rtexture_t *R_LoadTextureRenderBuffer(rtexturepool_t *rtexturepool, const char *
 	if (identifier)
 		dp_strlcpy (glt->identifier, identifier, sizeof(glt->identifier));
 	glt->pool = pool;
+#ifndef XRS_RUST
 	glt->chain = pool->gltchain;
 	pool->gltchain = glt;
+#else
+	xrs_tex_link(&pool->gltchain, glt);
+#endif
 	glt->inputwidth = width;
 	glt->inputheight = height;
 	glt->inputdepth = 1;
@@ -1436,17 +1668,26 @@ int R_SaveTextureDDSFile(rtexture_t *rt, const char *filename, qbool skipuncompr
 	gltexture_t *glt = (gltexture_t *)rt;
 	unsigned char *dds;
 	int oldbindtexnum;
+#ifndef XRS_RUST
 	int bytesperpixel = 0;
 	int bytesperblock = 0;
 	int dds_flags;
 	int dds_format_flags;
 	int dds_caps1;
 	int dds_caps2;
+#else
+	int bytesperblock = 0;
+	xrs_ddslevel_t levels[16];
+#endif
 	int ret;
 	int mip;
 	int mipmaps;
+#ifndef XRS_RUST
 	int mipinfo[16][4];
 	int ddssize = 128;
+#else
+	int ddssize;
+#endif
 	GLint internalformat;
 	const char *ddsfourcc;
 	if (!rt)
@@ -1461,7 +1702,11 @@ int R_SaveTextureDDSFile(rtexture_t *rt, const char *filename, qbool skipuncompr
 	qglGetTexLevelParameteriv(gltexturetypeenums[glt->texturetype], 0, GL_TEXTURE_INTERNAL_FORMAT, &internalformat);
 	switch(internalformat)
 	{
+#ifndef XRS_RUST
 	default: ddsfourcc = NULL;bytesperpixel = 4;break;
+#else
+	default: ddsfourcc = NULL;break;
+#endif
 	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
 	case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: ddsfourcc = "DXT1";bytesperblock = 8;break;
 	case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT: ddsfourcc = "DXT3";bytesperblock = 16;break;
@@ -1478,6 +1723,7 @@ int R_SaveTextureDDSFile(rtexture_t *rt, const char *filename, qbool skipuncompr
 	}
 	if (!bytesperblock && skipuncompressed)
 		return -3; // skipped
+#ifndef XRS_RUST
 	memset(mipinfo, 0, sizeof(mipinfo));
 	mipinfo[0][0] = glt->tilewidth;
 	mipinfo[0][1] = glt->tileheight;
@@ -1502,9 +1748,18 @@ int R_SaveTextureDDSFile(rtexture_t *rt, const char *filename, qbool skipuncompr
 		mipinfo[mip][3] = ddssize;
 		ddssize += mipinfo[mip][2];
 	}
+#else
+	ddssize = xrs_dds_layout(glt->tilewidth, glt->tileheight, (glt->flags & TEXF_MIPMAP) != 0, bytesperblock, levels, &mipmaps);
+	if (ddssize < 0)
+	{
+		qglBindTexture(gltexturetypeenums[glt->texturetype], oldbindtexnum);CHECKGLERROR
+		return -4;
+	}
+#endif
 	dds = (unsigned char *)Mem_Alloc(tempmempool, ddssize);
 	if (!dds)
 		return -4;
+#ifndef XRS_RUST
 	dds_caps1 = 0x1000; // DDSCAPS_TEXTURE
 	dds_caps2 = 0;
 	if (bytesperblock)
@@ -1554,6 +1809,20 @@ int R_SaveTextureDDSFile(rtexture_t *rt, const char *filename, qbool skipuncompr
 			qglGetTexImage(gltexturetypeenums[glt->texturetype], mip, GL_BGRA, GL_UNSIGNED_BYTE, dds + mipinfo[mip][3]);CHECKGLERROR
 		}
 	}
+#else
+	xrs_dds_header(dds, levels, mipmaps, ddsfourcc, hasalpha);
+	for (mip = 0;mip < mipmaps;mip++)
+	{
+		if (bytesperblock)
+		{
+			qglGetCompressedTexImage(gltexturetypeenums[glt->texturetype], mip, dds + levels[mip].offset);CHECKGLERROR
+		}
+		else
+		{
+			qglGetTexImage(gltexturetypeenums[glt->texturetype], mip, GL_BGRA, GL_UNSIGNED_BYTE, dds + levels[mip].offset);CHECKGLERROR
+		}
+	}
+#endif
 	qglBindTexture(gltexturetypeenums[glt->texturetype], oldbindtexnum);CHECKGLERROR
 	ret = FS_WriteFile(filename, dds, ddssize);
 	Mem_Free(dds);
@@ -1561,6 +1830,7 @@ int R_SaveTextureDDSFile(rtexture_t *rt, const char *filename, qbool skipuncompr
 #endif
 }
 
+#ifndef XRS_RUST
 #ifdef __ANDROID__
 // ELUAN: FIXME: separate this code
 #include "ktx10/include/ktx.h"
@@ -2168,8 +2438,12 @@ rtexture_t *R_LoadTextureDDSFile(rtexturepool_t *rtexturepool, const char *filen
 	glt = (gltexture_t *)Mem_ExpandableArray_AllocRecord(&texturearray);
 	dp_strlcpy (glt->identifier, filename, sizeof(glt->identifier));
 	glt->pool = pool;
+#ifndef XRS_RUST
 	glt->chain = pool->gltchain;
 	pool->gltchain = glt;
+#else
+	xrs_tex_link(&pool->gltchain, glt);
+#endif
 	glt->inputwidth = mipwidth;
 	glt->inputheight = mipheight;
 	glt->inputdepth = 1;
@@ -2266,6 +2540,121 @@ rtexture_t *R_LoadTextureDDSFile(rtexturepool_t *rtexturepool, const char *filen
 		Mem_Free((unsigned char *) mippixels_start);
 	return (rtexture_t *)glt;
 }
+#else
+rtexture_t *R_LoadTextureDDSFile(rtexturepool_t *rtexturepool, const char *filename, qbool srgb, int flags, qbool *hasalphaflag, float *avgcolor, int miplevel, qbool optionaltexture) // DDS textures are opaque, so miplevel isn't a pointer but just seen as a hint
+{
+	static const char *const formats[] = {NULL, NULL, "BGRA", "DXT1", "DXT3", "DXT5"};
+	xrs_dds_t d;
+	gltexture_t *glt;
+	gltexturepool_t *pool = (gltexturepool_t *)rtexturepool;
+	textypeinfo_t *texinfo;
+	unsigned char *dds;
+	fs_offset_t ddsfilesize;
+	GLint oldbindtexnum;
+	int i;
+
+	if (cls.state == ca_dedicated)
+		return NULL;
+
+	dds = FS_LoadFile(filename, tempmempool, true, &ddsfilesize);
+	if (!dds)
+	{
+		if (r_texture_dds_load_logfailure.integer && (r_texture_dds_load_logfailure.integer >= 2 || !optionaltexture))
+			Log_Printf("ddstexturefailures.log", "%s\n", filename);
+		return NULL; // not found
+	}
+
+	d.flags = flags;
+	d.miplevel = miplevel;
+	d.alphamode = r_texture_dds_load_alphamode.integer;
+	d.swdecode = r_texture_dds_swdecode.integer;
+	d.s3tc = vid.support.ext_texture_compression_s3tc;
+	d.srgbsupported = vid.support.ext_texture_srgb;
+	d.srgb = srgb;
+	d.wantavgcolor = avgcolor != NULL;
+	xrs_dds_load(&d, dds, ddsfilesize);
+	if (d.unexpected == 2 || d.unexpected == 4)
+		Con_Printf("^1%s: expecting DXT%i image without premultiplied alpha, got DXT%i image with premultiplied alpha\n", filename, d.unexpected + 1, d.unexpected);
+	else if (d.unexpected)
+		Con_Printf("^1%s: expecting DXT%i image without premultiplied alpha, got DXT%i image without premultiplied alpha\n", filename, d.unexpected - 1, d.unexpected);
+	if (d.degraded)
+		Con_DPrintf("WARNING: fake software decoding of compressed texture %s degraded quality\n", filename);
+	if (d.error != XRS_DDS_OK)
+	{
+		Mem_Free(dds);
+		if (d.error == XRS_DDS_NOTDDS)
+			Con_Printf("^1%s: not a DDS image\n", filename);
+		else if (d.error == XRS_DDS_UNKNOWNFORMAT)
+			Con_Printf("^1%s: unrecognized/unsupported DDS format\n", filename);
+		else if (d.error != XRS_DDS_UNSUPPORTED)
+			Con_Printf("^1%s: invalid %s DDS image\n", filename, formats[d.error]);
+		return NULL;
+	}
+
+	// return whether this texture is transparent
+	if (hasalphaflag)
+		*hasalphaflag = (d.flags & TEXF_ALPHA) != 0;
+	if (avgcolor)
+		Vector4Copy(d.avgcolor, avgcolor);
+
+	texinfo = R_GetTexTypeInfo((textype_t)d.textype, d.flags);
+	glt = (gltexture_t *)Mem_ExpandableArray_AllocRecord(&texturearray);
+	dp_strlcpy (glt->identifier, filename, sizeof(glt->identifier));
+	glt->pool = pool;
+	xrs_tex_link(&pool->gltchain, glt);
+	glt->inputwidth = d.width;
+	glt->inputheight = d.height;
+	glt->inputdepth = 1;
+	glt->flags = d.flags;
+	glt->textype = texinfo;
+	glt->texturetype = GLTEXTURETYPE_2D;
+	glt->inputdatasize = d.datasize;
+	glt->glinternalformat = texinfo->glinternalformat;
+	glt->glformat = texinfo->glformat;
+	glt->gltype = texinfo->gltype;
+	glt->bytesperpixel = texinfo->internalbytesperpixel;
+	glt->sides = 1;
+	glt->gltexturetypeenum = gltexturetypeenums[glt->texturetype];
+	glt->tilewidth = d.width;
+	glt->tileheight = d.height;
+	glt->tiledepth = 1;
+	glt->miplevels = d.miplevels;
+
+	// texture uploading can take a while, so make sure we're sending keepalives
+	CL_KeepaliveMessage(false);
+
+	// create the texture object and upload the texture
+	CHECKGLERROR
+	GL_ActiveTexture(0);
+	// we need to restore the texture binding after finishing the upload
+	oldbindtexnum = R_Mesh_TexBound(0, GL_TEXTURE_2D);
+	qglGenTextures(1, (GLuint *)&glt->texnum);CHECKGLERROR
+	qglBindTexture(GL_TEXTURE_2D, glt->texnum);CHECKGLERROR
+	for (i = 0;i < d.numlevels;i++)
+	{
+		const xrs_ddslevel_t *l = d.levels + i;
+		if (d.bytesperblock)
+		{
+			qglCompressedTexImage2D(GL_TEXTURE_2D, i, glt->glinternalformat, l->width, l->height, 0, l->size, dds + l->offset);CHECKGLERROR
+		}
+		else
+		{
+			qglTexImage2D(GL_TEXTURE_2D, i, glt->glinternalformat, l->width, l->height, 0, glt->glformat, glt->gltype, dds + l->offset);CHECKGLERROR
+		}
+	}
+	// after upload we have to set some parameters...
+	if (d.miplevels >= 1 && !d.mipcomplete)
+	{
+		// need to set GL_TEXTURE_MAX_LEVEL
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, d.miplevels - 1);CHECKGLERROR
+	}
+	GL_SetupTextureParameters(glt);
+	qglBindTexture(GL_TEXTURE_2D, oldbindtexnum);CHECKGLERROR
+
+	Mem_Free(dds);
+	return (rtexture_t *)glt;
+}
+#endif
 
 int R_TextureWidth(rtexture_t *rt)
 {
@@ -2297,11 +2686,14 @@ void R_UpdateTexture(rtexture_t *rt, const unsigned char *data, int x, int y, in
 	// update part of the texture
 	if (glt->bufferpixels)
 	{
+#ifndef XRS_RUST
 		size_t j, bpp = glt->bytesperpixel;
 
+#endif
 		// depth and sides are not fully implemented here - can still do full updates but not partial.
 		if (glt->inputdepth != 1 || glt->sides != 1)
 			Host_Error("R_UpdateTexture on buffered texture that is not 2D\n");
+#ifndef XRS_RUST
 		if (x < 0 || y < 0 || z < 0 || glt->tilewidth < x + width || glt->tileheight < y + height || glt->tiledepth < z + depth)
 			Host_Error("R_UpdateTexture on buffered texture with out of bounds coordinates (%i %i %i to %i %i %i is not within 0 0 0 to %i %i %i)", x, y, z, x + width, y + height, z + depth, glt->tilewidth, glt->tileheight, glt->tiledepth);
 
@@ -2350,6 +2742,13 @@ void R_UpdateTexture(rtexture_t *rt, const unsigned char *data, int x, int y, in
 			glt->dirty = true;
 			break;
 		}
+#else
+		if (!xrs_tex_store(glt, data, x, y, z, width, height, depth, combine))
+			Host_Error("R_UpdateTexture on buffered texture with out of bounds coordinates (%i %i %i to %i %i %i is not within 0 0 0 to %i %i %i)", x, y, z, x + width, y + height, z + depth, glt->tilewidth, glt->tileheight, glt->tiledepth);
+		// immediately update the part of the texture, no combining
+		if (combine == 0)
+			R_UploadPartialTexture(glt, data, x, y, z, width, height, depth);
+#endif
 	}
 	else
 		R_UploadFullTexture(glt, data);
@@ -2363,6 +2762,7 @@ int R_RealGetTexture(rtexture_t *rt)
 		glt = (gltexture_t *)rt;
 		if (glt->flags & GLTEXF_DYNAMIC)
 			R_UpdateDynamicTexture(glt);
+#ifndef XRS_RUST
 		if (glt->buffermodified && glt->bufferpixels)
 		{
 			glt->buffermodified = false;
@@ -2378,6 +2778,22 @@ int R_RealGetTexture(rtexture_t *rt)
 		VectorClear(glt->modified_mins);
 		VectorClear(glt->modified_maxs);
 		glt->dirty = false;
+#else
+		{
+			int rows[2];
+			switch(xrs_tex_takechanges(glt, rows))
+			{
+			case 1:
+				// at least half the height of the texture
+				R_UploadFullTextureSized(glt, glt->bufferpixels, (size_t)glt->tilewidth*glt->tileheight*glt->tiledepth*glt->sides*glt->bytesperpixel);
+				break;
+			case 2:
+				// Because we currently don't set the relevant upload stride parameters, just make it full width.
+				R_UploadPartialTexture(glt, glt->bufferpixels + (size_t)rows[0] * glt->tilewidth * glt->bytesperpixel, 0, rows[0], 0, glt->tilewidth, rows[1] - rows[0], 1);
+				break;
+			}
+		}
+#endif
 		return glt->texnum;
 	}
 	else
@@ -2391,6 +2807,7 @@ void R_ClearTexture (rtexture_t *rt)
 	R_UploadFullTexture(glt, NULL);
 }
 
+#ifndef XRS_RUST
 int R_PicmipForFlags(int flags)
 {
 	int miplevel = 0;
@@ -2416,3 +2833,10 @@ int R_PicmipForFlags(int flags)
 	}
 	return max(0, miplevel);
 }
+#else
+int R_PicmipForFlags(int flags)
+{
+	xrs_texpicmip_t p = {gl_picmip.integer, r_picmipworld.integer, gl_picmip_world.integer, r_picmipsprites.integer, gl_picmip_sprites.integer, gl_picmip_other.integer};
+	return xrs_tex_picmip(&p, flags);
+}
+#endif
