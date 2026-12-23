@@ -877,13 +877,6 @@ u8_COM_StringLengthNoColors(const char *_s, size_t size_s, qbool *valid)
 
 #endif // XRS_RUST
 
-#ifdef XRS_RUST
-size_t xrs_u8_strnlen_colorcodes(const char *s, size_t n);
-size_t xrs_u8_bytelen_colorcodes(const char *s, size_t n);
-#define u8_strnlen_colorcodes xrs_u8_strnlen_colorcodes
-#define u8_bytelen_colorcodes xrs_u8_bytelen_colorcodes
-#endif
-
 /** Pads a utf-8 string
  * @param out     The target buffer the utf-8 string is written to.
  * @param outsize The size of the target buffer, including the final NUL
@@ -893,6 +886,8 @@ size_t xrs_u8_bytelen_colorcodes(const char *s, size_t n);
  * @param maxwidth The maximum output width
  * @return        The number of bytes written, not including the terminating \0
  */
+#ifndef XRS_RUST
+// xonotic-rs: only VM_sprintf pads, and that is Rust (crates/xrs/src/vmstr/number.rs)
 size_t u8_strpad(char *out, size_t outsize, const char *in, qbool leftalign, size_t minwidth, size_t maxwidth)
 {
 	if(!utf8_enable.integer)
@@ -921,6 +916,7 @@ size_t u8_strpad_colorcodes(char *out, size_t outsize, const char *in, qbool lef
 	int rpad = leftalign ? pad : 0;
 	return dpsnprintf(out, outsize, "%*s%.*s%*s", lpad, "", prec, in, rpad, "");
 }
+#endif // XRS_RUST
 
 #ifdef WIN32
 

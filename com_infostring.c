@@ -20,8 +20,43 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "darkplaces.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: under XRS_RUST the bodies are Rust (crates/xrs/src/vmstr/infostring.rs), which prints through these two
+size_t xrs_infostring_getvalue(const char *buffer, const char *key, char *value, size_t valuesize);
+void xrs_infostring_setvalue(char *buffer, size_t bufferlength, const char *key, const char *value);
+void xrs_infostring_printall(const char *buffer);
+void xrs_infostring_error(int code, const char *key, const char *value);
+void xrs_infostring_print(const char *key, int keylen, const char *value, int valuelen);
+
+void xrs_infostring_error(int code, const char *key, const char *value)
+{
+	switch (code)
+	{
+	case 0: Con_Printf("InfoString_GetValue: no room in value\n"); break;
+	case 1: Con_Printf("InfoString_GetValue: key name \"%s\" contains \\ which is not possible in an infostring\n", key); break;
+	case 2: Con_Printf("InfoString_SetValue: key name \"%s\" contains \" which is not allowed in an infostring\n", key); break;
+	case 3: Con_Printf("InfoString_GetValue: can not look up a key with no name\n"); break;
+	case 4: Con_Printf("InfoString_SetValue: \"%s\" \"%s\" contains \\ which is not possible to store in an infostring\n", key, value); break;
+	case 5: Con_Printf("InfoString_SetValue: \"%s\" \"%s\" contains \" which is not allowed in an infostring\n", key, value); break;
+	case 6: Con_Printf("InfoString_SetValue: can not set a key with no name\n"); break;
+	case 7: Con_Printf("InfoString_SetValue: no room for \"%s\" \"%s\" in infostring\n", key, value); break;
+	}
+}
+
+void xrs_infostring_print(const char *key, int keylen, const char *value, int valuelen)
+{
+	if (!value)
+		Con_Printf("InfoString_Print: corrupt string\n");
+	else if (!valuelen)
+		Con_Printf("%20.*s %s\n", keylen, key, "NO VALUE"); // empty value is an error case
+	else
+		Con_Printf("%20.*s %.*s\n", keylen, key, valuelen, value);
+}
+#endif
+
 size_t InfoString_GetValue(const char *buffer, const char *key, char *value, size_t valuesize)
 {
+#ifndef XRS_RUST
 	unsigned pos = 0, j;
 	size_t keylength;
 
@@ -69,10 +104,14 @@ size_t InfoString_GetValue(const char *buffer, const char *key, char *value, siz
 	}
 	// if we reach this point the key was not found
 	return 0;
+#else
+	return xrs_infostring_getvalue(buffer, key, value, valuesize);
+#endif
 }
 
 void InfoString_SetValue(char *buffer, size_t bufferlength, const char *key, const char *value)
 {
+#ifndef XRS_RUST
 	int pos = 0, pos2;
 	size_t keylength;
 	if (!key)
@@ -131,10 +170,14 @@ void InfoString_SetValue(char *buffer, size_t bufferlength, const char *key, con
 		// just remove the key from the text
 		dp_strlcpy(buffer + pos, buffer + pos2, bufferlength - pos);
 	}
+#else
+	xrs_infostring_setvalue(buffer, bufferlength, key, value);
+#endif
 }
 
 void InfoString_Print(char *buffer)
 {
+#ifndef XRS_RUST
 	int i;
 	char key[MAX_INPUTLINE];
 	char value[MAX_INPUTLINE];
@@ -161,4 +204,7 @@ void InfoString_Print(char *buffer)
 		// empty value is an error case
 		Con_Printf("%20s %s\n", key, value[0] ? value : "NO VALUE");
 	}
+#else
+	xrs_infostring_printall(buffer);
+#endif
 }
