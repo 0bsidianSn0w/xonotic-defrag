@@ -880,10 +880,10 @@ void R_Textures_Frame (void)
 					// only update already uploaded images
 					if (glt->texnum && (glt->flags & TEXF_MIPMAP) == TEXF_MIPMAP)
 					{
-	#ifdef XRS_RUST
-					glt->paramsknown = false;
+#ifdef XRS_RUST
+						glt->paramsknown = false;
 #endif
-					oldbindtexnum = R_Mesh_TexBound(0, gltexturetypeenums[glt->texturetype]);
+						oldbindtexnum = R_Mesh_TexBound(0, gltexturetypeenums[glt->texturetype]);
 
 						qglBindTexture(gltexturetypeenums[glt->texturetype], glt->texnum);CHECKGLERROR
 						qglTexParameteri(gltexturetypeenums[glt->texturetype], GL_TEXTURE_MAX_ANISOTROPY_EXT, old_aniso);CHECKGLERROR
@@ -1420,6 +1420,10 @@ static rtexture_t *R_SetupTexture(rtexturepool_t *rtexturepool, const char *iden
 	size = width * height * depth * sides * texinfo->inputbytesperpixel;
 	if (size < 1)
 	{
+#ifdef XRS_RUST
+		if (temppixels)
+			Mem_Free(temppixels);
+#endif
 		Con_Printf ("R_LoadTexture: bogus texture size (%dx%dx%dx%dbppx%dsides = %d bytes)\n", width, height, depth, texinfo->inputbytesperpixel * 8, sides, size);
 		return NULL;
 	}
@@ -2685,7 +2689,6 @@ void R_UpdateTexture(rtexture_t *rt, const unsigned char *data, int x, int y, in
 #ifndef XRS_RUST
 		size_t j, bpp = glt->bytesperpixel;
 
-#else
 #endif
 		// depth and sides are not fully implemented here - can still do full updates but not partial.
 		if (glt->inputdepth != 1 || glt->sides != 1)

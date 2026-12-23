@@ -265,15 +265,17 @@ static void GL_Backend_SetFunctions(void)
 	gl_state.arraysenabled = 1 << GLSLATTRIB_POSITION;
 }
 
-/// GL_VERTEX_ATTRIB_ARRAY_POINTER of an enabled array, if GL would see a difference
-static inline void GL_SetArray(unsigned int i, int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
+/// GL_VERTEX_ATTRIB_ARRAY_POINTER of an enabled array, if GL would see a difference; returns whether it did
+static inline qbool GL_SetArray(unsigned int i, int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
 {
 	const xrs_glarray_t *a = gl_state.arrays + i;
 	int bufferobject = vertexbuffer ? vertexbuffer->bufferobject : 0;
 	if (bufferobject)
 		pointer = (const void *)bufferoffset;
-	if (a->pointer != pointer || a->bufferobject != bufferobject || a->gltype != gltype || a->stride != (GLsizei)stride || a->components != components)
-		xrs_gl_setarray(&gl_state, i, components, gltype, (GLsizei)stride, bufferobject, pointer);
+	if (a->pointer == pointer && a->bufferobject == bufferobject && a->gltype == gltype && a->stride == (GLsizei)stride && a->components == components)
+		return false;
+	xrs_gl_setarray(&gl_state, i, components, gltype, (GLsizei)stride, bufferobject, pointer);
+	return true;
 }
 #endif
 
@@ -2490,9 +2492,8 @@ int R_Mesh_TexBound(unsigned int unitnum, int id)
 #else
 void R_Mesh_VertexPointer(int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
 {
-	if (gl_paranoid.integer && !(vertexbuffer && vertexbuffer->bufferobject))
+	if (GL_SetArray(GLSLATTRIB_POSITION, components, gltype, stride, pointer, vertexbuffer, bufferoffset) && gl_paranoid.integer && !(vertexbuffer && vertexbuffer->bufferobject))
 		Con_DPrintf(CON_WARN "Warning: no bufferobject in R_Mesh_VertexPointer(%i, %i, %i, %p, %p, %08x)", components, gltype, (int)stride, pointer, (void *)vertexbuffer, (unsigned int)bufferoffset);
-	GL_SetArray(GLSLATTRIB_POSITION, components, gltype, stride, pointer, vertexbuffer, bufferoffset);
 }
 
 void R_Mesh_ColorPointer(int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset)
