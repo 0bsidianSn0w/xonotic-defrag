@@ -48,6 +48,13 @@ cvar_t *xrs_cvar_create(cvar_state_t *cvars, const cmd_state_t *cmd, const char 
 qbool xrs_cvar_delete(cvar_state_t *cvars, const char *name, const char *callername);
 void xrs_cvar_write_variables(const cvar_state_t *cvars, qfile_t *f);
 void xrs_cvar_list(const cmd_state_t *cmd);
+// called from there
+void *xrs_cvar_alloc(size_t size);
+void *xrs_cvar_alloc_node(size_t size);
+void *xrs_cvar_alloc_list(size_t size);
+void *xrs_cvar_realloc(void *data, size_t size);
+void xrs_cvar_free(void *data);
+const char *xrs_cvar_isautocvar(cvar_t *var);
 
 // the structs and constants the Rust side mirrors (cmdcvar/types.rs, sys.rs)
 #define XRS_CVAR_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/cmdcvar relies on")

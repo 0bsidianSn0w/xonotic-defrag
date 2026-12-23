@@ -62,6 +62,9 @@ const char *xrs_cmd_complete_alias(const cmd_state_t *cmd, const char *partial);
 int xrs_cmd_complete_alias_count(const cmd_state_t *cmd, const char *partial);
 const char **xrs_cmd_complete_alias_list(const cmd_state_t *cmd, const char *partial);
 void xrs_cmd_complete_alias_print(const cmd_state_t *cmd, const char *partial);
+// called from there
+cmd_input_t *xrs_cbuf_alloc_node(void);
+char *xrs_cbuf_realloc_text(char *text, size_t size);
 
 // the structs and constants the Rust side mirrors (cmdcvar/types.rs)
 #define XRS_CMD_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/cmdcvar relies on")
