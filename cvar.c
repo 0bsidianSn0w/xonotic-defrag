@@ -28,11 +28,65 @@ static const char *cvar_null_string = "";
 cvar_state_t cvars_all;
 cvar_state_t cvars_null;
 
+#ifdef XRS_RUST
+// xonotic-rs: the hash table, the lists and the values are crates/xrs/src/cmdcvar/. What calls into the rest of the
+// engine (callbacks, notifications, autocvars) and the allocations stay here.
+cvar_t *xrs_cvar_find(cvar_state_t *cvars, const char *var_name, unsigned neededflags);
+cvar_t *xrs_cvar_find_after(cvar_state_t *cvars, const char *prev_var_name, unsigned neededflags);
+float xrs_cvar_value_or(cvar_state_t *cvars, const char *var_name, float def, unsigned neededflags);
+const char *xrs_cvar_complete_variable(const cvar_state_t *cvars, const char *partial, unsigned neededflags);
+int xrs_cvar_complete_count(const cvar_state_t *cvars, const char *partial, unsigned neededflags);
+const char **xrs_cvar_complete_list(const cvar_state_t *cvars, const char *partial, unsigned neededflags);
+void xrs_cvar_complete_print(const cvar_state_t *cvars, const char *partial, unsigned neededflags);
+void xrs_cvar_print_help(const cvar_t *cvar, const char *name, qbool full);
+void xrs_cvar_parse_vector(const char *s, float *out);
+qbool xrs_cvar_store(cvar_t *var, const char *value);
+void xrs_cvar_format_value(char *out, size_t size, float value);
+void xrs_cvar_register_virtual(cvar_state_t *cvars, const cmd_state_t *cmd, cvar_t *variable, const char *name);
+void xrs_cvar_register(cvar_state_t *cvars, const cmd_state_t *cmd, cvar_t *variable);
+cvar_t *xrs_cvar_create(cvar_state_t *cvars, const cmd_state_t *cmd, const char *name, const char *value, unsigned flags, const char *description);
+qbool xrs_cvar_delete(cvar_state_t *cvars, const char *name, const char *callername);
+void xrs_cvar_write_variables(const cvar_state_t *cvars, qfile_t *f);
+void xrs_cvar_list(const cmd_state_t *cmd);
+
+// the structs and constants the Rust side mirrors (cmdcvar/types.rs, sys.rs)
+#define XRS_CVAR_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/cmdcvar relies on")
+XRS_CVAR_LAYOUT(sizeof(cvar_t) == 128 && offsetof(cvar_t, name) == 8 && offsetof(cvar_t, string) == 16 && offsetof(cvar_t, description) == 24 && offsetof(cvar_t, integer) == 32 && offsetof(cvar_t, value) == 36 && offsetof(cvar_t, defstring) == 56);
+XRS_CVAR_LAYOUT(offsetof(cvar_t, aliases) == 72 && offsetof(cvar_t, aliases_size) == 80 && offsetof(cvar_t, initstring) == 88 && offsetof(cvar_t, globaldefindex) == 96 && offsetof(cvar_t, globaldefindex_stringno) == 108 && offsetof(cvar_t, next) == 120);
+XRS_CVAR_LAYOUT(offsetof(cvar_hash_t, cvar) == 0 && offsetof(cvar_hash_t, next) == 8 && offsetof(cvar_hash_t, namelen) == 16 && offsetof(cvar_hash_t, name) == 20);
+XRS_CVAR_LAYOUT(sizeof(cvar_state_t) == 8 + 8 * 65536 && offsetof(cvar_state_t, vars) == 0 && offsetof(cvar_state_t, hashtable) == 8);
+_Static_assert(CVAR_HASHSIZE == 65536 && MAX_INPUTLINE == 16384 && PRVM_PROG_MAX == 3 && sizeof(vec_t) == 4, "sizes crates/xrs/src/cmdcvar relies on");
+_Static_assert(CF_ARCHIVE == 1u<<5 && CF_PRIVATE == 1u<<11 && CF_REGISTERED == 1u<<29 && CF_DEFAULTSET == 1u<<30 && CF_ALLOCATED == 1u<<31, "flags crates/xrs/src/cmdcvar relies on");
+
+// the engine's allocator for the Rust side
+void *xrs_cvar_alloc(size_t size)
+{
+	return Z_Malloc(size);
+}
+void *xrs_cvar_alloc_node(size_t size)
+{
+	return _Mem_Alloc(zonemempool, NULL, size, 64, __FILE__, __LINE__);
+}
+void *xrs_cvar_alloc_list(size_t size)
+{
+	return Mem_Alloc(tempmempool, size);
+}
+void *xrs_cvar_realloc(void *data, size_t size)
+{
+	return Z_Realloc(data, size);
+}
+void xrs_cvar_free(void *data)
+{
+	Z_Free(data);
+}
+#endif // XRS_RUST
+
 /*
 ============
 Cvar_FindVar
 ============
 */
+#ifndef XRS_RUST
 cvar_t *Cvar_FindVar(cvar_state_t *cvars, const char *var_name, unsigned neededflags)
 {
 	unsigned hashindex;
@@ -49,7 +103,14 @@ cvar_t *Cvar_FindVar(cvar_state_t *cvars, const char *var_name, unsigned neededf
 					return hash->cvar;
 	return NULL;
 }
+#else
+cvar_t *Cvar_FindVar(cvar_state_t *cvars, const char *var_name, unsigned neededflags)
+{
+	return xrs_cvar_find(cvars, var_name, neededflags);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 cvar_t *Cvar_FindVarAfter(cvar_state_t *cvars, const char *prev_var_name, unsigned neededflags)
 {
 	cvar_t *var;
@@ -110,12 +171,19 @@ match:
 		*prev_alpha = (*prev_alpha)->next;
 	return hashlinkptr;
 }
+#else
+cvar_t *Cvar_FindVarAfter(cvar_state_t *cvars, const char *prev_var_name, unsigned neededflags)
+{
+	return xrs_cvar_find_after(cvars, prev_var_name, neededflags);
+}
+#endif // XRS_RUST
 
 /*
 ============
 Cvar_VariableValue
 ============
 */
+#ifndef XRS_RUST
 float Cvar_VariableValueOr(cvar_state_t *cvars, const char *var_name, float def, unsigned neededflags)
 {
 	cvar_t *var;
@@ -125,6 +193,12 @@ float Cvar_VariableValueOr(cvar_state_t *cvars, const char *var_name, float def,
 		return def;
 	return atof (var->string);
 }
+#else
+float Cvar_VariableValueOr(cvar_state_t *cvars, const char *var_name, float def, unsigned neededflags)
+{
+	return xrs_cvar_value_or(cvars, var_name, def, neededflags);
+}
+#endif // XRS_RUST
 
 float Cvar_VariableValue(cvar_state_t *cvars, const char *var_name, unsigned neededflags)
 {
@@ -182,6 +256,7 @@ const char *Cvar_VariableDescription(cvar_state_t *cvars, const char *var_name, 
 }
 
 
+#ifndef XRS_RUST
 /*
 ============
 Cvar_CompleteVariable
@@ -300,6 +375,32 @@ void Cvar_CompleteCvarPrint(cvar_state_t *cvars, const char *partial, unsigned n
 
 		
 }
+#else
+const char *Cvar_CompleteVariable(cvar_state_t *cvars, const char *partial, unsigned neededflags)
+{
+	return xrs_cvar_complete_variable(cvars, partial, neededflags);
+}
+
+int Cvar_CompleteCountPossible(cvar_state_t *cvars, const char *partial, unsigned neededflags)
+{
+	return xrs_cvar_complete_count(cvars, partial, neededflags);
+}
+
+const char **Cvar_CompleteBuildList(cvar_state_t *cvars, const char *partial, unsigned neededflags)
+{
+	return xrs_cvar_complete_list(cvars, partial, neededflags);
+}
+
+void Cvar_PrintHelp(cvar_t *cvar, const char *name, qbool full)
+{
+	xrs_cvar_print_help(cvar, name, full);
+}
+
+void Cvar_CompleteCvarPrint(cvar_state_t *cvars, const char *partial, unsigned neededflags)
+{
+	xrs_cvar_complete_print(cvars, partial, neededflags);
+}
+#endif // XRS_RUST
 
 /// Check if a cvar is held by some progs
 /// in which case its name is returned, otherwise NULL.
@@ -315,13 +416,21 @@ static const char *Cvar_IsAutoCvar(cvar_t *var)
 	}
 	return NULL;
 }
+#ifdef XRS_RUST
+const char *xrs_cvar_isautocvar(cvar_t *var)
+{
+	return Cvar_IsAutoCvar(var);
+}
+#endif
 
 /// we assume that prog is already set to the target progs
 static void Cvar_UpdateAutoCvar(cvar_t *var)
 {
 	int i;
+#ifndef XRS_RUST
 	int j;
 	const char *s;
+#endif
 	vec3_t v;
 	prvm_prog_t *prog;
 	for (i = 0;i < PRVM_PROG_MAX;i++)
@@ -336,6 +445,9 @@ static void Cvar_UpdateAutoCvar(cvar_t *var)
 				PRVM_GLOBALFIELDFLOAT(prog->globaldefs[var->globaldefindex[i]].ofs) = var->value;
 				break;
 			case ev_vector:
+#ifdef XRS_RUST
+				xrs_cvar_parse_vector(var->string, v);
+#else
 				s = var->string;
 				VectorClear(v);
 				for (j = 0;j < 3;j++)
@@ -350,6 +462,7 @@ static void Cvar_UpdateAutoCvar(cvar_t *var)
 					if (!*s)
 						break;
 				}
+#endif
 				VectorCopy(v, PRVM_GLOBALFIELDVECTOR(prog->globaldefs[var->globaldefindex[i]].ofs));
 				break;
 			case ev_string:
@@ -389,6 +502,10 @@ Cvar_Set
 extern cvar_t sv_disablenotify;
 static void Cvar_SetQuick_Internal (cvar_t *var, const char *value)
 {
+#ifdef XRS_RUST
+	if (!xrs_cvar_store(var, value))
+		goto cvar_callback;
+#else
 	qbool changed;
 	size_t valuelen;
 
@@ -408,6 +525,7 @@ static void Cvar_SetQuick_Internal (cvar_t *var, const char *value)
 	memcpy ((char *)var->string, value, valuelen + 1);
 	var->value = atof (var->string);
 	var->integer = (int) var->value;
+#endif // XRS_RUST
 	if ((var->flags & CF_NOTIFY) && sv.active && !sv_disablenotify.integer)
 		SV_BroadcastPrintf("\003^3Server cvar \"%s\" changed to \"%s\"\n", var->name, var->string);
 #if 0
@@ -474,10 +592,14 @@ void Cvar_SetValueQuick(cvar_t *var, float value)
 {
 	char val[MAX_INPUTLINE];
 
+#ifdef XRS_RUST
+	xrs_cvar_format_value(val, sizeof(val), value);
+#else
 	if ((float)((int)value) == value)
 		dpsnprintf(val, sizeof(val), "%i", (int)value);
 	else
 		dpsnprintf(val, sizeof(val), "%f", value);
+#endif
 	Cvar_SetQuick(var, val);
 }
 
@@ -485,10 +607,14 @@ void Cvar_SetValue(cvar_state_t *cvars, const char *var_name, float value)
 {
 	char val[MAX_INPUTLINE];
 
+#ifdef XRS_RUST
+	xrs_cvar_format_value(val, sizeof(val), value);
+#else
 	if ((float)((int)value) == value)
 		dpsnprintf(val, sizeof(val), "%i", (int)value);
 	else
 		dpsnprintf(val, sizeof(val), "%f", value);
+#endif
 	Cvar_Set(cvars, var_name, val);
 }
 
@@ -513,8 +639,10 @@ void Cvar_RegisterCallback(cvar_t *variable, void (*callback)(cvar_t *))
 void Cvar_RegisterVirtual(cvar_t *variable, const char *name )
 {
 	cvar_state_t *cvars = &cvars_all;
+#ifndef XRS_RUST
 	cvar_hash_t *hash;
 	unsigned hashindex;
+#endif
 
 	if (!(variable->flags & cmd_local->cvars_flagsmask))
 	{
@@ -523,6 +651,9 @@ void Cvar_RegisterVirtual(cvar_t *variable, const char *name )
 		return;
 	}
 
+#ifdef XRS_RUST
+	xrs_cvar_register_virtual(cvars, cmd_local, variable, name);
+#else
 	if(!*name)
 	{
 		Con_Printf(CON_WARN "Cvar_RegisterVirtual: invalid virtual cvar name\n");
@@ -555,8 +686,10 @@ void Cvar_RegisterVirtual(cvar_t *variable, const char *name )
 	hash->next = cvars->hashtable[hashindex];
 	cvars->hashtable[hashindex] = hash;
 	hash->cvar = variable;
+#endif // XRS_RUST
 }
 
+#ifndef XRS_RUST
 /*
 ============
 Cvar_Link
@@ -588,6 +721,7 @@ static void Cvar_Link(cvar_t *variable, cvar_state_t *cvars)
 	hash->cvar = variable;
 	cvars->hashtable[hashindex] = hash;
 }
+#endif // XRS_RUST
 
 /*
 ============
@@ -599,8 +733,10 @@ Adds a freestanding variable to the variable list.
 void Cvar_RegisterVariable (cvar_t *variable)
 {
 	cvar_state_t *cvars = &cvars_all;
+#ifndef XRS_RUST
 	cvar_t *current, *cvar;
 	int i;
+#endif
 
 	if (!(variable->flags & cmd_local->cvars_flagsmask))
 	{
@@ -612,6 +748,9 @@ void Cvar_RegisterVariable (cvar_t *variable)
 	if (developer_extra.integer)
 		Con_DPrintf("Cvar_RegisterVariable({\"%s\", \"%s\", %i});\n", variable->name, variable->string, variable->flags);
 
+#ifdef XRS_RUST
+	xrs_cvar_register(cvars, cmd_local, variable);
+#else
 	// first check to see if it has already been defined
 	cvar = Cvar_FindVar(cvars, variable->name, ~0);
 	if (cvar)
@@ -683,6 +822,7 @@ void Cvar_RegisterVariable (cvar_t *variable)
 	variable->flags |= CF_REGISTERED;
 
 	Cvar_Link(variable, cvars);
+#endif // XRS_RUST
 }
 
 /*
@@ -695,7 +835,9 @@ Adds a newly allocated variable to the variable list or sets its value.
 cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsigned flags, const char *newdescription)
 {
 	cvar_t *cvar;
+#ifndef XRS_RUST
 	int i;
+#endif
 
 	if (developer_extra.integer)
 		Con_DPrintf("Cvar_Get(\"%s\", \"%s\", %i);\n", name, value, flags);
@@ -719,6 +861,9 @@ cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsig
 		return cvar;
 	}
 
+#ifdef XRS_RUST
+	return xrs_cvar_create(cvars, cmd_local, name, value, flags, newdescription);
+#else
 	// check for pure evil
 	if (!*name)
 	{
@@ -759,10 +904,12 @@ cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsig
 	Cvar_Link(cvar, cvars);
 
 	return cvar;
+#endif // XRS_RUST
 }
 
 /// For "quiet" mode pass NULL as the callername.
 /// Returns true if the cvar was deleted.
+#ifndef XRS_RUST
 static qbool Cvar_Delete(cvar_state_t *cvars, const char *name, const char *callername)
 {
 	cvar_t *cvar, *prev;
@@ -809,6 +956,12 @@ static qbool Cvar_Delete(cvar_state_t *cvars, const char *name, const char *call
 
 	return true;
 }
+#else
+static qbool Cvar_Delete(cvar_state_t *cvars, const char *name, const char *callername)
+{
+	return xrs_cvar_delete(cvars, name, callername);
+}
+#endif // XRS_RUST
 
 qbool Cvar_Readonly (cvar_t *var, const char *cmd_name)
 {
@@ -982,6 +1135,7 @@ Writes lines containing "set variable value" for all variables
 with the archive flag set to true.
 ============
 */
+#ifndef XRS_RUST
 void Cvar_WriteVariables (cvar_state_t *cvars, qfile_t *f)
 {
 	cvar_t	*var;
@@ -997,6 +1151,12 @@ void Cvar_WriteVariables (cvar_state_t *cvars, qfile_t *f)
 		}
 	}
 }
+#else
+void Cvar_WriteVariables (cvar_state_t *cvars, qfile_t *f)
+{
+	xrs_cvar_write_variables(cvars, f);
+}
+#endif // XRS_RUST
 
 // Added by EvilTypeGuy eviltypeguy@qeradiant.com
 // 2000-01-09 CvarList command By Matthias "Maddes" Buecher, http://www.inside3d.com/qip/
@@ -1005,6 +1165,7 @@ void Cvar_WriteVariables (cvar_state_t *cvars, qfile_t *f)
 Cvar_List
 =========
 */
+#ifndef XRS_RUST
 void Cvar_List_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1055,6 +1216,12 @@ void Cvar_List_f(cmd_state_t *cmd)
 	else
 		Con_Printf("%i cvar(s)\n", count);
 }
+#else
+void Cvar_List_f(cmd_state_t *cmd)
+{
+	xrs_cvar_list(cmd);
+}
+#endif // XRS_RUST
 // 2000-01-09 CvarList command by Maddes
 
 void Cvar_Set_f(cmd_state_t *cmd)

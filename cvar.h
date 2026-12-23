@@ -94,6 +94,11 @@ typedef struct cvar_hash_s
 {
 	cvar_t *cvar;
 	struct cvar_hash_s *next;
+#ifdef XRS_RUST
+	// the name or alias this entry was linked under, so that a lookup finds everything it compares here
+	unsigned namelen;
+	char name[];
+#endif
 } cvar_hash_t;
 
 typedef struct cvar_state_s
