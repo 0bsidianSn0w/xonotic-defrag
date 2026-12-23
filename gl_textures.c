@@ -2597,7 +2597,7 @@ rtexture_t *R_LoadTextureDDSFile(rtexturepool_t *rtexturepool, const char *filen
 	if (avgcolor)
 		Vector4Copy(d.avgcolor, avgcolor);
 
-	texinfo = R_GetTexTypeInfo(d.textype, d.flags);
+	texinfo = R_GetTexTypeInfo((textype_t)d.textype, d.flags);
 	glt = (gltexture_t *)Mem_ExpandableArray_AllocRecord(&texturearray);
 	dp_strlcpy (glt->identifier, filename, sizeof(glt->identifier));
 	glt->pool = pool;
