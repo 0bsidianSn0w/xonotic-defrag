@@ -27,6 +27,41 @@ extern cvar_t cl_capturevideo_demo_stop;
 
 static void CL_FinishTimeDemo (void);
 
+typedef struct
+{
+	int frames;
+	double time, totalfpsavg;
+	double fpsmin, fpsavg, fpsmax;
+}
+benchmarkhistory_t;
+
+#ifdef XRS_RUST
+// xonotic-rs: reading and writing demo messages and the statistics are in crates/xrs/src/clparse/demo.rs
+// Env in demo.rs
+typedef struct xrs_cldemo_s
+{
+	client_state_t *cl;
+	sizebuf_t *message;
+	const double *realtime;
+	qfile_t *const *file;
+	const qbool *playback, *paused, *timedemo;
+	const int *signon;
+	double *td; // cls.td_starttime and what follows it
+} xrs_cldemo_t;
+static const xrs_cldemo_t xrs_cldemo = {&cl, &cl_message, &host.realtime, &cls.demofile, &cls.demoplayback, &cls.demopaused, &cls.timedemo, &cls.signon, &cls.td_starttime};
+#define XRS_TD(field) (offsetof(client_static_t, field) - offsetof(client_static_t, td_starttime))
+_Static_assert(sizeof(void *) != 8 || (XRS_TD(td_frames) == 8 && XRS_TD(td_onesecondnexttime) == 16 && XRS_TD(td_onesecondframes) == 24 && XRS_TD(td_onesecondrealtime) == 32 && XRS_TD(td_onesecondminfps) == 40 && XRS_TD(td_onesecondmaxfps) == 48 && XRS_TD(td_onesecondavgfps) == 56 && XRS_TD(td_onesecondavgcount) == 64), "client_static_t's td_* (xrs demo.rs)");
+#undef XRS_TD
+_Static_assert(sizeof(void *) != 8 || (sizeof(benchmarkhistory_t) == 48 && offsetof(benchmarkhistory_t, time) == 8 && offsetof(benchmarkhistory_t, totalfpsavg) == 16 && offsetof(benchmarkhistory_t, fpsmin) == 24 && offsetof(benchmarkhistory_t, fpsavg) == 32 && offsetof(benchmarkhistory_t, fpsmax) == 40), "benchmarkhistory_t (xrs demo.rs)");
+_Static_assert(DEMOMSG_CLIENT_TO_SERVER == 0x80000000 && SEEK_CUR == 1 && EOF == -1, "demo files (xrs demo.rs)");
+void xrs_demo_write(qfile_t *file, const sizebuf_t *message, const float *angles);
+void xrs_demo_read(const xrs_cldemo_t *demo);
+int xrs_demo_track(qfile_t *file);
+fs_offset_t xrs_demo_messages(const unsigned char *data, fs_offset_t size);
+void xrs_demo_summary(benchmarkhistory_t *runs, int count, benchmarkhistory_t *out);
+void xrs_clcb_execute(void);
+#endif
+
 /*
 ==============================================================================
 
@@ -109,6 +144,10 @@ Dumps the current net message, prefixed by the length and view angles
 */
 void CL_WriteDemoMessage (sizebuf_t *message)
 {
+#ifdef XRS_RUST
+	if (!cls.demopaused)
+		xrs_demo_write(cls.demofile, message, cl.viewangles);
+#else
 	int		len;
 	int		i;
 	float	f;
@@ -124,6 +163,7 @@ void CL_WriteDemoMessage (sizebuf_t *message)
 		FS_Write (cls.demofile, &f, 4);
 	}
 	FS_Write (cls.demofile, message->data, message->cursize);
+#endif
 }
 
 /*
@@ -165,10 +205,14 @@ void CL_PasteDemo (unsigned char **buf, fs_offset_t *filesize)
 		return;
 
 	// skip cdtrack
+#ifdef XRS_RUST
+	startoffset = xrs_demo_messages(*buf, *filesize);
+#else
 	while(startoffset < *filesize && ((char *)(*buf))[startoffset] != '\n')
 		++startoffset;
 	if(startoffset < *filesize)
 		++startoffset;
+#endif
 
 	FS_Write(cls.demofile, *buf + startoffset, *filesize - startoffset);
 
@@ -184,6 +228,7 @@ CL_ReadDemoMessage
 Handles playback of demos
 ====================
 */
+#ifndef XRS_RUST
 void CL_ReadDemoMessage(void)
 {
 	int i;
@@ -295,6 +340,17 @@ void CL_ReadDemoMessage(void)
 		}
 	}
 }
+#else
+void CL_ReadDemoMessage(void)
+{
+	xrs_demo_read(&xrs_cldemo);
+}
+
+void xrs_clcb_execute(void)
+{
+	Cbuf_Execute((cmd_local)->cbuf);
+}
+#endif
 
 
 /*
@@ -413,8 +469,10 @@ void CL_Record_f(cmd_state_t *cmd)
 void CL_PlayDemo(const char *demo)
 {
 	char name[MAX_QPATH];
-	int c;
+#ifndef XRS_RUST
 	qbool neg = false;
+	int c;
+#endif
 	qfile_t *f;
 
 	// open the demo file
@@ -444,6 +502,9 @@ void CL_PlayDemo(const char *demo)
 
 	cls.demoplayback = true;
 	cls.state = ca_connected;
+#ifdef XRS_RUST
+	cls.forcetrack = xrs_demo_track(cls.demofile);
+#else
 	cls.forcetrack = 0;
 
 	while ((c = FS_Getc (cls.demofile)) != '\n')
@@ -454,6 +515,7 @@ void CL_PlayDemo(const char *demo)
 
 	if (neg)
 		cls.forcetrack = -cls.forcetrack;
+#endif
 
 	cls.demostarting = false;
 }
@@ -476,13 +538,7 @@ void CL_PlayDemo_f(cmd_state_t *cmd)
 	CL_PlayDemo(Cmd_Argv(cmd, 1));
 }
 
-typedef struct
-{
-	int frames;
-	double time, totalfpsavg;
-	double fpsmin, fpsavg, fpsmax;
-}
-benchmarkhistory_t;
+#ifndef XRS_RUST
 static size_t doublecmp_offset;
 static int doublecmp_withoffset(const void *a_, const void *b_)
 {
@@ -494,6 +550,7 @@ static int doublecmp_withoffset(const void *a_, const void *b_)
 		return -1;
 	return 0;
 }
+#endif
 
 /*
 ====================
@@ -551,6 +608,13 @@ static void CL_FinishTimeDemo (void)
 				int first = Sys_CheckParm("-benchmarkruns_skipfirst") ? 1 : 0;
 				if(benchmark_runs > first)
 				{
+#ifdef XRS_RUST
+					static const char *names[3] = {"MIN", "MED", "MAX"};
+					benchmarkhistory_t summary[3];
+					xrs_demo_summary(history + first, benchmark_runs - first, summary);
+					for (i = 0;i < 3;i++)
+						Con_Printf("%s: %i frames %5.7f seconds %5.7f fps, one-second fps min/avg/max: %.0f %.0f %.0f (%i seconds)\n", names[i], summary[i].frames, summary[i].time, summary[i].totalfpsavg, summary[i].fpsmin, summary[i].fpsavg, summary[i].fpsmax, cls.td_onesecondavgcount);
+#else
 #define DO_MIN(f) \
 					for(i = first; i < benchmark_runs; ++i) if((i == first) || (history[i].f < f)) f = history[i].f
 
@@ -588,6 +652,7 @@ static void CL_FinishTimeDemo (void)
 					DO_MAX(fpsavg);
 					DO_MAX(fpsmax);
 					Con_Printf("MAX: %i frames %5.7f seconds %5.7f fps, one-second fps min/avg/max: %.0f %.0f %.0f (%i seconds)\n", frames, time, totalfpsavg, fpsmin, fpsavg, fpsmax, cls.td_onesecondavgcount);
+#endif
 				}
 				Z_Free(history);
 				history = NULL;
