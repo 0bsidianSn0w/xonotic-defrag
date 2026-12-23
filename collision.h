@@ -127,7 +127,7 @@ typedef struct colbrushf_s
 	int q3surfaceflags;
 	// optimized collisions for common cases
 	int isaabb; // indicates this is an axis aligned box
-	int hasaabbplanes; // indicates this has precomputed planes for AABB collisions
+	int hasaabbplanes; // indicates this has precomputed planes for AABB collisions (2 instead of 1, only from crates/xrs/src/brushbuild.rs: the padding of each plane holds how far the brush reaches along its normal)
 }
 colbrushf_t;
 
