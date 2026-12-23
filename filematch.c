@@ -13,6 +13,25 @@
 
 // LadyHavoc: some portable directory listing code I wrote for lmp2pcx, now used in darkplaces to load id1/*.pak and such...
 
+#ifdef XRS_RUST
+// xonotic-rs: wildcards and string lists are in crates/xrs/src/fsys/pattern.rs and strlist.rs (same results)
+_Static_assert(sizeof(void *) != 8 || (sizeof(stringlist_t) == 16 && offsetof(stringlist_t, numstrings) == 4 && offsetof(stringlist_t, strings) == 8), "fsys/types.rs stringlist_t");
+qbool xrs_matchpattern(const char *in, const char *pattern, qbool caseinsensitive);
+qbool xrs_matchpattern_with_separator(const char *in, const char *pattern, qbool caseinsensitive, const char *separators, qbool wildcard_least_one);
+void xrs_stringlist_free(stringlist_t *list);
+void xrs_stringlist_append(stringlist_t *list, const char *text);
+void xrs_stringlist_sort(stringlist_t *list, qbool uniq);
+
+int matchpattern(const char *in, const char *pattern, int caseinsensitive)
+{
+	return xrs_matchpattern(in, pattern, caseinsensitive != 0);
+}
+
+int matchpattern_with_separator(const char *in, const char *pattern, int caseinsensitive, const char *separators, qbool wildcard_least_one)
+{
+	return xrs_matchpattern_with_separator(in, pattern, caseinsensitive != 0, separators, wildcard_least_one);
+}
+#else
 int matchpattern(const char *in, const char *pattern, int caseinsensitive)
 {
 	return matchpattern_with_separator(in, pattern, caseinsensitive, "/\\:", false);
@@ -77,6 +96,7 @@ int matchpattern_with_separator(const char *in, const char *pattern, int caseins
 		return 0; // reached end of pattern but not end of input
 	return 1; // success
 }
+#endif // XRS_RUST
 
 // a little strings system
 void stringlistinit(stringlist_t *list)
@@ -84,6 +104,22 @@ void stringlistinit(stringlist_t *list)
 	memset(list, 0, sizeof(*list));
 }
 
+#ifdef XRS_RUST
+void stringlistfreecontents(stringlist_t *list)
+{
+	xrs_stringlist_free(list);
+}
+
+void stringlistappend(stringlist_t *list, const char *text)
+{
+	xrs_stringlist_append(list, text);
+}
+
+void stringlistsort(stringlist_t *list, qbool uniq)
+{
+	xrs_stringlist_sort(list, uniq);
+}
+#else
 void stringlistfreecontents(stringlist_t *list)
 {
 	int i;
@@ -154,6 +190,7 @@ void stringlistsort(stringlist_t *list, qbool uniq)
 		list->numstrings = j+1;
 	}
 }
+#endif // XRS_RUST
 
 // operating system specific code
 static void adddirentry(stringlist_t *list, const char *path, const char *name)
