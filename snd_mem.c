@@ -32,6 +32,13 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 void SCR_PushLoadingScreen (const char *, float);
 void SCR_PopLoadingScreen (qbool);
 
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/sndmain/load.rs
+typedef bool (*xrs_snd_loader_t)(const char *filename, sfx_t *sfx);
+bool xrs_snd_load(sfx_t *sfx, xrs_snd_loader_t wav, xrs_snd_loader_t ogg, xrs_snd_loader_t module);
+size_t xrs_snd_ring_size(const snd_format_t *format, unsigned int *frames);
+#endif
+
 /*
 ====================
 Snd_CreateRingBuffer
@@ -58,12 +65,17 @@ snd_ringbuffer_t *Snd_CreateRingBuffer (const snd_format_t* format, unsigned int
 		unsigned int maxframes;
 		size_t memsize;
 
+#ifdef XRS_RUST
+		maxframes = sampleframes;
+		memsize = xrs_snd_ring_size(format, &maxframes);
+#else
 		if (sampleframes == 0)
 			maxframes = (format->speed + 1) / 2;  // Make the sound buffer large enough for containing 0.5 sec of sound
 		else
 			maxframes = sampleframes;
 
 		memsize = maxframes * format->width * format->channels;
+#endif
 		ringbuffer->ring = (unsigned char *) Mem_Alloc(snd_mempool, memsize);
 		ringbuffer->maxframes = maxframes;
 	}
@@ -86,8 +98,10 @@ S_LoadSound
 */
 qbool S_LoadSound (sfx_t *sfx, qbool complain)
 {
+#ifndef XRS_RUST
 	char namebuffer[MAX_QPATH + 16];
 	size_t len;
+#endif
 
 	// See if already loaded
 	if (sfx->fetcher != NULL)
@@ -110,6 +124,14 @@ qbool S_LoadSound (sfx_t *sfx, qbool complain)
 
 	SCR_PushLoadingScreen(sfx->name, 1);
 
+#ifdef XRS_RUST
+#ifdef USEXMP
+	if (xrs_snd_load(sfx, S_LoadWavFile, OGG_LoadVorbisFile, XMP_LoadModFile))
+#else
+	if (xrs_snd_load(sfx, S_LoadWavFile, OGG_LoadVorbisFile, NULL))
+#endif
+		goto loaded;
+#else
 	// LadyHavoc: if the sound filename does not begin with sound/, try adding it
 	if (strncasecmp(sfx->name, "sound/", 6))
 	{
@@ -158,6 +180,7 @@ qbool S_LoadSound (sfx_t *sfx, qbool complain)
 		if (XMP_LoadModFile (namebuffer, sfx))
 			goto loaded;
 	}
+#endif
 #endif
 
 	// Can't load the sound!

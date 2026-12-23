@@ -339,6 +339,21 @@ typedef struct
 	int64_t ind, buffsize;
 } ov_decode_t;
 
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/sndmain/ogg.rs (the C stays as the reference and for builds without Rust)
+_Static_assert(sizeof(ov_decode_t) == 24 && offsetof(ov_decode_t, ind) == 8 && offsetof(ov_decode_t, buffsize) == 16 && SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2, "ov_decode_t layout (xrs ogg.rs)");
+size_t xrs_ogg_file_read(void *ptr, size_t size, size_t nb, void *datasource);
+int xrs_ogg_file_seek(void *datasource, int64_t offset, int whence);
+void xrs_ogg_samples(void *stream, void *vf, int (*seek)(void *vf, int64_t pos), long (*read)(void *vf, char *buffer, int length, int bigendianp, int word, int sgned, int *bitstream), int channels, int firstsampleframe, int numsampleframes, float *outsamplesfloat);
+void xrs_ogg_tags(void *vc, const char *(*query)(void *vc, const char *tag, int count), unsigned int numsamples, unsigned int *start, unsigned int *length, double *peak, double *gaindb);
+int xrs_ogg_replaygain(double peak, double gaindb, float *volume_mult, float *volume_peak);
+int64_t xrs_ogg_decoded_size(unsigned int frames, unsigned int channels);
+#define ovcb_read xrs_ogg_file_read
+static int ovcb_seek (void *datasource, int64_t offset, int whence)
+{
+	return xrs_ogg_file_seek(datasource, offset, whence);
+}
+#else
 static size_t ovcb_read (void *ptr, size_t size, size_t nb, void *datasource)
 {
 	ov_decode_t *ov_decode = (ov_decode_t*)datasource;
@@ -378,6 +393,7 @@ static int ovcb_seek (void *datasource, int64_t offset, int whence)
 	ov_decode->ind = offset;
 	return 0;
 }
+#endif
 
 static int ovcb_close (void *ov_decode)
 {
@@ -408,6 +424,10 @@ typedef struct
 } ogg_stream_perchannel_t;
 
 
+#ifdef XRS_RUST
+_Static_assert(offsetof(ogg_stream_perchannel_t, buffer_firstframe) == offsetof(ogg_stream_perchannel_t, bs) + 4 && offsetof(ogg_stream_perchannel_t, buffer_numframes) == offsetof(ogg_stream_perchannel_t, bs) + 8 && offsetof(ogg_stream_perchannel_t, buffer) == offsetof(ogg_stream_perchannel_t, bs) + 12 && STREAM_BUFFERSIZE == 16384, "ogg_stream_perchannel_t layout (xrs ogg.rs)");
+#endif
+
 static const ov_callbacks callbacks = {ovcb_read, ovcb_seek, ovcb_close, ovcb_tell};
 
 /*
@@ -419,10 +439,12 @@ static void OGG_GetSamplesFloat (channel_t *ch, sfx_t *sfx, int firstsampleframe
 {
 	ogg_stream_perchannel_t *per_ch = (ogg_stream_perchannel_t *)ch->fetcher_data;
 	ogg_stream_persfx_t *per_sfx = (ogg_stream_persfx_t *)sfx->fetcher_data;
+#ifndef XRS_RUST
 	int f = sfx->format.width * sfx->format.channels; // bytes per frame in the buffer
 	short *buf;
 	int i, len;
 	int newlength, done, ret;
+#endif
 
 	// if this channel does not yet have a channel fetcher, make one
 	if (per_ch == NULL)
@@ -446,6 +468,9 @@ static void OGG_GetSamplesFloat (channel_t *ch, sfx_t *sfx, int firstsampleframe
 		ch->fetcher_data = (void *)per_ch;
 	}
 
+#ifdef XRS_RUST
+	xrs_ogg_samples(&per_ch->bs, &per_ch->vf, (int (*)(void *, int64_t))qov_pcm_seek, (long (*)(void *, char *, int, int, int, int, int *))qov_read, sfx->format.channels, firstsampleframe, numsampleframes, outsamplesfloat);
+#else
 	// if the request is too large for our buffer, loop...
 	while (numsampleframes * f > (int)sizeof(per_ch->buffer))
 	{
@@ -500,6 +525,7 @@ static void OGG_GetSamplesFloat (channel_t *ch, sfx_t *sfx, int firstsampleframe
 	len = numsampleframes * sfx->format.channels;
 	for (i = 0;i < len;i++)
 		outsamplesfloat[i] = buf[i] * (1.0f / 32768.0f);
+#endif
 }
 
 
@@ -537,6 +563,12 @@ static void OGG_FreeSfx(sfx_t *sfx)
 
 static const snd_fetcher_t ogg_fetcher = {OGG_GetSamplesFloat, OGG_StopChannel, OGG_FreeSfx};
 
+#ifdef XRS_RUST
+static void OGG_DecodeTags(vorbis_comment *vc, unsigned int *start, unsigned int *length, unsigned int numsamples, double *peak, double *gaindb)
+{
+	xrs_ogg_tags(vc, (const char *(*)(void *, const char *, int))qvorbis_comment_query, numsamples, start, length, peak, gaindb);
+}
+#else
 static void OGG_DecodeTags(vorbis_comment *vc, unsigned int *start, unsigned int *length, unsigned int numsamples, double *peak, double *gaindb)
 {
 	const char *startcomment = NULL, *lengthcomment = NULL, *endcomment = NULL, *thiscomment = NULL;
@@ -587,6 +619,7 @@ static void OGG_DecodeTags(vorbis_comment *vc, unsigned int *start, unsigned int
 			*length = (unsigned int) bound(0, *start + atof(lengthcomment), numsamples);
 	}
 }
+#endif
 
 /*
 ====================
@@ -678,7 +711,20 @@ qbool OGG_LoadVorbisFile(const char *filename, sfx_t *sfx)
 		long ret;
 		if (developer_loading.integer >= 2)
 			Con_Printf ("Ogg sound file \"%s\" will be cached\n", filename);
+#ifdef XRS_RUST
+		len = xrs_ogg_decoded_size(sfx->total_length, sfx->format.channels);
+		if (len < 0)
+		{
+			// the C allocates less than it says the sound has
+			Con_Printf("%s is too long to be loaded\n", sfx->name);
+			sfx->total_length = 0;
+			qov_clear(&vf);
+			Mem_Free(data);
+			return false;
+		}
+#else
 		len = sfx->total_length * sfx->format.channels * sfx->format.width;
+#endif
 		sfx->flags &= ~SFXFLAG_STREAMED;
 		sfx->memsize += len;
 		sfx->fetcher = &wav_fetcher;
@@ -694,6 +740,10 @@ qbool OGG_LoadVorbisFile(const char *filename, sfx_t *sfx)
 		Mem_Free(data);
 	}
 
+#ifdef XRS_RUST
+	if (xrs_ogg_replaygain(peak, gaindb, &sfx->volume_mult, &sfx->volume_peak) && developer_loading.integer >= 2)
+		Con_Printf (peak ? "Ogg sound file \"%s\" uses ReplayGain (gain %f, peak %f)\n" : "Ogg sound file \"%s\" uses ReplayGain (gain %f, peak not defined and assumed to be %f)\n", filename, sfx->volume_mult, sfx->volume_peak);
+#else
 	if(peak)
 	{
 		sfx->volume_mult = min(1.0f / peak, exp(gaindb * 0.05f * log(10.0f)));
@@ -708,6 +758,7 @@ qbool OGG_LoadVorbisFile(const char *filename, sfx_t *sfx)
 		if (developer_loading.integer >= 2)
 			Con_Printf ("Ogg sound file \"%s\" uses ReplayGain (gain %f, peak not defined and assumed to be %f)\n", filename, sfx->volume_mult, sfx->volume_peak);
 	}
+#endif
 
 	return true;
 }

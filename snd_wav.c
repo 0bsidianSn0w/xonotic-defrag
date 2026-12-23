@@ -27,6 +27,26 @@
 #include "snd_wav.h"
 #include "sound.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/sndmain/wav.rs (the C stays as the reference and for builds without Rust). It checks
+// everything against the size of the file and refuses files that make the C read or write out of bounds.
+typedef struct xrs_wavinfo_s
+{
+	int rate;
+	int width;
+	int channels;
+	int loopstart;
+	int samples;
+	unsigned int dataofs;
+	unsigned int size;
+}
+xrs_wavinfo_t;
+_Static_assert(sizeof(xrs_wavinfo_t) == 28, "xrs_wavinfo_t layout (xrs wav.rs)");
+bool xrs_wav_info(const unsigned char *data, int64_t size, const char *name, void (*printf)(const char *fmt, ...), xrs_wavinfo_t *out);
+void xrs_wav_convert(unsigned char *out, const unsigned char *in, unsigned int size, int width);
+void xrs_wav_samples(channel_t *ch, sfx_t *sfx, int firstsampleframe, int numsampleframes, float *outsamplesfloat);
+#define WAV_GetSamplesFloat xrs_wav_samples
+#else
 typedef struct wavinfo_s
 {
 	int		rate;
@@ -245,6 +265,7 @@ static void WAV_GetSamplesFloat(channel_t *ch, sfx_t *sfx, int firstsampleframe,
 			outsamplesfloat[i] = bufb[i] * (1.0f / 128.0f);
 	}
 }
+#endif
 
 /*
 ====================
@@ -269,10 +290,14 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 {
 	fs_offset_t filesize;
 	unsigned char *data;
+#ifdef XRS_RUST
+	xrs_wavinfo_t info;
+#else
 	wavinfo_t info;
 	int i, len;
 	const unsigned char *inb;
 	unsigned char *outb;
+#endif
 
 	// Already loaded?
 	if (sfx->fetcher != NULL)
@@ -284,7 +309,11 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 		return false;
 
 	// Don't try to load it if it's not a WAV file
+#ifdef XRS_RUST
+	if (filesize < 12 || memcmp (data, "RIFF", 4) || memcmp (data + 8, "WAVE", 4))
+#else
 	if (memcmp (data, "RIFF", 4) || memcmp (data + 8, "WAVE", 4))
+#endif
 	{
 		Mem_Free(data);
 		return false;
@@ -293,6 +322,13 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 	if (developer_loading.integer >= 2)
 		Con_Printf ("Loading WAV file \"%s\"\n", filename);
 
+#ifdef XRS_RUST
+	if (!xrs_wav_info(data, filesize, sfx->name, Con_Printf, &info))
+	{
+		Mem_Free(data);
+		return false;
+	}
+#else
 	info = GetWavinfo (sfx->name, data, (int)filesize);
 	if (info.channels < 1 || info.channels > 2)  // Stereo sounds are allowed (intended for music)
 	{
@@ -300,6 +336,7 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 		Mem_Free(data);
 		return false;
 	}
+#endif
 	//if (info.channels == 2)
 	//	Log_Printf("stereosounds.log", "%s\n", sfx->name);
 
@@ -307,9 +344,16 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 	sfx->format.width = info.width;
 	sfx->format.channels = info.channels;
 	sfx->fetcher = &wav_fetcher;
+#ifdef XRS_RUST
+	sfx->fetcher_data = Mem_Alloc(snd_mempool, info.size);
+#else
 	sfx->fetcher_data = Mem_Alloc(snd_mempool, info.samples * sfx->format.width * sfx->format.channels);
+#endif
 	sfx->total_length = info.samples;
 	sfx->memsize += filesize;
+#ifdef XRS_RUST
+	xrs_wav_convert(sfx->fetcher_data, data + info.dataofs, info.size, info.width);
+#else
 	len = info.samples * sfx->format.channels * sfx->format.width;
 	inb = data + info.dataofs;
 	outb = (unsigned char *)sfx->fetcher_data;
@@ -336,6 +380,7 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 		for (i = 0;i < len;i++)
 			outb[i] = inb[i] - 0x80;
 	}
+#endif
 
 	if (info.loopstart < 0)
 		sfx->loopstart = sfx->total_length;
