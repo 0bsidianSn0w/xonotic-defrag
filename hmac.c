@@ -1,5 +1,10 @@
 #include "darkplaces.h"
 #include "hmac.h"
+#ifdef XRS_RUST
+#include "mdfour.h"
+// xonotic-rs: HMAC-MD4 is in crates/xrs/src/netchan/md4.rs (this file still does HMAC-SHA-256)
+void xrs_hmac_mdfour(unsigned char *out, const unsigned char *in, int n, const unsigned char *key, int k);
+#endif
 
 qbool hmac(
 	hashfunc_t hfunc, int hlen, int hblock,
@@ -13,6 +18,14 @@ qbool hmac(
 	unsigned char k_xor_opad[128];
 	unsigned char *catbuf;
 	int i;
+
+#ifdef XRS_RUST
+	if(hfunc == mdfour)
+	{
+		xrs_hmac_mdfour(out, in, n, key, k);
+		return true;
+	}
+#endif
 
 	if(sizeof(hashbuf) < (size_t) hlen)
 		return false;
