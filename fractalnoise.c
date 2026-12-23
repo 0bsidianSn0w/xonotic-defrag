@@ -125,6 +125,18 @@ void fractalnoisequick(unsigned char *noise, int size, int startgrid)
 
 #define NOISE_SIZE 256
 #define NOISE_MASK 255
+#ifdef XRS_RUST
+// xonotic-rs: noise4f is crates/xrs/src/rsurf/wave.rs, its tables come from here (the same rand() calls)
+void xrs_noise4f_tables(float *noisetable, int *r);
+void xrs_noise4f_tables(float *noisetable, int *r)
+{
+	int i;
+	for (i = 0;i < NOISE_SIZE;i++)
+		noisetable[i] = (rand() / (double)RAND_MAX) * 2 - 1;
+	for (i = 0;i < NOISE_SIZE;i++)
+		r[i] = (int)(rand() * (double)NOISE_SIZE / ((double)RAND_MAX + 1)) & NOISE_MASK;
+}
+#else
 float noise4f(float x, float y, float z, float w)
 {
 	int i;
@@ -224,3 +236,4 @@ float noise4f(float x, float y, float z, float w)
 	v[2][2][2][2] = frac[3][0] * v[0][2][2][2] + frac[3][1] * v[1][2][2][2];
 #endif
 }
+#endif

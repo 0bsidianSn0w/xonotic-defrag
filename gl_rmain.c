@@ -6555,6 +6555,98 @@ void R_Mesh_AddBrushMeshFromPlanes(rmesh_t *mesh, int numplanes, mplane_t *plane
 	}
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: the vertex work of RSurf_PrepareVerticesForBatch, tcmods, fog on vertices and the decal geometry are
+// crates/xrs/src/rsurf/. It works on rsurface itself (mirrored in state.rs), and on the other engine variables
+// through this constant record of their addresses.
+typedef struct xrs_rsurf_env_s
+{
+	int *stats;
+	const int *debugdynamicvertexpath, *multidraw, *multidraw_mintriangles, *deformvertexes, *areaweighting;
+	const unsigned short *lightstylevalue;
+	const float *view_forward, *view_right, *view_up;
+	const qbool *fogplaneviewabove;
+	const float *fogmasktable;
+	void *(*framedata_alloc)(size_t size);
+	void (*noise_tables)(float *noisetable, int *r);
+}
+xrs_rsurf_env_t;
+void xrs_noise4f_tables(float *noisetable, int *r); // fractalnoise.c
+static const xrs_rsurf_env_t xrs_rsurf_env =
+{
+	r_refdef.stats + r_stat_batch_batches,
+	&r_batch_debugdynamicvertexpath.integer, &r_batch_multidraw.integer, &r_batch_multidraw_mintriangles.integer, &r_deformvertexes.integer, &r_smoothnormals_areaweighting.integer,
+	r_refdef.scene.lightstylevalue,
+	r_refdef.view.forward, r_refdef.view.right, r_refdef.view.up,
+	&r_refdef.fogplaneviewabove,
+	r_refdef.fogmasktable,
+	R_FrameData_Alloc,
+	xrs_noise4f_tables
+};
+// a decal to clip out of a model
+typedef struct xrs_decalsplat_s
+{
+	void (*expand)(decalsystem_t *decalsystem);
+	float planes[6][4];
+	matrix4x4_t projection;
+	float color[4], tcrange[4];
+	float bias, intensity;
+	unsigned int decalsequence;
+	int skipmaterialflags, skipsurfaceflags;
+	qbool dynamic;
+}
+xrs_decalsplat_t;
+// what an entity's decal vertices depend on
+typedef struct xrs_decalview_s
+{
+	const unsigned char *surfacevisible;
+	float origin[3];
+	float time, faderate;
+	qbool fog;
+}
+xrs_decalview_t;
+extern void xrs_rsurf_prepare(rsurfacestate_t *rs, const xrs_rsurf_env_t *env, int batchneed, int numsurfaces, const msurface_t **list);
+extern float xrs_rsurf_fogvertex(const rsurfacestate_t *rs, const xrs_rsurf_env_t *env, const float *v);
+extern void xrs_rsurf_tcmod(const rsurfacestate_t *rs, matrix4x4_t *texmatrix, const q3shaderinfo_layer_tcmod_t *tcmod, const matrix4x4_t *base);
+extern void xrs_decals_splat_triangles(decalsystem_t *decalsystem, const rsurfacestate_t *rs, const xrs_decalsplat_t *splat, const msurface_t *surfaces, int count, const int *triangles, const int *triangle_surfaces);
+extern void xrs_decals_splat_surfaces(decalsystem_t *decalsystem, const rsurfacestate_t *rs, const xrs_decalsplat_t *splat, const msurface_t *surfaces, int start, int end, const float *mins, const float *maxs);
+extern void xrs_decals_age(decalsystem_t *decalsystem, float frametime, unsigned int killsequence, float lifetime);
+extern int xrs_decals_vertices(const decalsystem_t *decalsystem, const rsurfacestate_t *rs, const xrs_rsurf_env_t *env, const xrs_decalview_t *view);
+
+#define XRS_RS(field, offset) _Static_assert(offsetof(rsurfacestate_t, field) == offset, "rsurf/state.rs mirrors rsurfacestate_t")
+#define XRS_BUF(name, buffer, offset) XRS_RS(model##name, 32 + offset); XRS_RS(model##name##_##buffer, 40 + offset); XRS_RS(model##name##_bufferoffset, 48 + offset); XRS_RS(batch##name, 352 + offset); XRS_RS(batch##name##_##buffer, 360 + offset); XRS_RS(batch##name##_bufferoffset, 368 + offset)
+XRS_RS(entityskeletalnumtransforms, 4); XRS_RS(entityskeletaltransform3x4, 8); XRS_RS(entityskeletaltransform3x4buffer, 16); XRS_RS(entityskeletaltransform3x4offset, 24); XRS_RS(entityskeletaltransform3x4size, 28);
+XRS_BUF(vertex3f, vertexbuffer, 0); XRS_BUF(svector3f, vertexbuffer, 24); XRS_BUF(tvector3f, vertexbuffer, 48); XRS_BUF(normal3f, vertexbuffer, 72);
+XRS_BUF(lightmapcolor4f, vertexbuffer, 96); XRS_BUF(texcoordtexture2f, vertexbuffer, 120); XRS_BUF(texcoordlightmap2f, vertexbuffer, 144);
+XRS_BUF(skeletalindex4ub, vertexbuffer, 168); XRS_BUF(skeletalweight4ub, vertexbuffer, 192); XRS_BUF(element3i, indexbuffer, 216); XRS_BUF(element3s, indexbuffer, 240);
+XRS_RS(modellightmapoffsets, 296); XRS_RS(modelnumvertices, 304); XRS_RS(modelnumtriangles, 308); XRS_RS(modelsurfaces, 312);
+XRS_RS(batchgeneratedvertex, 320); XRS_RS(batchmultidraw, 321); XRS_RS(batchmultidrawnumsurfaces, 324); XRS_RS(batchmultidrawsurfacelist, 328);
+XRS_RS(batchfirstvertex, 336); XRS_RS(batchnumvertices, 340); XRS_RS(batchfirsttriangle, 344); XRS_RS(batchnumtriangles, 348);
+XRS_RS(batchskeletalnumtransforms, 612); XRS_RS(batchskeletaltransform3x4, 616); XRS_RS(batchskeletaltransform3x4buffer, 624); XRS_RS(batchskeletaltransform3x4offset, 632); XRS_RS(batchskeletaltransform3x4size, 636);
+XRS_RS(shadertime, 656); XRS_RS(matrix, 664); XRS_RS(inversematrix, 728); XRS_RS(localvieworigin, 872); XRS_RS(texture, 896);
+XRS_RS(fogmasktabledistmultiplier, 928); XRS_RS(fogplane, 932); XRS_RS(fogheightfade, 948); XRS_RS(fogplaneviewdist, 952); XRS_RS(userwavefunc_param, 1172);
+#undef XRS_BUF
+#undef XRS_RS
+_Static_assert(BATCHNEED_ARRAY_VERTEX == 1 && BATCHNEED_ARRAY_NORMAL == 2 && BATCHNEED_ARRAY_VECTOR == 4 && BATCHNEED_ARRAY_VERTEXCOLOR == 16 && BATCHNEED_ARRAY_TEXCOORD == 32 && BATCHNEED_ARRAY_LIGHTMAP == 64 && BATCHNEED_ARRAY_SKELETAL == 128 && BATCHNEED_NOGAPS == 256 && BATCHNEED_ALWAYSCOPY == 512 && BATCHNEED_ALLOWMULTIDRAW == 1024, "rsurf/state.rs has these");
+// four statistics each
+#define XRS_STAT(name, offset) _Static_assert(r_stat_batch_##name - r_stat_batch_batches == offset, "rsurf/state.rs has these")
+#define XRS_STATS(name, offset) XRS_STAT(name##_batches, offset); XRS_STAT(name##_surfaces, offset + 1); XRS_STAT(name##_vertices, offset + 2); XRS_STAT(name##_triangles, offset + 3)
+#define XRS_BECAUSE(name, offset) XRS_STAT(dynamic_batches_because_##name, offset); XRS_STAT(dynamic_surfaces_because_##name, offset + 1); XRS_STAT(dynamic_vertices_because_##name, offset + 2); XRS_STAT(dynamic_triangles_because_##name, offset + 3)
+XRS_STAT(withgaps, 1); XRS_STAT(surfaces, 2); XRS_STAT(vertices, 3); XRS_STAT(triangles, 4);
+XRS_STATS(fast, 5); XRS_STATS(copytriangles, 9); XRS_STATS(dynamic, 13); XRS_STATS(dynamicskeletal, 17);
+XRS_BECAUSE(cvar, 21); XRS_BECAUSE(lightmapvertex, 25); XRS_BECAUSE(deformvertexes_autosprite, 29); XRS_BECAUSE(deformvertexes_autosprite2, 33); XRS_BECAUSE(deformvertexes_normal, 37);
+XRS_BECAUSE(deformvertexes_wave, 41); XRS_BECAUSE(deformvertexes_bulge, 45); XRS_BECAUSE(deformvertexes_move, 49); XRS_BECAUSE(tcgen_lightmap, 53); XRS_BECAUSE(tcgen_vector, 57);
+XRS_BECAUSE(tcgen_environment, 61); XRS_BECAUSE(tcmod_turbulent, 65); XRS_BECAUSE(nogaps, 69);
+#undef XRS_BECAUSE
+#undef XRS_STATS
+#undef XRS_STAT
+_Static_assert(Q3MAXDEFORMS == 4 && Q3WAVEFUNC_USER_COUNT == 4 && Q3WAVEFUNC_USER_SHIFT == 8 && FOGMASKTABLEWIDTH == 1024, "rsurf/ has these");
+_Static_assert(Q3WAVEFUNC_INVERSESAWTOOTH == 1 && Q3WAVEFUNC_SAWTOOTH == 3 && Q3WAVEFUNC_SIN == 4 && Q3WAVEFUNC_SQUARE == 5 && Q3WAVEFUNC_TRIANGLE == 6, "rsurf/wave.rs has these");
+_Static_assert(sizeof(xrs_decalsplat_t) == 224 && offsetof(xrs_decalsplat_t, projection) == 104 && offsetof(xrs_decalsplat_t, bias) == 200 && offsetof(xrs_decalsplat_t, dynamic) == 220, "rsurf/decals.rs mirrors xrs_decalsplat_t");
+_Static_assert(sizeof(xrs_decalview_t) == 32 && offsetof(xrs_decalview_t, time) == 20 && offsetof(xrs_decalview_t, fog) == 28, "rsurf/decals.rs mirrors xrs_decalview_t");
+#endif
+
+#ifndef XRS_RUST
 static qbool R_TestQ3WaveFunc(q3wavefunc_t func, const float *parms)
 {
 	if(parms[0] == 0 && parms[1] == 0)
@@ -6679,6 +6771,12 @@ static void R_tcMod_ApplyToMatrix(matrix4x4_t *texmatrix, q3shaderinfo_layer_tcm
 	temp = *texmatrix;
 	Matrix4x4_Concat(texmatrix, &matrix, &temp);
 }
+#else
+static void R_tcMod_ApplyToMatrix(matrix4x4_t *texmatrix, q3shaderinfo_layer_tcmod_t *tcmod, int currentmaterialflags)
+{
+	xrs_rsurf_tcmod(&rsurface, texmatrix, tcmod, (currentmaterialflags & MATERIALFLAG_WATERSCROLL) ? &r_waterscrollmatrix : &identitymatrix);
+}
+#endif
 
 static void R_LoadQWSkin(r_qwskincache_t *cache, const char *skinname)
 {
@@ -7482,6 +7580,7 @@ float RSurf_FogPoint(const float *v)
 	return r_refdef.fogmasktable[min(fogmasktableindex, FOGMASKTABLEWIDTH - 1)];
 }
 
+#ifndef XRS_RUST
 float RSurf_FogVertex(const float *v)
 {
 	// this code is identical to the USEFOGINSIDE/USEFOGOUTSIDE code in the shader
@@ -7497,6 +7596,12 @@ float RSurf_FogVertex(const float *v)
 	fogmasktableindex = (unsigned int)(VectorDistance(rsurface.localvieworigin, v) * fogfrac * rsurface.fogmasktabledistmultiplier);
 	return r_refdef.fogmasktable[min(fogmasktableindex, FOGMASKTABLEWIDTH - 1)];
 }
+#else
+float RSurf_FogVertex(const float *v)
+{
+	return xrs_rsurf_fogvertex(&rsurface, &xrs_rsurf_env, v);
+}
+#endif
 
 void RSurf_UploadBuffersForBatch(void)
 {
@@ -7538,6 +7643,7 @@ void RSurf_UploadBuffersForBatch(void)
 	R_Mesh_TexCoordPointer(7, 4, GL_UNSIGNED_BYTE, sizeof(unsigned char[4]), rsurface.batchskeletalweight4ub, rsurface.batchskeletalweight4ub_vertexbuffer, rsurface.batchskeletalweight4ub_bufferoffset);
 }
 
+#ifndef XRS_RUST
 static void RSurf_RenumberElements(const int *inelement3i, int *outelement3i, int numelements, int adjust)
 {
 	int i;
@@ -8634,6 +8740,12 @@ void RSurf_PrepareVerticesForBatch(int batchneed, int texturenumsurfaces, const 
 		}
 	}
 }
+#else
+void RSurf_PrepareVerticesForBatch(int batchneed, int texturenumsurfaces, const msurface_t **texturesurfacelist)
+{
+	xrs_rsurf_prepare(&rsurface, &xrs_rsurf_env, batchneed, texturenumsurfaces, texturesurfacelist);
+}
+#endif
 
 void RSurf_DrawBatch(void)
 {
@@ -9299,34 +9411,41 @@ void R_DecalSystem_Reset(decalsystem_t *decalsystem)
 	memset(decalsystem, 0, sizeof(*decalsystem));
 }
 
+static void R_DecalSystem_Expand(decalsystem_t *decalsystem)
+{
+	int i;
+	decalsystem_t old = *decalsystem;
+	qbool useshortelements;
+	decalsystem->maxdecals = max(16, decalsystem->maxdecals * 2);
+	useshortelements = decalsystem->maxdecals * 3 <= 65536;
+	decalsystem->decals = (tridecal_t *)Mem_Alloc(cls.levelmempool, decalsystem->maxdecals * (sizeof(tridecal_t) + sizeof(float[3][3]) + sizeof(float[3][2]) + sizeof(float[3][4]) + sizeof(int[3]) + (useshortelements ? sizeof(unsigned short[3]) : 0)));
+	decalsystem->color4f = (float *)(decalsystem->decals + decalsystem->maxdecals);
+	decalsystem->texcoord2f = (float *)(decalsystem->color4f + decalsystem->maxdecals*12);
+	decalsystem->vertex3f = (float *)(decalsystem->texcoord2f + decalsystem->maxdecals*6);
+	decalsystem->element3i = (int *)(decalsystem->vertex3f + decalsystem->maxdecals*9);
+	decalsystem->element3s = (useshortelements ? ((unsigned short *)(decalsystem->element3i + decalsystem->maxdecals*3)) : NULL);
+	if (decalsystem->numdecals)
+		memcpy(decalsystem->decals, old.decals, decalsystem->numdecals * sizeof(tridecal_t));
+	if (old.decals)
+		Mem_Free(old.decals);
+	for (i = 0;i < decalsystem->maxdecals*3;i++)
+		decalsystem->element3i[i] = i;
+	if (useshortelements)
+		for (i = 0;i < decalsystem->maxdecals*3;i++)
+			decalsystem->element3s[i] = i;
+}
+
+extern cvar_t cl_decals_bias;
+extern cvar_t cl_decals_models;
+extern cvar_t cl_decals_newsystem_intensitymultiplier;
+#ifndef XRS_RUST
 static void R_DecalSystem_SpawnTriangle(decalsystem_t *decalsystem, const float *v0, const float *v1, const float *v2, const float *t0, const float *t1, const float *t2, const float *c0, const float *c1, const float *c2, int triangleindex, int surfaceindex, unsigned int decalsequence)
 {
 	tridecal_t *decal;
-	int i;
 
 	// expand or initialize the system
 	if (decalsystem->maxdecals <= decalsystem->numdecals)
-	{
-		decalsystem_t old = *decalsystem;
-		qbool useshortelements;
-		decalsystem->maxdecals = max(16, decalsystem->maxdecals * 2);
-		useshortelements = decalsystem->maxdecals * 3 <= 65536;
-		decalsystem->decals = (tridecal_t *)Mem_Alloc(cls.levelmempool, decalsystem->maxdecals * (sizeof(tridecal_t) + sizeof(float[3][3]) + sizeof(float[3][2]) + sizeof(float[3][4]) + sizeof(int[3]) + (useshortelements ? sizeof(unsigned short[3]) : 0)));
-		decalsystem->color4f = (float *)(decalsystem->decals + decalsystem->maxdecals);
-		decalsystem->texcoord2f = (float *)(decalsystem->color4f + decalsystem->maxdecals*12);
-		decalsystem->vertex3f = (float *)(decalsystem->texcoord2f + decalsystem->maxdecals*6);
-		decalsystem->element3i = (int *)(decalsystem->vertex3f + decalsystem->maxdecals*9);
-		decalsystem->element3s = (useshortelements ? ((unsigned short *)(decalsystem->element3i + decalsystem->maxdecals*3)) : NULL);
-		if (decalsystem->numdecals)
-			memcpy(decalsystem->decals, old.decals, decalsystem->numdecals * sizeof(tridecal_t));
-		if (old.decals)
-			Mem_Free(old.decals);
-		for (i = 0;i < decalsystem->maxdecals*3;i++)
-			decalsystem->element3i[i] = i;
-		if (useshortelements)
-			for (i = 0;i < decalsystem->maxdecals*3;i++)
-				decalsystem->element3s[i] = i;
-	}
+		R_DecalSystem_Expand(decalsystem);
 
 	// grab a decal and search for another free slot for the next one
 	decal = &decalsystem->decals[decalsystem->numdecals++];
@@ -9368,9 +9487,6 @@ static void R_DecalSystem_SpawnTriangle(decalsystem_t *decalsystem, const float 
 	decal->plane[3] = DotProduct(v0, decal->plane);
 }
 
-extern cvar_t cl_decals_bias;
-extern cvar_t cl_decals_models;
-extern cvar_t cl_decals_newsystem_intensitymultiplier;
 // baseparms, parms, temps
 static void R_DecalSystem_SplatTriangle(decalsystem_t *decalsystem, float r, float g, float b, float a, float s1, float t1, float s2, float t2, unsigned int decalsequence, qbool dynamic, float (*planes)[4], matrix4x4_t *projection, int triangleindex, int surfaceindex)
 {
@@ -9465,18 +9581,21 @@ static void R_DecalSystem_SplatTriangle(decalsystem_t *decalsystem, float r, flo
 		for (cornerindex = 0;cornerindex < numpoints-2;cornerindex++)
 			R_DecalSystem_SpawnTriangle(decalsystem, v[0], v[cornerindex+1], v[cornerindex+2], tc[0], tc[cornerindex+1], tc[cornerindex+2], c[0], c[cornerindex+1], c[cornerindex+2], -1, surfaceindex, decalsequence);
 }
+#endif
 static void R_DecalSystem_SplatEntity(entity_render_t *ent, const vec3_t worldorigin, const vec3_t worldnormal, float r, float g, float b, float a, float s1, float t1, float s2, float t2, float worldsize, unsigned int decalsequence)
 {
 	matrix4x4_t projection;
 	decalsystem_t *decalsystem;
 	qbool dynamic;
 	model_t *model;
-	const msurface_t *surface;
 	const msurface_t *surfaces;
+#ifndef XRS_RUST
+	const msurface_t *surface;
 	const texture_t *texture;
 	int numtriangles;
 	int surfaceindex;
 	int triangleindex;
+#endif
 	float localorigin[3];
 	float localnormal[3];
 	float localmins[3];
@@ -9584,6 +9703,26 @@ static void R_DecalSystem_SplatEntity(entity_render_t *ent, const vec3_t worldor
 		return;
 	if(bih_triangles_count > (int) (sizeof(bih_triangles) / sizeof(*bih_triangles))) // hit too many, likely bad anyway
 		return;
+#ifdef XRS_RUST
+	{
+		xrs_decalsplat_t splat;
+		splat.expand = R_DecalSystem_Expand;
+		memcpy(splat.planes, planes, sizeof(splat.planes));
+		splat.projection = projection;
+		Vector4Set(splat.color, r, g, b, a);
+		Vector4Set(splat.tcrange, s1, t1, s2, t2);
+		splat.bias = cl_decals_bias.value;
+		splat.intensity = cl_decals_newsystem_intensitymultiplier.value;
+		splat.decalsequence = decalsequence;
+		splat.skipmaterialflags = MATERIALFLAG_BLENDED | MATERIALFLAG_NODEPTHTEST | MATERIALFLAG_SKY | MATERIALFLAG_SHORTDEPTHRANGE | MATERIALFLAG_WATERSHADER | MATERIALFLAG_REFRACTION;
+		splat.skipsurfaceflags = Q3SURFACEFLAG_NOMARKS;
+		splat.dynamic = dynamic;
+		if (bih_triangles_count > 0)
+			xrs_decals_splat_triangles(decalsystem, &rsurface, &splat, surfaces, bih_triangles_count, bih_triangles, bih_surfaces);
+		else
+			xrs_decals_splat_surfaces(decalsystem, &rsurface, &splat, surfaces, model->submodelsurfaces_start, model->submodelsurfaces_end, localmins, localmaxs);
+	}
+#else
 	if(bih_triangles_count > 0)
 	{
 		for (triangleindex = 0; triangleindex < bih_triangles_count; ++triangleindex)
@@ -9621,6 +9760,7 @@ static void R_DecalSystem_SplatEntity(entity_render_t *ent, const vec3_t worldor
 				R_DecalSystem_SplatTriangle(decalsystem, r, g, b, a, s1, t1, s2, t2, decalsequence, dynamic, planes, &projection, triangleindex + surface->num_firsttriangle, surfaceindex);
 		}
 	}
+#endif
 }
 
 // do not call this outside of rendering code - use R_DecalSystem_SplatEntities instead
@@ -9693,10 +9833,12 @@ static void R_DecalSystem_ApplySplatEntitiesQueue(void)
 extern cvar_t cl_decals_max;
 static void R_DrawModelDecals_FadeEntity(entity_render_t *ent)
 {
-	int i;
 	decalsystem_t *decalsystem = &ent->decalsystem;
 	unsigned int killsequence;
+#ifndef XRS_RUST
+	int i;
 	tridecal_t *decal;
+#endif
 	float frametime;
 	float lifetime;
 
@@ -9721,6 +9863,9 @@ static void R_DrawModelDecals_FadeEntity(entity_render_t *ent)
 		frametime = 0;
 	decalsystem->lastupdatetime = r_refdef.scene.time;
 
+#ifdef XRS_RUST
+	xrs_decals_age(decalsystem, frametime, killsequence, lifetime);
+#else
 	for (i = 0, decal = decalsystem->decals;i < decalsystem->numdecals;i++, decal++)
 	{
 		decal->lived += frametime;
@@ -9730,6 +9875,7 @@ static void R_DrawModelDecals_FadeEntity(entity_render_t *ent)
 			--i, --decal;  // Consider the just moved decal next.
 		}
 	}
+#endif
 
 	if (decalsystem->numdecals <= 0)
 	{
@@ -9741,16 +9887,18 @@ static void R_DrawModelDecals_FadeEntity(entity_render_t *ent)
 extern skinframe_t *decalskinframe;
 static void R_DrawModelDecals_Entity(entity_render_t *ent)
 {
-	int i;
 	decalsystem_t *decalsystem = &ent->decalsystem;
 	int numdecals;
-	tridecal_t *decal;
 	float faderate;
+#ifndef XRS_RUST
+	int i;
+	tridecal_t *decal;
 	float alpha;
 	float *v3f;
 	float *c4f;
 	float *t2f;
 	const int *e;
+#endif
 	const unsigned char *surfacevisible = ent == r_refdef.scene.worldentity ? r_refdef.viewcache.world_surfacevisible : NULL;
 	int numtris = 0;
 
@@ -9776,6 +9924,17 @@ static void R_DrawModelDecals_Entity(entity_render_t *ent)
 
 	faderate = 1.0f / max(0.001f, cl_decals_fadetime.value);
 
+#ifdef XRS_RUST
+	{
+		xrs_decalview_t view;
+		view.surfacevisible = surfacevisible;
+		VectorCopy(r_refdef.view.origin, view.origin);
+		view.time = cl_decals_time.value;
+		view.faderate = faderate;
+		view.fog = r_refdef.fogenabled;
+		numtris = xrs_decals_vertices(decalsystem, &rsurface, &xrs_rsurf_env, &view);
+	}
+#else
 	// update vertex positions for animated models
 	v3f = decalsystem->vertex3f;
 	c4f = decalsystem->color4f;
@@ -9848,6 +10007,7 @@ static void R_DrawModelDecals_Entity(entity_render_t *ent)
 		t2f += 6;
 		numtris++;
 	}
+#endif
 
 	if (numtris > 0)
 	{

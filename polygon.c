@@ -96,6 +96,8 @@ void PolygonD_QuadForPlane(double *outpoints, double planenormalx, double planen
 	outpoints[11] = planedist * planenormalz - quadsize * quadright[2] - quadsize * quadup[2];
 }
 
+// xonotic-rs: only decals use this, see crates/xrs/src/rsurf/decals.rs
+#ifndef XRS_RUST
 int PolygonF_Clip(int innumpoints, const float *inpoints, float planenormalx, float planenormaly, float planenormalz, float planedist, float epsilon, int outfrontmaxpoints, float *outfrontpoints)
 {
 	int i, frontcount = 0;
@@ -135,6 +137,7 @@ int PolygonF_Clip(int innumpoints, const float *inpoints, float planenormalx, fl
 	}
 	return frontcount;
 }
+#endif
 
 int PolygonD_Clip(int innumpoints, const double *inpoints, double planenormalx, double planenormaly, double planenormalz, double planedist, double epsilon, int outfrontmaxpoints, double *outfrontpoints)
 {
