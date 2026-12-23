@@ -1,8 +1,12 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
 extern cvar_t sv_cullentities_trace_prediction_time;
 
+#ifndef XRS_RUST
 int EntityState_DeltaBits(const entity_state_t *o, const entity_state_t *n)
 {
 	unsigned int bits;
@@ -263,8 +267,17 @@ void EntityFrame_AddFrame_Server(entityframe_database_t *d, vec3_t eye, int fram
 	if (numentities > e)
 		memcpy(d->entitydata, entitydata + e, sizeof(entity_state_t) * (numentities - e));
 }
+#else
+void xrs_ents_sent(int size, int num, int flags)
+{
+	prvm_prog_t *prog = SVVM_prog;
+	prvm_edict_t *edict = prog->edicts + num;
+	Con_Printf("sent entity update of size %u for %d classname %s flags %d\n", size, num, PRVM_serveredictstring(edict, classname) ? PRVM_GetString(prog, PRVM_serveredictstring(edict, classname)) : "(no classname)", flags);
+}
+#endif
 
 // (server) writes a frame to network stream
+#ifndef XRS_RUST
 qbool EntityFrame_WriteFrame(sizebuf_t *msg, int maxsize, entityframe_database_t *d, int numstates, const entity_state_t **states, int viewentnum)
 {
 	prvm_prog_t *prog = SVVM_prog;
@@ -333,6 +346,13 @@ qbool EntityFrame_WriteFrame(sizebuf_t *msg, int maxsize, entityframe_database_t
 
 	return true;
 }
+#else
+qbool EntityFrame_WriteFrame(sizebuf_t *msg, int maxsize, entityframe_database_t *d, int numstates, const entity_state_t **states, int viewentnum)
+{
+	xrs_entframe_write(msg, d, numstates, (const entity_state_t *const *)states, viewentnum, SVVM_prog, sv.protocol, developer_networkentities.integer);
+	return true;
+}
+#endif
 
 void SV_WriteEntitiesToClient(client_t *client, prvm_edict_t *clent, sizebuf_t *msg, int maxsize)
 {

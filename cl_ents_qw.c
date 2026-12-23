@@ -1,6 +1,10 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
+#ifndef XRS_RUST
 static void QW_TranslateEffects(entity_state_t *s, int qweffects)
 {
 	s->effects = 0;
@@ -39,10 +43,12 @@ static void QW_TranslateEffects(entity_state_t *s, int qweffects)
 	else if (qweffects & QW_EF_DIMLIGHT)
 		s->effects |= EF_DIMLIGHT;
 }
+#endif
 
 extern cvar_t cl_rollangle;
 extern cvar_t cl_rollspeed;
 
+#ifndef XRS_RUST
 void EntityStateQW_ReadPlayerUpdate(void)
 {
 	int slot = MSG_ReadByte(&cl_message);
@@ -173,7 +179,28 @@ void EntityStateQW_ReadPlayerUpdate(void)
 	if (s->active == ACTIVE_NETWORK)
 		CL_MoveLerpEntityStates(&cl.entities[enumber]);
 }
+#else
+static void EntityFrameQW_Setup(xrs_entqw_t *q)
+{
+	q->client = &cl;
+	q->msg = &cl_message;
+	q->protocol = cls.protocol;
+	q->developer = developer_networkentities.integer;
+	q->rollangle = cl_rollangle.value;
+	q->rollspeed = cl_rollspeed.value;
+	q->incoming_sequence = cls.qw_incoming_sequence;
+	q->outgoing_sequence = cls.qw_outgoing_sequence;
+}
 
+void EntityStateQW_ReadPlayerUpdate(void)
+{
+	xrs_entqw_t q;
+	EntityFrameQW_Setup(&q);
+	xrs_entqw_player(&q);
+}
+#endif
+
+#ifndef XRS_RUST
 static void EntityStateQW_ReadEntityUpdate(entity_state_t *s, int bits)
 {
 	int qweffects = 0;
@@ -238,6 +265,7 @@ static void EntityStateQW_ReadEntityUpdate(entity_state_t *s, int bits)
 		Con_Print("\n");
 	}
 }
+#endif
 
 entityframeqw_database_t *EntityFrameQW_AllocDatabase(mempool_t *pool)
 {
@@ -251,6 +279,7 @@ void EntityFrameQW_FreeDatabase(entityframeqw_database_t *d)
 	Mem_Free(d);
 }
 
+#ifndef XRS_RUST
 void EntityFrameQW_CL_ReadFrame(qbool delta)
 {
 	qbool invalid = false;
@@ -392,3 +421,13 @@ void EntityFrameQW_CL_ReadFrame(qbool delta)
 		number++;
 	}
 }
+#else
+void EntityFrameQW_CL_ReadFrame(qbool delta)
+{
+	xrs_entqw_t q;
+	if (!cl.entitydatabaseqw)
+		cl.entitydatabaseqw = EntityFrameQW_AllocDatabase(cls.levelmempool);
+	EntityFrameQW_Setup(&q);
+	xrs_entqw_read(&q, delta);
+}
+#endif

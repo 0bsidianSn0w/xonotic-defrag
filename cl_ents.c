@@ -1,6 +1,10 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
+#ifndef XRS_RUST
 int EntityState_ReadExtendBits(void)
 {
 	unsigned int bits;
@@ -215,20 +219,24 @@ void EntityFrame_AddFrame_Client(entityframe_database_t *d, vec3_t eye, int fram
 	if (numentities > e)
 		memcpy(d->entitydata, entitydata + e, sizeof(entity_state_t) * (numentities - e));
 }
+#endif
 
 // (client) reads a frame from network stream
 void EntityFrame_CL_ReadFrame(void)
 {
-	int i, number, removed;
-	entity_frame_t *f, *delta;
+	int number;
+	entity_frame_t *f;
+#ifndef XRS_RUST
+	int i, removed;
+	entity_frame_t *delta;
 	entity_state_t *e, *old, *oldend;
 	entity_t *ent;
+#endif
 	entityframe_database_t *d;
 	if (!cl.entitydatabase)
 		cl.entitydatabase = EntityFrame_AllocDatabase(cls.levelmempool);
 	d = cl.entitydatabase;
 	f = &d->framedata;
-	delta = &d->deltaframe;
 
 	EntityFrame_Clear(f, NULL, -1);
 
@@ -240,6 +248,8 @@ void EntityFrame_CL_ReadFrame(void)
 	f->eye[0] = MSG_ReadFloat(&cl_message);
 	f->eye[1] = MSG_ReadFloat(&cl_message);
 	f->eye[2] = MSG_ReadFloat(&cl_message);
+#ifndef XRS_RUST
+	delta = &d->deltaframe;
 	EntityFrame_AckFrame(d, number);
 	EntityFrame_FetchFrame(d, number, delta);
 	old = delta->entitydata;
@@ -341,6 +351,9 @@ void EntityFrame_CL_ReadFrame(void)
 			cl.entities[number].state_current.active = ACTIVE_NOT;
 		}
 	}
+#else
+	xrs_entframe_read(&cl, &cl_message, cls.protocol, developer_networkentities.integer, number);
+#endif
 }
 
 

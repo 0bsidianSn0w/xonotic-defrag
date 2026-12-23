@@ -1,5 +1,8 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
 entityframe4_database_t *EntityFrame4_AllocDatabase(mempool_t *pool)
 {
@@ -21,6 +24,7 @@ void EntityFrame4_FreeDatabase(entityframe4_database_t *d)
 	Mem_Free(d);
 }
 
+#ifndef XRS_RUST
 void EntityFrame4_ResetDatabase(entityframe4_database_t *d)
 {
 	int i;
@@ -30,6 +34,12 @@ void EntityFrame4_ResetDatabase(entityframe4_database_t *d)
 	for (i = 0;i < d->maxreferenceentities;i++)
 		d->referenceentity[i] = defaultstate;
 }
+#else
+void EntityFrame4_ResetDatabase(entityframe4_database_t *d)
+{
+	xrs_entframe4_reset(d);
+}
+#endif
 
 entity_state_t *EntityFrame4_GetReferenceEntity(entityframe4_database_t *d, int number)
 {
@@ -71,6 +81,7 @@ void EntityFrame4_AddCommitEntity(entityframe4_database_t *d, const entity_state
 	d->currentcommit->entity[d->currentcommit->numentities++] = *s;
 }
 
+#ifndef XRS_RUST
 int EntityFrame4_AckFrame(entityframe4_database_t *d, int framenum, int servermode)
 {
 	int i, j, found;
@@ -132,3 +143,9 @@ int EntityFrame4_AckFrame(entityframe4_database_t *d, int framenum, int servermo
 	}
 	return found;
 }
+#else
+int EntityFrame4_AckFrame(entityframe4_database_t *d, int framenum, int servermode)
+{
+	return xrs_entframe4_ack(d, framenum, developer_networkentities.integer);
+}
+#endif

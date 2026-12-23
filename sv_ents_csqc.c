@@ -1,8 +1,12 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
 extern cvar_t sv_sendentities_csqc_randomize_order;
 
+#ifndef XRS_RUST
 // NOTE: this only works with DP5 protocol and upwards. For lower protocols
 // (including QUAKE), no packet loss handling for CSQC is done, which makes
 // CSQC basically useless.
@@ -433,3 +437,49 @@ outofspace:
 	
 	return sectionstarted;
 }
+#else
+// NOTE: this only works with DP5 protocol and upwards. For lower protocols
+// (including QUAKE), no packet loss handling for CSQC is done, which makes
+// CSQC basically useless.
+// Always use the DP5 protocol, or a higher one, when using CSQC entities.
+static void EntityFrameCSQC_Setup(xrs_entcsqc_t *c, client_t *client)
+{
+	static int scratch[MAX_EDICTS]; // nothing is kept from one call to the next
+	c->prog = SVVM_prog;
+	c->history = client->csqcentityframehistory;
+	c->history_next = &client->csqcentityframehistory_next;
+	c->lastreset = &client->csqcentityframe_lastreset;
+	c->numedicts = &client->csqcnumedicts;
+	c->scope = client->csqcentityscope;
+	c->sendflags = client->csqcentitysendflags;
+	c->scratch = scratch;
+	c->maxclients = svs.maxclients;
+	c->developer = developer_networkentities.integer;
+	c->randomize_order = sv_sendentities_csqc_randomize_order.integer != 0;
+}
+
+void EntityFrameCSQC_LostFrame(client_t *client, int framenum)
+{
+	xrs_entcsqc_t c;
+	EntityFrameCSQC_Setup(&c, client);
+	xrs_entcsqc_lost(&c, framenum);
+}
+
+qbool EntityFrameCSQC_WriteFrame (sizebuf_t *msg, int maxsize, int numnumbers, const unsigned short *numbers, int framenum)
+{
+	xrs_entcsqc_t c;
+	EntityFrameCSQC_Setup(&c, svs.clients + sv.writeentitiestoclient_clientnumber);
+	return xrs_entcsqc_write(&c, msg, maxsize, numnumbers, numbers, framenum);
+}
+
+qbool xrs_ents_sendentity(int number, int sendflags)
+{
+	prvm_prog_t *prog = SVVM_prog;
+	prvm_edict_t *ed = prog->edicts + number;
+	PRVM_G_INT(OFS_PARM0) = sv.writeentitiestoclient_cliententitynumber;
+	PRVM_G_FLOAT(OFS_PARM1) = sendflags;
+	PRVM_serverglobaledict(self) = number;
+	prog->ExecuteProgram(prog, PRVM_serveredictfunction(ed, SendEntity), "Null SendEntity\n");
+	return PRVM_G_FLOAT(OFS_RETURN) != 0;
+}
+#endif

@@ -1,6 +1,10 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
+#ifndef XRS_RUST
 qbool EntityFrameQuake_WriteFrame(sizebuf_t *msg, int maxsize, int numstates, const entity_state_t **states)
 {
 	prvm_prog_t *prog = SVVM_prog;
@@ -170,3 +174,9 @@ qbool EntityFrameQuake_WriteFrame(sizebuf_t *msg, int maxsize, int numstates, co
 	}
 	return success;
 }
+#else
+qbool EntityFrameQuake_WriteFrame(sizebuf_t *msg, int maxsize, int numstates, const entity_state_t **states)
+{
+	return xrs_entquake_write(msg, maxsize, numstates, (const entity_state_t *const *)states, SVVM_prog, sv.protocol, developer_networkentities.integer);
+}
+#endif
