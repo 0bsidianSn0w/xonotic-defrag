@@ -29,6 +29,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_collision.h"
 #ifdef XRS_RUST
 #include "xrs_shadow.h"
+#include "xrs_material.h"
+// xonotic-rs: defined at the end of the file
+extern const xrs_material_env_t xrs_material_env;
 #endif
 
 #ifdef WIN32
@@ -826,8 +829,38 @@ typedef struct r_glsl_permutation_s
 	int ubibind_Skeletal_Transform12_UniformBlock;
 	/// uniform block indices
 	int ubiloc_Skeletal_Transform12_UniformBlock;
+#ifdef XRS_RUST
+	/// xonotic-rs: what the uniforms are set to (material/uniforms.rs)
+	uint64_t xrs_uniforms[XRS_MATERIAL_CACHE_WORDS];
+#endif
 }
 r_glsl_permutation_t;
+#ifdef XRS_RUST
+#define XRS_UNIT(name, i) XRS_MATERIAL_LAYOUT(offsetof(r_glsl_permutation_t, tex_##name) == 32 + 4 * i && offsetof(r_glsl_permutation_t, loc_##name) == 152 + 4 * i)
+#define XRS_SLOT(name, i) XRS_MATERIAL_LAYOUT(offsetof(r_glsl_permutation_t, loc_##name) == 152 + 4 * i)
+XRS_UNIT(Texture_First, 0); XRS_UNIT(Texture_Second, 1); XRS_UNIT(Texture_GammaRamps, 2); XRS_UNIT(Texture_Normal, 3); XRS_UNIT(Texture_Color, 4);
+XRS_UNIT(Texture_Gloss, 5); XRS_UNIT(Texture_Glow, 6); XRS_UNIT(Texture_SecondaryNormal, 7); XRS_UNIT(Texture_SecondaryColor, 8); XRS_UNIT(Texture_SecondaryGloss, 9);
+XRS_UNIT(Texture_SecondaryGlow, 10); XRS_UNIT(Texture_Pants, 11); XRS_UNIT(Texture_Shirt, 12); XRS_UNIT(Texture_FogHeightTexture, 13); XRS_UNIT(Texture_FogMask, 14);
+XRS_UNIT(Texture_LightGrid, 15); XRS_UNIT(Texture_Lightmap, 16); XRS_UNIT(Texture_Deluxemap, 17); XRS_UNIT(Texture_Attenuation, 18); XRS_UNIT(Texture_Cube, 19);
+XRS_UNIT(Texture_Refraction, 20); XRS_UNIT(Texture_Reflection, 21); XRS_UNIT(Texture_ShadowMap2D, 22); XRS_UNIT(Texture_CubeProjection, 23);
+XRS_UNIT(Texture_ScreenNormalMap, 24); XRS_UNIT(Texture_ScreenDiffuse, 25); XRS_UNIT(Texture_ScreenSpecular, 26); XRS_UNIT(Texture_ReflectMask, 27);
+XRS_UNIT(Texture_ReflectCube, 28); XRS_UNIT(Texture_BounceGrid, 29); XRS_SLOT(Alpha, 30); XRS_SLOT(BloomBlur_Parameters, 31); XRS_SLOT(ClientTime, 32);
+XRS_SLOT(Color_Ambient, 33); XRS_SLOT(Color_Diffuse, 34); XRS_SLOT(Color_Specular, 35); XRS_SLOT(Color_Glow, 36); XRS_SLOT(Color_Pants, 37); XRS_SLOT(Color_Shirt, 38);
+XRS_SLOT(DeferredColor_Ambient, 39); XRS_SLOT(DeferredColor_Diffuse, 40); XRS_SLOT(DeferredColor_Specular, 41); XRS_SLOT(DeferredMod_Diffuse, 42);
+XRS_SLOT(DeferredMod_Specular, 43); XRS_SLOT(DistortScaleRefractReflect, 44); XRS_SLOT(EyePosition, 45); XRS_SLOT(FogColor, 46); XRS_SLOT(FogHeightFade, 47);
+XRS_SLOT(FogPlane, 48); XRS_SLOT(FogPlaneViewDist, 49); XRS_SLOT(FogRangeRecip, 50); XRS_SLOT(LightColor, 51); XRS_SLOT(LightDir, 52); XRS_SLOT(LightGridMatrix, 53);
+XRS_SLOT(LightGridNormalMatrix, 54); XRS_SLOT(LightPosition, 55); XRS_SLOT(OffsetMapping_ScaleSteps, 56); XRS_SLOT(OffsetMapping_LodDistance, 57);
+XRS_SLOT(OffsetMapping_Bias, 58); XRS_SLOT(PixelSize, 59); XRS_SLOT(ReflectColor, 60); XRS_SLOT(ReflectFactor, 61); XRS_SLOT(ReflectOffset, 62);
+XRS_SLOT(RefractColor, 63); XRS_SLOT(Saturation, 64); XRS_SLOT(ScreenCenterRefractReflect, 65); XRS_SLOT(ScreenScaleRefractReflect, 66); XRS_SLOT(ScreenToDepth, 67);
+XRS_SLOT(ShadowMap_Parameters, 68); XRS_SLOT(ShadowMap_TextureScale, 69); XRS_SLOT(SpecularPower, 70); XRS_SLOT(Skeletal_Transform12, 71); XRS_SLOT(UserVec1, 72);
+XRS_SLOT(UserVec2, 73); XRS_SLOT(UserVec3, 74); XRS_SLOT(UserVec4, 75); XRS_SLOT(ColorFringe, 76); XRS_SLOT(ViewTintColor, 77); XRS_SLOT(ViewToLight, 78);
+XRS_SLOT(ModelToLight, 79); XRS_SLOT(TexMatrix, 80); XRS_SLOT(BackgroundTexMatrix, 81); XRS_SLOT(ModelViewProjectionMatrix, 82); XRS_SLOT(ModelViewMatrix, 83);
+XRS_SLOT(PixelToScreenTexCoord, 84); XRS_SLOT(ModelToReflectCube, 85); XRS_SLOT(ShadowMapMatrix, 86); XRS_SLOT(BloomColorSubtract, 87); XRS_SLOT(NormalmapScrollBlend, 88);
+XRS_SLOT(BounceGridMatrix, 89); XRS_SLOT(BounceGridIntensity, 90);
+#undef XRS_UNIT
+#undef XRS_SLOT
+XRS_MATERIAL_LAYOUT(offsetof(r_glsl_permutation_t, program) == 28 && offsetof(r_glsl_permutation_t, ubiloc_Skeletal_Transform12_UniformBlock) == 520 && offsetof(r_glsl_permutation_t, xrs_uniforms) == 528);
+#endif
 
 #define SHADERPERMUTATION_HASHSIZE 256
 
@@ -1335,6 +1368,9 @@ static void R_GLSL_CompilePermutation(r_glsl_permutation_t *p, unsigned int mode
 #ifndef USE_GLES2 /* FIXME: GLES3 only */
 		if (p->ubiloc_Skeletal_Transform12_UniformBlock >= 0) {p->ubibind_Skeletal_Transform12_UniformBlock = ubibind;qglUniformBlockBinding(p->program, p->ubiloc_Skeletal_Transform12_UniformBlock, ubibind);ubibind++;}
 #endif
+#ifdef XRS_RUST
+		xrs_material_program(p);
+#endif
 		// we're done compiling and setting up the shader, at least until it is used
 		CHECKGLERROR
 		Con_DPrintf("^5GLSL shader %s compiled (%i textures).\n", permutationname, sampler);
@@ -1346,6 +1382,36 @@ static void R_GLSL_CompilePermutation(r_glsl_permutation_t *p, unsigned int mode
 	if (sourcestring)
 		Mem_Free(sourcestring);
 }
+
+#ifdef XRS_RUST
+// xonotic-rs: material/uniforms.rs remembers what the uniforms of each program are set to and leaves out calls that
+// change nothing. It has to see all of them, so from here on these names go through it. (The calls above set samplers,
+// which it doesn't remember.) All matrices are single and not transposed.
+#ifdef USE_GLES2
+static void (GL_APIENTRY *const xrs_glUniform1f)(GLint, GLfloat) = glUniform1f;
+static void (GL_APIENTRY *const xrs_glUniform2f)(GLint, GLfloat, GLfloat) = glUniform2f;
+static void (GL_APIENTRY *const xrs_glUniform3f)(GLint, GLfloat, GLfloat, GLfloat) = glUniform3f;
+static void (GL_APIENTRY *const xrs_glUniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat) = glUniform4f;
+static void (GL_APIENTRY *const xrs_glUniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *) = glUniformMatrix3fv;
+static void (GL_APIENTRY *const xrs_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *) = glUniformMatrix4fv;
+#define XRS_GL(name) (void *)&xrs_gl##name
+#undef qglUniform1f
+#undef qglUniform2f
+#undef qglUniform3f
+#undef qglUniform4f
+#undef qglUniformMatrix3fv
+#undef qglUniformMatrix4fv
+#else
+#define XRS_GL(name) &qgl##name
+#endif
+#define XRS_UNIFORM(location, count, ...) xrs_material_uniform(&xrs_material_env, &(location), count, (const float[]){__VA_ARGS__})
+#define qglUniform1f(location, a) XRS_UNIFORM(location, 1, a)
+#define qglUniform2f(location, a, b) XRS_UNIFORM(location, 2, a, b)
+#define qglUniform3f(location, a, b, c) XRS_UNIFORM(location, 3, a, b, c)
+#define qglUniform4f(location, a, b, c, d) XRS_UNIFORM(location, 4, a, b, c, d)
+#define qglUniformMatrix3fv(location, n, transpose, v) xrs_material_uniform(&xrs_material_env, &(location), 9, v)
+#define qglUniformMatrix4fv(location, n, transpose, v) xrs_material_uniform(&xrs_material_env, &(location), 16, v)
+#endif
 
 static void R_SetupShader_SetPermutationGLSL(unsigned int mode, uint64_t permutation)
 {
@@ -1518,6 +1584,7 @@ void R_SetupShader_DepthOrShadow(qbool notrippy, qbool depthrgb, qbool skeletal)
 	}
 }
 
+#ifndef XRS_RUST
 #define BLENDFUNC_ALLOWS_COLORMOD      1
 #define BLENDFUNC_ALLOWS_FOG           2
 #define BLENDFUNC_ALLOWS_FOG_HACK0     4
@@ -2091,6 +2158,18 @@ void R_SetupShader_Surface(const float rtlightambient[3], const float rtlightdif
 		break;
 	}
 }
+#else
+void R_SetupShader_Surface(const float rtlightambient[3], const float rtlightdiffuse[3], const float rtlightspecular[3], rsurfacepass_t rsurfacepass, int texturenumsurfaces, const msurface_t **texturesurfacelist, void *surfacewaterplane, qbool notrippy, qbool ui)
+{
+	xrs_material_setup_surface(&xrs_material_env, rtlightambient, rtlightdiffuse, rtlightspecular, rsurfacepass, texturenumsurfaces, texturesurfacelist, (const r_waterstate_waterplane_t *)surfacewaterplane, notrippy, ui);
+}
+static void R_BindSkeletalUniformBlock(void)
+{
+#ifndef USE_GLES2 /* FIXME: GLES3 only */
+	qglBindBufferRange(GL_UNIFORM_BUFFER, r_glsl_permutation->ubibind_Skeletal_Transform12_UniformBlock, rsurface.batchskeletaltransform3x4buffer->bufferobject, rsurface.batchskeletaltransform3x4offset, rsurface.batchskeletaltransform3x4size);
+#endif
+}
+#endif
 
 void R_SetupShader_DeferredLight(const rtlight_t *rtlight)
 {
@@ -3940,6 +4019,7 @@ void R_AnimCache_ClearCache(void)
 	}
 }
 
+#ifndef XRS_RUST
 qbool R_AnimCache_GetEntity(entity_render_t *ent, qbool wantnormals, qbool wanttangents)
 {
 	model_t *model = ent->model;
@@ -4024,6 +4104,16 @@ qbool R_AnimCache_GetEntity(entity_render_t *ent, qbool wantnormals, qbool wantt
 	}
 	return true;
 }
+#else
+qbool R_AnimCache_GetEntity(entity_render_t *ent, qbool wantnormals, qbool wanttangents)
+{
+	return xrs_material_animcache(&xrs_material_env, ent, wantnormals, wanttangents);
+}
+static r_meshbuffer_t *R_StoreUniformData(size_t size, const void *data, int *returnbufferoffset)
+{
+	return R_BufferData_Store(size, data, R_BUFFERDATA_UNIFORM, returnbufferoffset);
+}
+#endif
 
 void R_AnimCache_CacheVisibleEntities(void)
 {
@@ -4858,6 +4948,7 @@ static void R_Water_StartFrame(int viewwidth, int viewheight)
 
 void R_Water_AddWaterPlane(msurface_t *surface, int entno)
 {
+#ifndef XRS_RUST
 	int planeindex, bestplaneindex, vertexindex;
 	vec3_t mins, maxs, normal, center, v, n;
 	vec_t planescore, bestplanescore;
@@ -4958,6 +5049,12 @@ void R_Water_AddWaterPlane(msurface_t *surface, int entno)
 	}
 	// merge this surface's materialflags into the waterplane
 	p->materialflags |= t->currentmaterialflags;
+#else
+	vec3_t center;
+	r_waterstate_waterplane_t *p = xrs_material_add_waterplane(&xrs_material_env, surface, center);
+	if (!p)
+		return;
+#endif
 	if(!(p->materialflags & MATERIALFLAG_CAMERA))
 	{
 		// merge this surface's PVS into the waterplane
@@ -5612,6 +5709,14 @@ static void R_BlendView(rtexture_t *viewcolortexture, int fbo, rtexture_t *depth
 
 matrix4x4_t r_waterscrollmatrix;
 
+#ifdef XRS_RUST
+static void R_CheckFogHeightTexture(void)
+{
+	if (strcmp(r_refdef.fogheighttexturename, r_refdef.fog_height_texturename))
+		R_BuildFogHeightTexture();
+}
+#endif
+
 void R_UpdateFog(void)
 {
 	// Nehahra fog
@@ -5645,6 +5750,7 @@ void R_UpdateFog(void)
 		}
 	}
 
+#ifndef XRS_RUST
 	// fog parms
 	r_refdef.fog_alpha = bound(0, r_refdef.fog_alpha, 1);
 	r_refdef.fog_start = max(0, r_refdef.fog_start);
@@ -5697,12 +5803,16 @@ void R_UpdateFog(void)
 			r_refdef.fogcolor[2] = bound(0.0f, fogvec[2], 1.0f);
 		}
 	}
+#else
+	xrs_material_update_fog(&xrs_material_env);
+#endif
 }
 
 void R_UpdateVariables(void)
 {
 	R_Textures_Frame();
 
+#ifndef XRS_RUST
 	r_refdef.scene.ambientintensity = r_ambient.value * (1.0f / 64.0f);
 
 	r_refdef.farclip = r_farclip_base.value;
@@ -5710,11 +5820,13 @@ void R_UpdateVariables(void)
 		r_refdef.farclip += r_refdef.scene.worldmodel->radius * r_farclip_world.value * 2;
 	r_refdef.nearclip = bound (0.001f, r_nearclip.value, r_refdef.farclip - 1.0f);
 
+#endif
 	if (r_shadow_frontsidecasting.integer < 0 || r_shadow_frontsidecasting.integer > 1)
 		Cvar_SetValueQuick(&r_shadow_frontsidecasting, 1);
 	r_refdef.polygonfactor = 0;
 	r_refdef.polygonoffset = 0;
 
+#ifndef XRS_RUST
 	r_refdef.scene.rtworld = r_shadow_realtime_world.integer != 0;
 	r_refdef.scene.rtworldshadows = r_shadow_realtime_world_shadows.integer && vid.stencil;
 	r_refdef.scene.rtdlight = r_shadow_realtime_dlight.integer != 0 && !gl_flashblend.integer && r_dynamic.integer;
@@ -5738,11 +5850,39 @@ void R_UpdateVariables(void)
 		r_refdef.scene.lightmapintensity = 0;
 	}
 
+#else
+	{
+		const model_t *world = r_refdef.scene.worldmodel;
+		xrs_scenevars_t v =
+		{
+			.world = world != NULL, .q3bsp = cl.worldmodel && cl.worldmodel->type == mod_brushq3, .stencil = vid.stencil, .gl32 = vid.renderpath == RENDERPATH_GL32,
+			.ambient = r_ambient.value, .farclip_base = r_farclip_base.value, .farclip_world = r_farclip_world.value, .nearclip_cvar = r_nearclip.value, .rtworld_lightmaps = r_shadow_realtime_world_lightmaps.value,
+			.rtworld_cvar = r_shadow_realtime_world.integer, .rtworldshadows_cvar = r_shadow_realtime_world_shadows.integer, .rtdlight_cvar = r_shadow_realtime_dlight.integer, .rtdlightshadows_cvar = r_shadow_realtime_dlight_shadows.integer,
+			.flashblend = gl_flashblend.integer, .dynamic = r_dynamic.integer, .showsurfaces = r_showsurfaces.integer, .skeletal = r_glsl_skeletal.integer,
+			.radius = world ? world->radius : 0, .lightmapscale = world ? world->lightmapscale : 0, .stylevalue = r_refdef.scene.rtlightstylevalue[0],
+		};
+		xrs_material_scenevars(&v);
+		r_refdef.farclip = v.farclip;
+		r_refdef.nearclip = v.nearclip;
+		r_refdef.scene.ambientintensity = v.ambientintensity;
+		r_refdef.scene.lightmapintensity = v.lightmapintensity;
+		r_refdef.scene.rtworld = v.rtworld;
+		r_refdef.scene.rtworldshadows = v.rtworldshadows;
+		r_refdef.scene.rtdlight = v.rtdlight;
+		r_refdef.scene.rtdlightshadows = v.rtdlightshadows;
+		r_gpuskeletal = v.gpuskeletal;
+	}
+#endif
+
+#ifndef XRS_RUST
 	r_gpuskeletal = false;
+#endif
 	switch(vid.renderpath)
 	{
 	case RENDERPATH_GL32:
+#ifndef XRS_RUST
 		r_gpuskeletal = r_glsl_skeletal.integer && !r_showsurfaces.integer;
+#endif
 	case RENDERPATH_GLES2:
 		if(!vid_gammatables_trivial)
 		{
@@ -5752,11 +5892,14 @@ void R_UpdateVariables(void)
 #define RAMPWIDTH 256
 				unsigned short ramp[RAMPWIDTH * 3];
 				unsigned char rampbgr[RAMPWIDTH][4];
+#ifndef XRS_RUST
 				int i;
+#endif
 
 				r_texture_gammaramps_serial = vid_gammatables_serial;
 
 				VID_BuildGammaTables(&ramp[0], RAMPWIDTH);
+#ifndef XRS_RUST
 				for(i = 0; i < RAMPWIDTH; ++i)
 				{
 					rampbgr[i][0] = (unsigned char) (ramp[i + 2 * RAMPWIDTH] * 255.0 / 65535.0 + 0.5);
@@ -5764,6 +5907,9 @@ void R_UpdateVariables(void)
 					rampbgr[i][2] = (unsigned char) (ramp[i] * 255.0 / 65535.0 + 0.5);
 					rampbgr[i][3] = 0;
 				}
+#else
+				xrs_material_gammaramps(ramp, RAMPWIDTH, &rampbgr[0][0]);
+#endif
 				if (r_texture_gammaramps)
 				{
 					R_UpdateTexture(r_texture_gammaramps, &rampbgr[0][0], 0, 0, 0, RAMPWIDTH, 1, 1, 0);
@@ -6840,7 +6986,7 @@ static void R_tcMod_ApplyToMatrix(matrix4x4_t *texmatrix, q3shaderinfo_layer_tcm
 	Matrix4x4_Concat(texmatrix, &matrix, &temp);
 }
 #else
-static void R_tcMod_ApplyToMatrix(matrix4x4_t *texmatrix, q3shaderinfo_layer_tcmod_t *tcmod, int currentmaterialflags)
+static inline void R_tcMod_ApplyToMatrix(matrix4x4_t *texmatrix, q3shaderinfo_layer_tcmod_t *tcmod, int currentmaterialflags)
 {
 	xrs_rsurf_tcmod(&rsurface, texmatrix, tcmod, (currentmaterialflags & MATERIALFLAG_WATERSCROLL) ? &r_waterscrollmatrix : &identitymatrix);
 }
@@ -6873,6 +7019,7 @@ static void R_LoadQWSkin(r_qwskincache_t *cache, const char *skinname)
 	cache->skinframe = skinframe;
 }
 
+#ifndef XRS_RUST
 texture_t *R_GetCurrentTexture(texture_t *t)
 {
 	int i, q;
@@ -7242,9 +7389,37 @@ texture_t *R_GetCurrentTexture(texture_t *t)
 
 	return t;
 }
+#else
+texture_t *R_GetCurrentTexture(texture_t *t)
+{
+	// most calls end here, so this is not left to Rust
+	if (t->update_lastrenderframe == r_textureframe && t->update_lastrenderentity == (void *)rsurface.entity && !rsurface.forcecurrenttextureupdate)
+		return t->currentframe;
+	return xrs_material_update_texture(&xrs_material_env, t);
+}
+/// the QuakeWorld player an entity takes its skin from, or -1
+static int R_QWSkinIndex(const entity_render_t *ent)
+{
+	return (ent->entitynumber <= cl.maxclients && ent->entitynumber >= 1 && cls.protocol == PROTOCOL_QUAKEWORLD && cl.scores[ent->entitynumber - 1].qw_skin[0] && !strcmp(ent->model->name, "progs/player.mdl")) ? (ent->entitynumber - 1) : -1;
+}
+static skinframe_t *R_QWSkinFrame(int i)
+{
+	if (!r_qwskincache || r_qwskincache_size != cl.maxclients)
+	{
+		r_qwskincache_size = cl.maxclients;
+		if (r_qwskincache)
+			Mem_Free(r_qwskincache);
+		r_qwskincache = (r_qwskincache_t *)Mem_Alloc(r_main_mempool, sizeof(*r_qwskincache) * r_qwskincache_size);
+	}
+	if (strcmp(r_qwskincache[i].name, cl.scores[i].qw_skin))
+		R_LoadQWSkin(&r_qwskincache[i], cl.scores[i].qw_skin);
+	return r_qwskincache[i].skinframe;
+}
+#endif
 
 rsurfacestate_t rsurface;
 
+#ifndef XRS_RUST
 void RSurf_ActiveModelEntity(const entity_render_t *ent, qbool wantnormals, qbool wanttangents, qbool prepass)
 {
 	model_t *model = ent->model;
@@ -7631,6 +7806,23 @@ void RSurf_ActiveCustomEntity(const matrix4x4_t *matrix, const matrix4x4_t *inve
 		}
 	}
 }
+#else
+void RSurf_ActiveModelEntity(const entity_render_t *ent, qbool wantnormals, qbool wanttangents, qbool prepass)
+{
+	xrs_material_activate_model(&xrs_material_env, ent, wantnormals, wanttangents, prepass);
+}
+
+void RSurf_ActiveCustomEntity(const matrix4x4_t *matrix, const matrix4x4_t *inversematrix, int entflags, double shadertime, float r, float g, float b, float a, int numvertices, const float *vertex3f, const float *texcoord2f, const float *normal3f, const float *svector3f, const float *tvector3f, const float *color4f, int numtriangles, const int *element3i, const unsigned short *element3s, qbool wantnormals, qbool wanttangents)
+{
+	const xrs_customentity_t c =
+	{
+		.matrix = matrix, .inversematrix = inversematrix, .shadertime = shadertime, .color = {r, g, b, a},
+		.vertex3f = vertex3f, .texcoord2f = texcoord2f, .normal3f = normal3f, .svector3f = svector3f, .tvector3f = tvector3f, .color4f = color4f, .element3i = element3i, .element3s = element3s,
+		.entflags = entflags, .numvertices = numvertices, .numtriangles = numtriangles, .wantnormals = wantnormals, .wanttangents = wanttangents,
+	};
+	xrs_material_activate_custom(&xrs_material_env, &c);
+}
+#endif
 
 float RSurf_FogPoint(const float *v)
 {
@@ -8874,6 +9066,7 @@ void RSurf_DrawBatch(void)
 	}
 }
 
+#ifndef XRS_RUST
 static int RSurf_FindWaterPlaneForSurface(const msurface_t *surface)
 {
 	// pick the closest matching water plane
@@ -8924,6 +9117,12 @@ void RSurf_SetupDepthAndCulling(bool ui)
 	GL_DepthTest(!ui && !(rsurface.texture->currentmaterialflags & MATERIALFLAG_NODEPTHTEST));
 	GL_CullFace((rsurface.texture->currentmaterialflags & MATERIALFLAG_NOCULLFACE) ? GL_NONE : r_refdef.view.cullface_back);
 }
+#else
+void RSurf_SetupDepthAndCulling(bool ui)
+{
+	xrs_material_depth_and_culling(&xrs_material_env, ui);
+}
+#endif
 
 static void R_DrawTextureSurfaceList_Sky(int texturenumsurfaces, const msurface_t **texturesurfacelist)
 {
@@ -9024,6 +9223,7 @@ static void R_DrawTextureSurfaceList_Sky(int texturenumsurfaces, const msurface_
 
 extern rtexture_t *r_shadow_prepasslightingdiffusetexture;
 extern rtexture_t *r_shadow_prepasslightingspeculartexture;
+#ifndef XRS_RUST
 static void R_DrawTextureSurfaceList_GL20(int texturenumsurfaces, const msurface_t **texturesurfacelist, qbool writedepth, qbool prepass, qbool ui)
 {
 	if (r_fb.water.renderingscene && (rsurface.texture->currentmaterialflags & (MATERIALFLAG_WATERSHADER | MATERIALFLAG_REFRACTION | MATERIALFLAG_REFLECTION | MATERIALFLAG_CAMERA)))
@@ -9083,6 +9283,7 @@ static void R_DrawTextureSurfaceList_GL20(int texturenumsurfaces, const msurface
 	R_SetupShader_Surface(vec3_origin, vec3_origin, vec3_origin, RSURFPASS_BASE, texturenumsurfaces, texturesurfacelist, NULL, (rsurface.texture->currentmaterialflags & MATERIALFLAG_SKY) != 0 || ui, ui);
 	RSurf_DrawBatch();
 }
+#endif
 
 static void R_DrawTextureSurfaceList_ShowSurfaces(int texturenumsurfaces, const msurface_t **texturesurfacelist, qbool writedepth)
 {
@@ -9170,6 +9371,7 @@ static void R_DrawTextureSurfaceList_ShowSurfaces(int texturenumsurfaces, const 
 	RSurf_DrawBatch();
 }
 
+#ifndef XRS_RUST
 static void R_DrawModelTextureSurfaceList(int texturenumsurfaces, const msurface_t **texturesurfacelist, qbool writedepth, qbool prepass, qbool ui)
 {
 	CHECKGLERROR
@@ -9188,6 +9390,12 @@ static void R_DrawModelTextureSurfaceList(int texturenumsurfaces, const msurface
 	}
 	CHECKGLERROR
 }
+#else
+static void R_DrawModelTextureSurfaceList(int texturenumsurfaces, const msurface_t **texturesurfacelist, qbool writedepth, qbool prepass, qbool ui)
+{
+	xrs_material_draw_list(&xrs_material_env, texturenumsurfaces, texturesurfacelist, writedepth, prepass, ui);
+}
+#endif
 
 static void R_DrawSurface_TransparentCallback(const entity_render_t *ent, const rtlight_t *rtlight, int numsurfaces, int *surfacelist)
 {
@@ -9271,6 +9479,7 @@ static void R_DrawSurface_TransparentCallback(const entity_render_t *ent, const 
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
 }
 
+#ifndef XRS_RUST
 static void R_ProcessTransparentTextureSurfaceList(int texturenumsurfaces, const msurface_t **texturesurfacelist)
 {
 	// transparent surfaces get pushed off into the transparent queue
@@ -9395,6 +9604,18 @@ static void R_QueueModelSurfaceList(entity_render_t *ent, int numsurfaces, const
 	}
 	R_FrameData_ReturnToMark();
 }
+#else
+/// puts a surface of the active entity into the transparent queue
+static void R_AddTransparentSurface(dptransparentsortcategory_t category, const float *center, int surfacenumber)
+{
+	R_MeshQueue_AddTransparent(category, center, R_DrawSurface_TransparentCallback, rsurface.entity, surfacenumber, rsurface.rtlight);
+}
+
+static void R_QueueModelSurfaceList(entity_render_t *ent, int numsurfaces, const msurface_t **surfacelist, int flagsmask, qbool writedepth, qbool depthonly, qbool prepass, qbool ui)
+{
+	xrs_material_queue(&xrs_material_env, numsurfaces, surfacelist, flagsmask, writedepth, depthonly, prepass, ui);
+}
+#endif
 
 float locboxvertex3f[6*4*3] =
 {
@@ -10359,12 +10580,16 @@ const msurface_t **r_surfacelist = NULL;
 /// xonotic-rs: sortedpos[j - start] = i where modelsurfaces_sorted[i] == j, if the range maps onto itself
 static void R_MakeSortedSurfacePositions(model_t *model)
 {
-	int i, start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
+	int start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
+#ifndef XRS_RUST
+	int i;
+#endif
 	int *pos;
 	model->modelsurfaces_sortedpos_checked = true;
 	if (n <= 0 || !model->modelsurfaces_sorted)
 		return;
 	pos = (int *)Mem_Alloc(model->mempool, n * sizeof(int));
+#ifndef XRS_RUST
 	for (i = 0; i < n; i++)
 		pos[i] = -1;
 	for (i = 0; i < n; i++)
@@ -10377,6 +10602,13 @@ static void R_MakeSortedSurfacePositions(model_t *model)
 		}
 		pos[j] = i;
 	}
+#else
+	if (!xrs_material_sorted_positions(model->modelsurfaces_sorted + start, start, n, pos))
+	{
+		Mem_Free(pos);
+		return;
+	}
+#endif
 	model->modelsurfaces_sortedpos = pos;
 }
 
@@ -10388,7 +10620,10 @@ static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
 	static uint64_t *bits;
 	static int maxwords;
 	int start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
-	int words = (n + 63) >> 6, i, w, count = 0;
+	int words = (n + 63) >> 6;
+#ifndef XRS_RUST
+	int i, w, count = 0;
+#endif
 	const unsigned char *visible = r_refdef.viewcache.world_surfacevisible + start;
 	if (maxwords < words)
 	{
@@ -10397,6 +10632,7 @@ static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
 		maxwords = words;
 		bits = (uint64_t *)Mem_Alloc(r_main_mempool, maxwords * sizeof(uint64_t));
 	}
+#ifndef XRS_RUST
 	memset(bits, 0, words * sizeof(uint64_t));
 	for (i = 0; i < n; i++)
 	{
@@ -10437,6 +10673,9 @@ static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
 		}
 	}
 	return count;
+#else
+	return xrs_material_visible_surfaces(surfaces, visible, model->modelsurfaces_sorted + start, model->modelsurfaces_sortedpos, n, bits, r_surfacelist);
+#endif
 }
 
 void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedepth, qbool depthonly, qbool debug, qbool prepass, qbool ui)
@@ -10498,12 +10737,16 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 		if (model->modelsurfaces_sortedpos)
 			numsurfacelist = R_VisibleSurfacesSorted(model, surfaces);
 		else
+#ifndef XRS_RUST
 		for (i = model->submodelsurfaces_start;i < model->submodelsurfaces_end;i++)
 		{
 			j = model->modelsurfaces_sorted[i];
 			if (r_refdef.viewcache.world_surfacevisible[j])
 				r_surfacelist[numsurfacelist++] = surfaces + j;
 		}
+#else
+			numsurfacelist = xrs_material_surfaces(surfaces, model->modelsurfaces_sorted, r_refdef.viewcache.world_surfacevisible, model->submodelsurfaces_start, model->submodelsurfaces_end, r_surfacelist);
+#endif
 
 		// don't do anything if there were no surfaces added (none of the world entity is visible)
 		if (!numsurfacelist)
@@ -10515,14 +10758,22 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 	else if (ui)
 	{
 		// for ui we have to preserve the order of surfaces (not using modelsurfaces_sorted)
+#ifndef XRS_RUST
 		for (i = model->submodelsurfaces_start; i < model->submodelsurfaces_end; i++)
 			r_surfacelist[numsurfacelist++] = surfaces + i;
+#else
+		numsurfacelist = xrs_material_surfaces(surfaces, NULL, NULL, model->submodelsurfaces_start, model->submodelsurfaces_end, r_surfacelist);
+#endif
 	}
 	else
 	{
 		// add all surfaces
+#ifndef XRS_RUST
 		for (i = model->submodelsurfaces_start; i < model->submodelsurfaces_end; i++)
 			r_surfacelist[numsurfacelist++] = surfaces + model->modelsurfaces_sorted[i];
+#else
+		numsurfacelist = xrs_material_surfaces(surfaces, model->modelsurfaces_sorted, NULL, model->submodelsurfaces_start, model->submodelsurfaces_end, r_surfacelist);
+#endif
 	}
 
 	/*
@@ -10533,6 +10784,7 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 	 */
 	if (update && !skysurfaces && !depthonly && !prepass && model->brushq1.num_lightstyles && r_refdef.scene.lightmapintensity > 0 && r_q1bsp_lightmap_updates_enabled.integer)
 	{
+#ifndef XRS_RUST
 		model_brush_lightstyleinfo_t *style;
 
 		// For each lightstyle, check if its value changed and mark the lightmaps as dirty if so
@@ -10547,6 +10799,9 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 					update[list[j]] = true;
 			}
 		}
+#else
+		xrs_material_dirty_lightmaps(model->brushq1.data_lightstyleinfo, model->brushq1.num_lightstyles, r_refdef.scene.lightstylevalue, update);
+#endif
 		// Now check if update flags are set on any surfaces that are visible
 		if (r_q1bsp_lightmap_updates_hidden_surfaces.integer)
 		{
@@ -10665,3 +10920,147 @@ void R_DrawCustomSurface_Texture(texture_t *texture, const matrix4x4_t *texmatri
 	rsurface.uselightmaptexture = false;
 	R_DrawModelTextureSurfaceList(1, &surfacelist, writedepth, prepass, ui);
 }
+
+#ifdef XRS_RUST
+// xonotic-rs: what crates/xrs/src/material uses
+const xrs_material_env_t xrs_material_env =
+{
+	// the surface being rendered
+	&rsurface,
+	&xrs_rsurf_env,
+	&r_glsl_permutation,
+	r_refdef.stats,
+	&r_textureframe,
+	&cl_meshentities[MESH_UI].render,
+	// the view and the world
+	&r_refdef.view.colorscale,
+	&r_refdef.view.isoverlay,
+	&r_refdef.view.showdebug,
+	&r_refdef.view.cullface_back,
+	&r_refdef.view.quality,
+	r_refdef.view.origin,
+	r_refdef.view.forward,
+	r_refdef.view.viewport.screentodepth,
+	&r_refdef.scene.time,
+	&r_refdef.scene.worldmodel,
+	&r_refdef.scene.worldentity,
+	&r_refdef.polygonfactor,
+	&r_refdef.polygonoffset,
+	&cl.csqc_vidvars.drawworld,
+	&cls.protocol,
+	&vid.allowalphatocoverage,
+	r_refdef.fogplane,
+	&r_refdef.fogenabled,
+	&r_refdef.fog_height_tablesize,
+	&r_fb.water,
+	&r_fb.screentexturewidth,
+	&r_waterscrollmatrix,
+	// shadow maps, deferred lighting and the bounce grid
+	&r_shadow_usingshadowmap2d,
+	&r_shadow_usingshadowmaportho,
+	&r_shadow_shadowmapvsdct,
+	&r_shadow_usingdeferredprepass,
+	&r_shadow_shadowmapmatrix,
+	r_shadow_modelshadowmap_texturescale,
+	r_shadow_modelshadowmap_parameters,
+	r_shadow_lightshadowmap_texturescale,
+	r_shadow_lightshadowmap_parameters,
+	&r_shadow_bouncegrid_state.texture,
+	&r_shadow_bouncegrid_state.directional,
+	&r_shadow_bouncegrid_state.matrix,
+	&r_shadow_bouncegrid_state.intensity,
+	// engine textures
+	&r_texture_white,
+	&r_texture_black,
+	&r_texture_grey128,
+	&r_texture_notexture,
+	&r_texture_blanknormalmap,
+	&r_texture_whitecube,
+	&r_texture_gammaramps,
+	&r_texture_fogattenuation,
+	&r_texture_fogheighttexture,
+	&r_shadow_attenuationgradienttexture,
+	&r_shadow_prepassgeometrynormalmaptexture,
+	&r_shadow_prepasslightingdiffusetexture,
+	&r_shadow_prepasslightingspeculartexture,
+	&r_shadow_shadowmap2ddepthbuffer,
+	&r_shadow_shadowmap2ddepthtexture,
+	&r_shadow_shadowmapvsdcttexture,
+	// cvars (.integer or .value)
+	&r_trippy.integer,
+	&r_water.integer,
+	&r_novis.integer,
+	&gl_lightmaps.integer,
+	&r_showsurfaces.integer,
+	&r_transparent_alphatocoverage.integer,
+	&r_transparentdepthmasking.integer,
+	&r_transparent_sortsurfacesbynearest.integer,
+	&r_shadow_gloss.integer,
+	&r_shadow_glossexact.integer,
+	&r_glsl_deluxemapping.integer,
+	&r_glsl_offsetmapping.integer,
+	&r_glsl_offsetmapping_reliefmapping.integer,
+	&r_glsl_offsetmapping_steps.integer,
+	&r_glsl_offsetmapping_reliefmapping_steps.integer,
+	&r_glsl_offsetmapping_reliefmapping_refinesteps.integer,
+	&r_glsl_offsetmapping_lod_distance.integer,
+	&r_smoothnormals_areaweighting.integer,
+	&r_fullbright.integer,
+	&r_fullbright_directed.integer,
+	&r_drawfog.integer,
+	&r_fog_exp2.integer,
+	&r_wateralpha.value,
+	&r_water_refractdistort.value,
+	&r_water_reflectdistort.value,
+	&r_hdr_glowintensity.value,
+	&r_glsl_offsetmapping_scale.value,
+	&r_shadow_glossexponent.value,
+	&r_shadow_glossintensity.value,
+	&r_shadow_gloss2intensity.value,
+	&r_shadow_gloss2exponent.value,
+	&r_polygonoffset_submodel_factor.value,
+	&r_polygonoffset_submodel_offset.value,
+	&r_gpuskeletal,
+	// OpenGL (addresses of the function pointers, which are looked up when the context is created)
+	XRS_GL(Uniform1f),
+	XRS_GL(Uniform2f),
+	XRS_GL(Uniform3f),
+	XRS_GL(Uniform4f),
+	XRS_GL(UniformMatrix3fv),
+	XRS_GL(UniformMatrix4fv),
+	// the engine's GL state, which skips what is already set
+	GL_BlendFunc,
+	GL_AlphaToCoverage,
+	GL_DepthMask,
+	GL_DepthTest,
+	GL_DepthRange,
+	GL_PolygonOffset,
+	GL_CullFace,
+	R_Mesh_TexBind,
+	R_TextureFlags,
+	R_BindSkeletalUniformBlock,
+	R_SetupShader_SetPermutationGLSL,
+	R_SetupShader_DepthOrShadow,
+	// batches and entities
+	xrs_rsurf_prepare,
+	RSurf_UploadBuffersForBatch,
+	R_Mesh_PrepareVertices_Vertex3f,
+	RSurf_DrawBatch,
+	R_DrawTextureSurfaceList_Sky,
+	R_DrawTextureSurfaceList_ShowSurfaces,
+	R_AddTransparentSurface,
+	R_FrameData_SetMark,
+	R_FrameData_ReturnToMark,
+	R_FrameData_Alloc,
+	R_StoreUniformData,
+	Mod_Skeletal_BuildTransforms,
+	R_EntityMatrix,
+	R_QWSkinIndex,
+	R_QWSkinFrame,
+	R_SkinFrame_GenerateTexturesFromQPixels,
+	Mod_BuildNormals,
+	Mod_BuildTextureVectorsFromNormals,
+	R_CheckFogHeightTexture,
+	R_BuildFogTexture
+};
+#endif
