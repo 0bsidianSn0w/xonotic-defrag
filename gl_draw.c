@@ -43,6 +43,10 @@ struct cachepic_s
 	struct cachepic_s *chain;
 	// flags - CACHEPICFLAG_NEWPIC for example
 	unsigned int flags;
+#ifdef XRS_RUST
+	// where the texture of this pic was last found in the UI mesh, per drawflag (crates/xrs/src/draw2d/mesh.rs)
+	int meshtexture[DRAWFLAG_NUMFLAGS];
+#endif
 	// name of pic
 	char name[MAX_QPATH];
 };
@@ -77,6 +81,78 @@ rtexturepool_t *drawtexturepool;
 
 int draw_frame = 1;
 
+#ifdef XRS_RUST
+// xonotic-rs: finding and adding pics by name, the DrawQ_ shapes, the font width files and the loadfont arguments are
+// crates/xrs/src/draw2d/. The table of pics and everything about textures stay here.
+#include "xrs_draw2d.h"
+_Static_assert(sizeof(void *) != 8 || (sizeof(cachepic_t) == 192 && offsetof(cachepic_t, skinframe) == 24 && offsetof(cachepic_t, chain) == 32 && offsetof(cachepic_t, flags) == 40 && offsetof(cachepic_t, meshtexture) == 44 && offsetof(cachepic_t, name) == 64), "cachepic_t layout (xrs draw2d/pics.rs)");
+_Static_assert(DRAWFLAG_NUMFLAGS == 5 && DRAWFLAG_MASK == 0xFF && MAX_CACHED_PICS == 2048 && CACHEPICHASHSIZE == 256 && MAX_QPATH == 128, "constants (xrs draw2d)");
+_Static_assert(CACHEPICFLAG_NOTPERSISTENT == 1 && CACHEPICFLAG_NOCOMPRESSION == 4 && CACHEPICFLAG_NOCLAMP == 8 && CACHEPICFLAG_NEWPIC == 16 && CACHEPICFLAG_MIPMAP == 32 && CACHEPICFLAG_NEAREST == 64 && CACHEPICFLAG_LINEAR == 128 && CACHEPICFLAG_FAILONMISSING == 256, "cachepicflags_t (xrs draw2d/pics.rs)");
+_Static_assert(TEXF_ALPHA == 1 && TEXF_MIPMAP == 2 && TEXF_CLAMP == 0x20 && TEXF_FORCENEAREST == 0x40 && TEXF_FORCELINEAR == 0x80 && TEXF_COMPRESS == 0x200, "texture flags (xrs draw2d/pics.rs)");
+_Static_assert((MATERIALFLAG_WALL | MATERIALFLAG_VERTEXCOLOR | MATERIALFLAG_ALPHAGEN_VERTEX | MATERIALFLAG_ALPHA | MATERIALFLAG_BLENDED | MATERIALFLAG_NOSHADOW) == 0x28005042, "material flags (xrs draw2d/mesh.rs)");
+
+static void xrs_draw2d_load(cachepic_t *pic, unsigned int cachepicflags, int texflags)
+{
+	if (pic->skinframe)
+		R_SkinFrame_PurgeSkinFrame(pic->skinframe);
+
+	pic->flags = cachepicflags;
+	pic->texflags = texflags;
+	pic->autoload = (cachepicflags & CACHEPICFLAG_NOTPERSISTENT) != 0;
+	pic->lastusedframe = draw_frame;
+
+	if (pic->skinframe)
+	{
+		// reload image after it was unloaded or texflags changed significantly
+		R_SkinFrame_LoadExternal_SkinFrame(pic->skinframe, pic->name, texflags | TEXF_FORCE_RELOAD, (cachepicflags & CACHEPICFLAG_QUIET) == 0, (cachepicflags & CACHEPICFLAG_FAILONMISSING) == 0);
+	}
+	else
+	{
+		// load high quality image (this falls back to low quality too)
+		pic->skinframe = R_SkinFrame_LoadExternal(pic->name, texflags | TEXF_FORCE_RELOAD, (cachepicflags & CACHEPICFLAG_QUIET) == 0, (cachepicflags & CACHEPICFLAG_FAILONMISSING) == 0);
+	}
+
+	// get the dimensions of the image we loaded (if it was successful)
+	if (pic->skinframe && pic->skinframe->base)
+	{
+		pic->width = R_TextureWidth(pic->skinframe->base);
+		pic->height = R_TextureHeight(pic->skinframe->base);
+	}
+
+	// check for a low quality version of the pic and use its size if possible, to match the stock hud
+	Image_GetStockPicSize(pic->name, &pic->width, &pic->height);
+}
+
+static void xrs_draw2d_autoload(cachepic_t *pic)
+{
+	Draw_GetPicTexture(pic);
+}
+
+static void xrs_draw2d_update(cachepic_t *pic, unsigned char *pixels_bgra, int width, int height)
+{
+	R_UpdateTexture(pic->skinframe->base, pixels_bgra, 0, 0, 0, width, height, 1, 0);
+}
+
+static skinframe_t *xrs_draw2d_load_pixels(const char *name, int texflags, unsigned char *pixels_bgra, int width, int height)
+{
+	return R_SkinFrame_LoadInternalBGRA(name, texflags | TEXF_FORCE_RELOAD, pixels_bgra, width, height, 0, 0, 0, vid.sRGB2D);
+}
+
+const xrs_draw2d_env_t xrs_draw2d_env =
+{
+	&cachepichash, cachepics, &numcachepics, &draw_frame,
+	&gl_texturecompression_2d.integer, &gl_texturecompression.integer, &r_nearest_2d.integer,
+	Con_Printf, Con_DPrintf, dp__strlcpy,
+	R_SkinFrame_MarkUsed, R_SkinFrame_PurgeSkinFrame,
+	xrs_draw2d_load, xrs_draw2d_autoload, xrs_draw2d_update, xrs_draw2d_load_pixels,
+	Mod_Mesh_GetTexture, Mod_Mesh_AddSurface
+};
+
+cachepic_t *Draw_CachePic_Flags(const char *path, unsigned int cachepicflags)
+{
+	return xrs_draw2d_cachepic(path, cachepicflags);
+}
+#else
 /*
 ================
 Draw_CachePic
@@ -181,6 +257,7 @@ reload:
 
 	return pic;
 }
+#endif
 
 cachepic_t *Draw_CachePic (const char *path)
 {
@@ -253,6 +330,17 @@ void Draw_Frame(void)
 	draw_frame++;
 }
 
+#ifdef XRS_RUST
+cachepic_t *Draw_NewPic(const char *picname, int width, int height, unsigned char *pixels_bgra, textype_t textype, int texflags)
+{
+	return xrs_draw2d_newpic(picname, width, height, pixels_bgra, texflags);
+}
+
+void Draw_FreePic(const char *picname)
+{
+	xrs_draw2d_freepic(picname);
+}
+#else
 cachepic_t *Draw_NewPic(const char *picname, int width, int height, unsigned char *pixels_bgra, textype_t textype, int texflags)
 {
 	int crc, hashkey;
@@ -324,6 +412,7 @@ void Draw_FreePic(const char *picname)
 		}
 	}
 }
+#endif
 
 static float snap_to_pixel_x(float x, float roundUpAt);
 extern int con_linewidth; // to force rewrapping
@@ -407,6 +496,12 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 	// FIXME load "name.width", if it fails, fill all with 1
 	if((widthbuf = (char *) FS_LoadFile(widthfile, tempmempool, true, &widthbufsize)))
 	{
+#ifdef XRS_RUST
+		qbool complete = xrs_draw2d_fontwidths(widthbuf, com_token, &com_token_len, fnt->width_of, &fnt->settings.scale);
+		Mem_Free(widthbuf);
+		if (!complete)
+			return;
+#else
 		float extraspacing = 0;
 		const char *p = widthbuf;
 
@@ -458,6 +553,7 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 		}
 
 		Mem_Free(widthbuf);
+#endif
 	}
 
 	if(fnt->ft2)
@@ -551,9 +647,15 @@ static float snap_to_pixel_y(float y, float roundUpAt)
 static void LoadFont_f(cmd_state_t *cmd)
 {
 	dp_font_t *f;
+#ifdef XRS_RUST
+	int i;
+	const char *filelist;
+	float scale, voffset;
+#else
 	int i, sizes;
 	const char *filelist, *c, *cm;
 	float sz, scale, voffset;
+#endif
 	char mainfont[MAX_QPATH];
 
 	if(Cmd_Argc(cmd) < 2)
@@ -598,6 +700,9 @@ static void LoadFont_f(cmd_state_t *cmd)
 	else
 		filelist = Cmd_Argv(cmd, 2);
 
+#ifdef XRS_RUST
+	xrs_draw2d_loadfont_args(f, filelist, Cmd_Argc(cmd), cmd->argv, mainfont, &scale, &voffset);
+#else
 	memset(f->fallbacks, 0, sizeof(f->fallbacks));
 	memset(f->fallback_faces, 0, sizeof(f->fallback_faces));
 
@@ -701,6 +806,7 @@ static void LoadFont_f(cmd_state_t *cmd)
 			}
 		}
 	}
+#endif
 
 	LoadFont(true, mainfont, f, scale, voffset);
 }
@@ -801,6 +907,34 @@ void DrawQ_Start(void)
 
 qbool r_draw2d_force = false;
 
+#ifdef XRS_RUST
+void DrawQ_Pic(float x, float y, cachepic_t *pic, float width, float height, float red, float green, float blue, float alpha, int flags)
+{
+	xrs_draw2d_pic(CL_Mesh_UI(), x, y, pic, width, height, red, green, blue, alpha, flags);
+}
+
+void DrawQ_RotPic(float x, float y, cachepic_t *pic, float width, float height, float org_x, float org_y, float angle, float red, float green, float blue, float alpha, int flags)
+{
+	xrs_draw2d_rotpic(CL_Mesh_UI(), x, y, pic, width, height, org_x, org_y, angle, red, green, blue, alpha, flags);
+}
+
+void DrawQ_Fill(float x, float y, float width, float height, float red, float green, float blue, float alpha, int flags)
+{
+	xrs_draw2d_fill(CL_Mesh_UI(), x, y, width, height, red, green, blue, alpha, flags);
+}
+
+void DrawQ_SuperPic(float x, float y, cachepic_t *pic, float width, float height, float s1, float t1, float r1, float g1, float b1, float a1, float s2, float t2, float r2, float g2, float b2, float a2, float s3, float t3, float r3, float g3, float b3, float a3, float s4, float t4, float r4, float g4, float b4, float a4, int flags)
+{
+	const float corners[4][6] = {{s1, t1, r1, g1, b1, a1}, {s2, t2, r2, g2, b2, a2}, {s3, t3, r3, g3, b3, a3}, {s4, t4, r4, g4, b4, a4}};
+	xrs_draw2d_superpic(CL_Mesh_UI(), x, y, pic, width, height, corners, flags);
+}
+
+void DrawQ_Line (float width, float x1, float y1, float x2, float y2, float r, float g, float b, float alpha, int flags)
+{
+	// width is measured in real pixels
+	xrs_draw2d_line(CL_Mesh_UI(), 0.5f * width * vid_conwidth.value / vid.mode.width, 0.5f * width * vid_conheight.value / vid.mode.height, x1, y1, x2, y2, r, g, b, alpha);
+}
+#else
 void DrawQ_Pic(float x, float y, cachepic_t *pic, float width, float height, float red, float green, float blue, float alpha, int flags)
 {
 	model_t *mod = CL_Mesh_UI();
@@ -855,6 +989,7 @@ void DrawQ_Fill(float x, float y, float width, float height, float red, float gr
 {
 	DrawQ_Pic(x, y, Draw_CachePic("white"), width, height, red, green, blue, alpha, flags);
 }
+#endif
 
 /// color tag printing
 const vec4_t string_colors[] =
@@ -887,6 +1022,7 @@ const vec4_t string_colors[] =
 
 #define STRING_COLORS_COUNT	(sizeof(string_colors) / sizeof(vec4_t))
 
+#ifndef XRS_RUST
 static void DrawQ_GetTextColor(float color[4], int colorindex, float r, float g, float b, float a, qbool shadow)
 {
 	float C = r_textcontrast.value;
@@ -931,7 +1067,6 @@ static int RGBstring_to_colorindex(const char *str)
 	return ind | 0xf; // add costant alpha value
 }
 
-#ifndef XRS_RUST
 // NOTE: this function always draws exactly one character if maxwidth <= 0
 float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *maxlen, float w, float h, float sw, float sh, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt, float maxwidth)
 {
@@ -1102,8 +1237,7 @@ float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *max
 float DrawQ_Color[4];
 #ifdef XRS_RUST
 // xonotic-rs: the glyph loop of DrawQ_String_Scale is crates/xrs/src/text.rs (xrs_draw_string); the C computes
-// sizes and snapping and hands over this record (text.rs mirrors it), and the Rust calls back for text colors and
-// mesh textures
+// sizes and snapping and hands over this record (text.rs mirrors it)
 typedef struct xrs_drawstring_s
 {
 	model_t *mod;
@@ -1113,46 +1247,38 @@ typedef struct xrs_drawstring_s
 	const char *text;
 	size_t maxlen;
 	int *outcolor;
-	float startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, textshadow;
+	float startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, textshadow, contrast, brightness;
 	float basered, basegreen, baseblue, basealpha;
 	int map_index, flags, nearest_conchars, tw, th;
 	qbool ignorecolorcodes;
 } xrs_drawstring_t;
-_Static_assert(sizeof(void *) != 8 || sizeof(xrs_drawstring_t) == 136, "xrs_drawstring_t layout (xrs text.rs)");
+_Static_assert(sizeof(void *) != 8 || sizeof(xrs_drawstring_t) == 144, "xrs_drawstring_t layout (xrs text.rs)");
 float xrs_draw_string(const xrs_drawstring_t *p);
-void xrs_draw_textcolor(float color[4], int colorindex, float r, float g, float b, float a, qbool shadow);
-texture_t *xrs_draw_pictexture(model_t *mod, cachepic_t *pic, int flags);
-void xrs_draw_textcolor(float color[4], int colorindex, float r, float g, float b, float a, qbool shadow)
-{
-	DrawQ_GetTextColor(color, colorindex, r, g, b, a, shadow);
-}
-texture_t *xrs_draw_pictexture(model_t *mod, cachepic_t *pic, int flags)
-{
-	return Mod_Mesh_GetTexture(mod, pic->name, flags, TEXF_ALPHA | TEXF_CLAMP, MATERIALFLAG_WALL | MATERIALFLAG_VERTEXCOLOR | MATERIALFLAG_ALPHAGEN_VERTEX | MATERIALFLAG_ALPHA | MATERIALFLAG_BLENDED | MATERIALFLAG_NOSHADOW);
-}
 #endif
 float DrawQ_String_Scale(float startx, float starty, const char *text, size_t maxlen, float w, float h, float sw, float sh, float basered, float basegreen, float baseblue, float basealpha, int flags, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt)
 {
+#ifndef XRS_RUST
 	int shadow, colorindex = STRING_COLOR_DEFAULT;
 	size_t i;
 	float x = startx, y, s, t, u, v, thisw;
 	Uchar ch, mapch, nextch;
 	Uchar prevch = 0; // used for kerning
-	int map_index = 0;
 	ft2_font_map_t *map = NULL;     // the currently used map
-	ft2_font_map_t *fontmap = NULL; // the font map for the size
-	float ftbase_y;
 	const char *text_start = text;
 	float kx, ky;
+	size_t bytes_left;
+	msurface_t *surf = NULL;
+	int e0, e1, e2, e3;
+#endif
+	int map_index = 0;
+	ft2_font_map_t *fontmap = NULL; // the font map for the size
+	float ftbase_y;
 	ft2_font_t *ft2 = fnt->ft2;
 	qbool snap = true;
 	float pix_x, pix_y;
-	size_t bytes_left;
 	float dw, dh;
 	const float *width_of;
 	model_t *mod = CL_Mesh_UI();
-	msurface_t *surf = NULL;
-	int e0, e1, e2, e3;
 	int tw, th;
 	tw = Draw_GetPicWidth(fnt->pic);
 	th = Draw_GetPicHeight(fnt->pic);
@@ -1207,10 +1333,10 @@ float DrawQ_String_Scale(float startx, float starty, const char *text, size_t ma
 
 #ifdef XRS_RUST
 	{
-		xrs_drawstring_t p = {mod, fnt, fontmap, width_of, text, maxlen, outcolor, startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, r_textshadow.value, basered, basegreen, baseblue, basealpha, map_index, flags, r_nearest_conchars.integer, tw, th, ignorecolorcodes};
+		xrs_drawstring_t p = {mod, fnt, fontmap, width_of, text, maxlen, outcolor, startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, r_textshadow.value, r_textcontrast.value, r_textbrightness.value, basered, basegreen, baseblue, basealpha, map_index, flags, r_nearest_conchars.integer, tw, th, ignorecolorcodes};
 		return xrs_draw_string(&p);
 	}
-#endif
+#else
 	for (shadow = r_textshadow.value != 0 && basealpha > 0;shadow >= 0;shadow--)
 	{
 		prevch = 0;
@@ -1370,6 +1496,7 @@ out:
 
 	// note: this relies on the proper text (not shadow) being drawn last
 	return x;
+#endif
 }
 
 float DrawQ_String(float startx, float starty, const char *text, size_t maxlen, float w, float h, float basered, float basegreen, float baseblue, float basealpha, int flags, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt)
@@ -1432,6 +1559,7 @@ static int DrawQ_BuildColoredText(char *output2c, size_t maxoutchars, const char
 }
 #endif
 
+#ifndef XRS_RUST
 void DrawQ_SuperPic(float x, float y, cachepic_t *pic, float width, float height, float s1, float t1, float r1, float g1, float b1, float a1, float s2, float t2, float r2, float g2, float b2, float a2, float s3, float t3, float r3, float g3, float b3, float a3, float s4, float t4, float r4, float g4, float b4, float a4, int flags)
 {
 	model_t *mod = CL_Mesh_UI();
@@ -1479,6 +1607,7 @@ void DrawQ_Line (float width, float x1, float y1, float x2, float y2, float r, f
 	Mod_Mesh_AddTriangle(mod, surf, e0, e1, e2);
 	Mod_Mesh_AddTriangle(mod, surf, e0, e2, e3);
 }
+#endif
 
 void DrawQ_SetClipArea(float x, float y, float width, float height)
 {
