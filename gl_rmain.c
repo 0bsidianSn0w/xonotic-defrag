@@ -31,7 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "xrs_shadow.h"
 #include "xrs_material.h"
 // xonotic-rs: defined at the end of the file
-static const xrs_material_env_t xrs_material_env;
+extern const xrs_material_env_t xrs_material_env;
 #endif
 
 #ifdef WIN32
@@ -10923,7 +10923,7 @@ void R_DrawCustomSurface_Texture(texture_t *texture, const matrix4x4_t *texmatri
 
 #ifdef XRS_RUST
 // xonotic-rs: what crates/xrs/src/material uses
-static const xrs_material_env_t xrs_material_env =
+const xrs_material_env_t xrs_material_env =
 {
 	// the surface being rendered
 	&rsurface,
