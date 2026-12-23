@@ -1,14 +1,19 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
 void EntityFrame4_CL_ReadFrame(void)
 {
-	int i, n, cnumber, referenceframenum, framenum, enumber, done, stopnumber, skip = false;
+	int referenceframenum, framenum, enumber;
+#ifndef XRS_RUST
+	int i, n, cnumber, done, stopnumber, skip = false;
 	entity_state_t *s;
 	entityframe4_database_t *d;
+#endif
 	if (!cl.entitydatabase4)
 		cl.entitydatabase4 = EntityFrame4_AllocDatabase(cls.levelmempool);
-	d = cl.entitydatabase4;
 	// read the number of the frame this refers to
 	referenceframenum = MSG_ReadLong(&cl_message);
 	// read the number of this frame
@@ -16,6 +21,8 @@ void EntityFrame4_CL_ReadFrame(void)
 	CL_NewFrameReceived(framenum);
 	// read the start number
 	enumber = (unsigned short) MSG_ReadShort(&cl_message);
+#ifndef XRS_RUST
+	d = cl.entitydatabase4;
 	if (developer_networkentities.integer >= 10)
 	{
 		Con_Printf("recv svc_entities num:%i ref:%i database: ref:%i commits:", framenum, referenceframenum, d->referenceframenum);
@@ -132,4 +139,7 @@ void EntityFrame4_CL_ReadFrame(void)
 	d->currentcommit = NULL;
 	if (skip)
 		EntityFrame4_ResetDatabase(d);
+#else
+	xrs_entframe4_read(&cl, &cl_message, cls.protocol, developer_networkentities.integer, referenceframenum, framenum, enumber);
+#endif
 }

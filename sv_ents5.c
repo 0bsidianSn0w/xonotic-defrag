@@ -1,6 +1,10 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
+#ifndef XRS_RUST
 static double anim_reducetime(double t, double frameduration, double maxtime)
 {
 	if(t < 0) // clamp to non-negative
@@ -25,6 +29,7 @@ static double anim_frameduration(model_t *model, int framenum)
 		return model->animscenes[framenum].framecount / model->animscenes[framenum].framerate;
 	return 0;
 }
+#endif
 
 void EntityFrame5_FreeDatabase(entityframe5_database_t *d)
 {
@@ -66,6 +71,7 @@ static void EntityFrame5_ExpandEdicts(entityframe5_database_t *d, int newmax)
 	}
 }
 
+#ifndef XRS_RUST
 static int EntityState5_Priority(entityframe5_database_t *d, int stateindex)
 {
 	int limit, priority;
@@ -601,6 +607,34 @@ qbool EntityFrame5_WriteFrame(sizebuf_t *msg, int maxsize, entityframe5_database
 
 	return true;
 }
+#else
+// nothing in here is kept from one call to the next
+static int xrs_ents5_scratch[MAX_EDICTS];
+
+void xrs_ents_expand5(entityframe5_database_t *d, int newmax)
+{
+	EntityFrame5_ExpandEdicts(d, newmax);
+}
+
+qbool EntityFrame5_WriteFrame(sizebuf_t *msg, int maxsize, entityframe5_database_t *d, int numstates, const entity_state_t **states, int viewentnum, unsigned int movesequence, qbool need_empty)
+{
+	xrs_entsend5_t send;
+	send.prog = SVVM_prog;
+	send.models = sv.models;
+	send.stats = host_client->stats;
+	send.statsdeltabits = host_client->statsdeltabits;
+	send.scratch = xrs_ents5_scratch;
+	send.time = sv.time;
+	send.protocol = sv.protocol;
+	send.maxclients = svs.maxclients;
+	send.developer = developer_networkentities.integer;
+	send.maxsize = maxsize;
+	send.viewentnum = viewentnum;
+	send.movesequence = movesequence;
+	send.need_empty = need_empty;
+	return xrs_entframe5_write(&send, msg, d, numstates, (const entity_state_t *const *)states);
+}
+#endif
 
 entityframe5_database_t *EntityFrame5_AllocDatabase(mempool_t *pool)
 {
@@ -613,6 +647,7 @@ entityframe5_database_t *EntityFrame5_AllocDatabase(mempool_t *pool)
 	return d;
 }
 
+#ifndef XRS_RUST
 static int packetlog5cmp(const void *a_, const void *b_)
 {
 	const entityframe5_packetlog_t *a = (const entityframe5_packetlog_t *) a_;
@@ -689,3 +724,14 @@ void EntityFrame5_AckFrame(entityframe5_database_t *d, int framenum)
 		if (d->packetlog[i].packetnumber <= framenum)
 			d->packetlog[i].packetnumber = 0;
 }
+#else
+void EntityFrame5_LostFrame(entityframe5_database_t *d, int framenum)
+{
+	xrs_entframe5_lost(d, framenum, host_client->statsdeltabits, xrs_ents5_scratch);
+}
+
+void EntityFrame5_AckFrame(entityframe5_database_t *d, int framenum)
+{
+	xrs_entframe5_ack(d, framenum);
+}
+#endif

@@ -1,6 +1,10 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
+#ifndef XRS_RUST
 static void EntityState5_ReadUpdate(entity_state_t *s, int number)
 {
 	int bits;
@@ -285,17 +289,47 @@ static void EntityState5_ReadUpdate(entity_state_t *s, int number)
 		Con_Print("\n");
 	}
 }
+#else
+// where EntityState5_ReadUpdate puts the bones of an entity
+skeleton_t *xrs_ents_skeleton(int number, int modelindex, int numbones)
+{
+	skeleton_t *skeleton;
+	const model_t *model;
+	int bonenum;
+	if (!cl.engineskeletonobjects)
+		cl.engineskeletonobjects = (skeleton_t *) Mem_Alloc(cls.levelmempool, sizeof(*cl.engineskeletonobjects) * MAX_EDICTS);
+	skeleton = &cl.engineskeletonobjects[number];
+	model = CL_GetModelByIndex(modelindex);
+	if (model && numbones != model->num_bones)
+		Host_Error("E5_COMPLEXANIMATION: model has different number of bones than network packet describes\n");
+	// an unknown model can have any number of bones, a different one each time (the C keeps the size of the first),
+	// and -1 past the end of the message
+	if (!skeleton->relativetransforms || skeleton->model != model || !model)
+	{
+		numbones = max(numbones, 0);
+		skeleton->model = model;
+		skeleton->relativetransforms = (matrix4x4_t *) Mem_Realloc(cls.levelmempool, skeleton->relativetransforms, sizeof(*skeleton->relativetransforms) * numbones);
+		for (bonenum = 0;bonenum < numbones;bonenum++)
+			skeleton->relativetransforms[bonenum] = identitymatrix;
+	}
+	return skeleton;
+}
+#endif
 
 void EntityFrame5_CL_ReadFrame(void)
 {
-	int n, enumber, framenum;
+	int framenum;
+#ifndef XRS_RUST
+	int n, enumber;
 	entity_t *ent;
 	entity_state_t *s;
+#endif
 	// read the number of this frame to echo back in next input packet
 	framenum = MSG_ReadLong(&cl_message);
 	CL_NewFrameReceived(framenum);
 	if (cls.protocol != PROTOCOL_QUAKE && cls.protocol != PROTOCOL_QUAKEDP && cls.protocol != PROTOCOL_NEHAHRAMOVIE && cls.protocol != PROTOCOL_DARKPLACES1 && cls.protocol != PROTOCOL_DARKPLACES2 && cls.protocol != PROTOCOL_DARKPLACES3 && cls.protocol != PROTOCOL_DARKPLACES4 && cls.protocol != PROTOCOL_DARKPLACES5 && cls.protocol != PROTOCOL_DARKPLACES6)
 		cls.servermovesequence = MSG_ReadLong(&cl_message);
+#ifndef XRS_RUST
 	// read entity numbers until we find a 0x8000
 	// (which would be remove world entity, but is actually a terminator)
 	while ((n = (unsigned short)MSG_ReadShort(&cl_message)) != 0x8000 && !cl_message.badread)
@@ -343,4 +377,7 @@ void EntityFrame5_CL_ReadFrame(void)
 				Con_Printf("entity #%i has become inactive\n", enumber);
 		}
 	}
+#else
+	xrs_entframe5_read(&cl, &cl_message, developer_networkentities.integer);
+#endif
 }

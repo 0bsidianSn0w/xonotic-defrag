@@ -1,6 +1,10 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
 
+#ifndef XRS_RUST
 void EntityFrameQuake_ReadEntity(int bits)
 {
 	int num;
@@ -113,7 +117,14 @@ void EntityFrameQuake_ReadEntity(int bits)
 	if (cl_message.badread)
 		Host_Error("EntityFrameQuake_ReadEntity: read error");
 }
+#else
+void EntityFrameQuake_ReadEntity(int bits)
+{
+	xrs_entquake_read(&cl, &cl_message, cls.protocol, bits);
+}
+#endif
 
+#ifndef XRS_RUST
 void EntityFrameQuake_ISeeDeadEntities(void)
 {
 	int num, lastentity;
@@ -140,3 +151,9 @@ void EntityFrameQuake_ISeeDeadEntities(void)
 		}
 	}
 }
+#else
+void EntityFrameQuake_ISeeDeadEntities(void)
+{
+	xrs_entquake_dead(&cl);
+}
+#endif

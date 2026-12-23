@@ -1,5 +1,40 @@
 #include "quakedef.h"
 #include "protocol.h"
+#ifdef XRS_RUST
+#include "xrs_ents.h"
+#endif
+
+#ifdef XRS_RUST
+// xonotic-rs: networked entities are crates/xrs/src/clents. These are the engine functions it calls; the others are
+// next to the code they belong to.
+void xrs_ents_printf(const char *fmt, ...)
+{
+	char msg[MAX_INPUTLINE];
+	va_list argptr;
+	va_start(argptr, fmt);
+	dpvsnprintf(msg, sizeof(msg), fmt, argptr);
+	va_end(argptr);
+	Con_Print(msg);
+}
+void xrs_ents_dprintf(const char *fmt, ...)
+{
+	char msg[MAX_INPUTLINE];
+	va_list argptr;
+	va_start(argptr, fmt);
+	dpvsnprintf(msg, sizeof(msg), fmt, argptr);
+	va_end(argptr);
+	Con_DPrintf("%s", msg);
+}
+void xrs_ents_error(const char *fmt, ...)
+{
+	char msg[MAX_INPUTLINE];
+	va_list argptr;
+	va_start(argptr, fmt);
+	dpvsnprintf(msg, sizeof(msg), fmt, argptr);
+	va_end(argptr);
+	Host_Error("%s", msg);
+}
+#endif
 
 // (client and server) allocates a new empty database
 entityframe_database_t *EntityFrame_AllocDatabase(mempool_t *mempool)
@@ -32,6 +67,7 @@ void EntityFrame_Clear(entity_frame_t *f, vec3_t eye, int framenum)
 }
 
 // (server and client) removes frames older than 'frame' from database
+#ifndef XRS_RUST
 void EntityFrame_AckFrame(entityframe_database_t *d, int frame)
 {
 	int i;
@@ -45,8 +81,15 @@ void EntityFrame_AckFrame(entityframe_database_t *d, int frame)
 	if (d->numframes)
 		memmove(&d->frames[0], &d->frames[i], sizeof(d->frames[0]) * d->numframes);
 }
+#else
+void EntityFrame_AckFrame(entityframe_database_t *d, int frame)
+{
+	xrs_entframe_ack(d, frame);
+}
+#endif
 
 // (server and client) reads a frame from the database
+#ifndef XRS_RUST
 void EntityFrame_FetchFrame(entityframe_database_t *d, int framenum, entity_frame_t *f)
 {
 	int i, n;
@@ -65,3 +108,9 @@ void EntityFrame_FetchFrame(entityframe_database_t *d, int framenum, entity_fram
 		VectorCopy(d->eye, f->eye);
 	}
 }
+#else
+void EntityFrame_FetchFrame(entityframe_database_t *d, int framenum, entity_frame_t *f)
+{
+	xrs_entframe_fetch(d, framenum, f);
+}
+#endif

@@ -324,6 +324,20 @@ void CL_ExpandEntities(int num)
 	}
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: networked entities are crates/xrs/src/clents
+#include "xrs_ents.h"
+void xrs_ents_expand(int num)
+{
+	CL_ExpandEntities(num);
+}
+
+qbool xrs_ents_tagmatrix(const model_t *model, const frameblend_t *frameblend, const skeleton_t *skeleton, int tagindex, matrix4x4_t *out)
+{
+	return !Mod_Alias_GetTagMatrix(model, frameblend, skeleton, tagindex, out);
+}
+#endif
+
 void CL_ExpandCSQCRenderEntities(int num)
 {
 	int i;
@@ -710,6 +724,7 @@ CL_UpdateRenderEntity
 Updates inversematrix, animation interpolation factors, scale, and mins/maxs
 ===============
 */
+#ifndef XRS_RUST
 void CL_UpdateRenderEntity(entity_render_t *ent)
 {
 	vec3_t org;
@@ -762,6 +777,12 @@ void CL_UpdateRenderEntity(entity_render_t *ent)
 		ent->maxs[2] = org[2] + 16;
 	}
 }
+#else
+void CL_UpdateRenderEntity(entity_render_t *ent)
+{
+	xrs_ent_update_render(ent, cl.time, XRS_BLEND_FLAGS());
+}
+#endif
 
 /*
 ===============
@@ -771,6 +792,7 @@ Determines the fraction between the last two messages that the objects
 should be put at.
 ===============
 */
+#ifndef XRS_RUST
 static float CL_LerpPoint(void)
 {
 	float f;
@@ -788,6 +810,12 @@ static float CL_LerpPoint(void)
 	f = (cl.time - cl.mtime[1]) / (cl.mtime[0] - cl.mtime[1]);
 	return bound(0, f, 1 + cl_lerpexcess.value);
 }
+#else
+static float CL_LerpPoint(void)
+{
+	return xrs_cl_lerp_point(&cl, cl_nettimesyncboundmode.integer == 1, cl_lerpexcess.value);
+}
+#endif
 
 void CL_ClearTempEntities (void)
 {
@@ -1086,6 +1114,7 @@ void CL_SetEntityColormapColors(entity_render_t *ent, int colormap)
 	}
 }
 
+#ifndef XRS_RUST
 // note this is a recursive function, recursionlimit should be 32 or so on the initial call
 static void CL_UpdateNetworkEntity(entity_t *e, int recursionlimit, qbool interpolate)
 {
@@ -1345,6 +1374,29 @@ static void CL_UpdateNetworkEntity(entity_t *e, int recursionlimit, qbool interp
 	e->render.allowdecals = true;
 	CL_UpdateRenderEntity(&e->render);
 }
+#else
+static void CL_UpdateNetworkEntity(entity_t *e, int recursionlimit, qbool interpolate)
+{
+	xrs_entrender_t r;
+	r.client = &cl;
+	r.viewmodel_nobob = &viewmodelmatrix_nobob;
+	r.viewmodel_withbob = &viewmodelmatrix_withbob;
+	r.pantscolormap = palette_rgb_pantscolormap[0];
+	r.shirtcolormap = palette_rgb_shirtcolormap[0];
+	r.lerpexcess = cl_lerpexcess.value;
+	r.itembobheight = cl_itembobheight.value;
+	r.itembobspeed = cl_itembobspeed.value;
+	r.maxdelta_server = cl_lerpanim_maxdelta_server.value;
+	r.maxdelta_framegroups = cl_lerpanim_maxdelta_framegroups.value;
+	r.blendflags = XRS_BLEND_FLAGS();
+	r.nolerp = cl_nolerp.integer || cls.timedemo;
+	r.fullbright = r_fullbright.integer != 0;
+	r.noplayershadow = cl_noplayershadow.integer != 0;
+	r.nehahramovie = cls.protocol == PROTOCOL_NEHAHRAMOVIE;
+	r.tenebrae = gamemode == GAME_TENEBRAE;
+	xrs_ent_update_network(&r, e, recursionlimit, interpolate);
+}
+#endif
 
 // creates light and trails from an entity
 static void CL_UpdateNetworkEntityTrail(entity_t *e)
@@ -1352,6 +1404,12 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 	effectnameindex_t trailtype;
 	vec3_t origin;
 
+#ifdef XRS_RUST
+	xrs_enttrail_t t;
+	xrs_ent_trail(e, IS_NEXUIZ_DERIVED(gamemode), &t);
+	VectorCopy(t.origin, origin);
+	trailtype = (effectnameindex_t)t.trailtype;
+#else
 	// bmodels are treated specially since their origin is usually '0 0 0' and
 	// their actual geometry is far from '0 0 0'
 	if (e->render.model && e->render.model->soundfromcenter)
@@ -1366,14 +1424,19 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 	// handle particle trails and such effects now that we know where this
 	// entity is in the world...
 	trailtype = EFFECT_NONE;
+#endif
 	// LadyHavoc: if the entity has no effects, don't check each
 	if (e->render.effects & (EF_BRIGHTFIELD | EF_FLAME | EF_STARDUST))
 	{
 		if (e->render.effects & EF_BRIGHTFIELD)
 		{
+#ifndef XRS_RUST
 			if (IS_NEXUIZ_DERIVED(gamemode))
 				trailtype = EFFECT_TR_NEXUIZPLASMA;
 			else
+#else
+			if (!IS_NEXUIZ_DERIVED(gamemode))
+#endif
 				CL_EntityParticles(e);
 		}
 		if (e->render.effects & EF_FLAME)
@@ -1389,6 +1452,7 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 	// muzzleflash fades over time
 	if (e->persistent.muzzleflash > 0)
 		e->persistent.muzzleflash -= bound(0, cl.time - cl.oldtime, 0.1) * 20;
+#ifndef XRS_RUST
 	// LadyHavoc: if the entity has no effects, don't check each
 	if (e->render.effects && !(e->render.flags & RENDER_VIEWMODEL))
 	{
@@ -1415,9 +1479,11 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 		trailtype = EFFECT_TR_GLOWTRAIL;
 	if (e->state_current.traileffectnum)
 		trailtype = (effectnameindex_t)e->state_current.traileffectnum;
+#endif
 	// check if a trail is allowed (it is not after a teleport for example)
 	if (trailtype && e->persistent.trail_allowed)
 	{
+#ifndef XRS_RUST
 		float len;
 		vec3_t vel;
 		VectorSubtract(e->state_current.origin, e->state_previous.origin, vel);
@@ -1425,6 +1491,9 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 		if (len > 0)
 			len = 1.0f / len;
 		VectorScale(vel, len, vel);
+#else
+		const vec_t *vel = t.velocity;
+#endif
 		// pass time as count so that trails that are time based (such as an emitter) will emit properly as long as they don't use trailspacing
 		CL_ParticleTrail(trailtype, bound(0, cl.time - cl.oldtime, 0.1), e->persistent.trail_origin, origin, vel, vel, e, e->state_current.glowcolor, false, true, NULL, NULL, 1);
 	}
@@ -1520,6 +1589,7 @@ static void CL_UpdateViewModel(void)
 {
 	entity_t *ent;
 	ent = &cl.viewent;
+#ifndef XRS_RUST
 	ent->state_previous = ent->state_current;
 	ent->state_current = defaultstate;
 	ent->state_current.time = cl.time;
@@ -1547,6 +1617,9 @@ static void CL_UpdateViewModel(void)
 		ent->render.framegroupblend[0].start = ent->render.framegroupblend[1].start = cl.time;
 		ent->render.framegroupblend[0].lerp = 1;ent->render.framegroupblend[1].lerp = 0;
 	}
+#else
+	xrs_cl_viewmodel_state(&cl, cl_deathnoviewmodel.integer != 0, gamemode == GAME_TRANSFUSION);
+#endif
 	CL_UpdateNetworkEntity(ent, 32, true);
 }
 
@@ -1558,6 +1631,9 @@ static void CL_LinkNetworkEntity(entity_t *e)
 	vec3_t dlightcolor;
 	vec_t dlightradius;
 	char vabuf[1024];
+#ifdef XRS_RUST
+	xrs_entlink_t l;
+#endif
 
 	// skip inactive entities and world
 	if (!e->state_current.active || e == cl.entities)
@@ -1578,6 +1654,7 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		}
 	}
 
+#ifndef XRS_RUST
 	// create entity dlights associated with this entity
 	if (e->render.model && e->render.model->soundfromcenter)
 	{
@@ -1630,6 +1707,16 @@ static void CL_LinkNetworkEntity(entity_t *e)
 			dlightcolor[1] += 0.15f;
 			dlightcolor[2] += 1.50f;
 		}
+#else
+	// create entity dlights associated with this entity
+	xrs_ent_link(e, palette_rgb[0], IS_NEXUIZ_DERIVED(gamemode), &l);
+	VectorCopy(l.origin, origin);
+	trailtype = (effectnameindex_t)l.trailtype;
+	dlightradius = l.dlightradius;
+	VectorCopy(l.dlightcolor, dlightcolor);
+	if (e->render.effects & (EF_FLAME | EF_STARDUST))
+	{
+#endif
 		if (e->render.effects & EF_FLAME)
 			CL_ParticleTrail(EFFECT_EF_FLAME, 1, origin, origin, vec3_origin, vec3_origin, NULL, 0, true, false, NULL, NULL, 1);
 		if (e->render.effects & EF_STARDUST)
@@ -1651,6 +1738,7 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &tempmatrix, color, -1, NULL, true, 0, 0.25, 0, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 		r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
 	}
+#ifndef XRS_RUST
 	// LadyHavoc: if the model has no flags, don't check each
 	if (e->render.model && e->render.effects && !(e->render.flags & RENDER_VIEWMODEL))
 	{
@@ -1680,11 +1768,13 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		dlightradius = max(dlightradius, e->state_current.glowsize * 4);
 		VectorMA(dlightcolor, (1.0f / 255.0f), palette_rgb[e->state_current.glowcolor], dlightcolor);
 	}
+#endif
 	// custom rtlight
 	if ((e->state_current.lightpflags & PFLAGS_FULLDYNAMIC) && r_refdef.scene.numlights < MAX_DLIGHTS)
 	{
 		matrix4x4_t dlightmatrix;
 		vec4_t light;
+#ifndef XRS_RUST
 		VectorScale(e->state_current.light, (1.0f / 256.0f), light);
 		light[3] = e->state_current.light[3];
 		if (light[0] == 0 && light[1] == 0 && light[2] == 0)
@@ -1694,6 +1784,10 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		// FIXME: add ambient/diffuse/specular scales as an extension ontop of TENEBRAE_GFX_DLIGHTS?
 		Matrix4x4_Normalize(&dlightmatrix, &e->render.matrix);
 		Matrix4x4_Scale(&dlightmatrix, light[3], 1);
+#else
+		Vector4Copy(l.light, light);
+		xrs_ent_light_matrix(&dlightmatrix, &e->render.matrix, light[3]);
+#endif
 		R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &dlightmatrix, light, e->state_current.lightstyle, e->state_current.skin > 0 ? va(vabuf, sizeof(vabuf), "cubemaps/%i", e->state_current.skin) : NULL, !(e->state_current.lightpflags & PFLAGS_NOSHADOW), (e->state_current.lightpflags & PFLAGS_CORONA) != 0, 0.25, 0, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 		r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
 	}
@@ -1701,19 +1795,25 @@ static void CL_LinkNetworkEntity(entity_t *e)
 	else if (dlightradius > 0 && (dlightcolor[0] || dlightcolor[1] || dlightcolor[2]) && !(e->render.flags & RENDER_VIEWMODEL) && r_refdef.scene.numlights < MAX_DLIGHTS)
 	{
 		matrix4x4_t dlightmatrix;
+#ifndef XRS_RUST
 		Matrix4x4_Normalize(&dlightmatrix, &e->render.matrix);
 		// hack to make glowing player light shine on their gun
 		//if (e->state_current.number == cl.viewentity/* && !chase_active.integer*/)
 		//	Matrix4x4_AdjustOrigin(&dlightmatrix, 0, 0, 30);
 		Matrix4x4_Scale(&dlightmatrix, dlightradius, 1);
+#else
+		xrs_ent_light_matrix(&dlightmatrix, &e->render.matrix, dlightradius);
+#endif
 		R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &dlightmatrix, dlightcolor, -1, NULL, true, 1, 0.25, 0, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 		r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
 	}
 	// do trail light
+#ifndef XRS_RUST
 	if (e->render.flags & RENDER_GLOWTRAIL)
 		trailtype = EFFECT_TR_GLOWTRAIL;
 	if (e->state_current.traileffectnum)
 		trailtype = (effectnameindex_t)e->state_current.traileffectnum;
+#endif
 	if (trailtype)
 		CL_ParticleTrail(trailtype, 1, origin, origin, vec3_origin, vec3_origin, NULL, e->state_current.glowcolor, true, false, NULL, NULL, 1);
 
@@ -2002,6 +2102,7 @@ static void CL_RelinkQWNails(void)
 	}
 }
 
+#ifndef XRS_RUST
 static void CL_LerpPlayer(float frac)
 {
 	int i;
@@ -2028,6 +2129,12 @@ static void CL_LerpPlayer(float frac)
 		}
 	}
 }
+#else
+static void CL_LerpPlayer(float frac)
+{
+	xrs_cl_lerp_player(&cl, frac, cls.demoplayback);
+}
+#endif
 
 void CSQC_RelinkAllEntities (int drawmask)
 {

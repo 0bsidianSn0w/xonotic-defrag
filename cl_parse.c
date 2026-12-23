@@ -1989,6 +1989,7 @@ void CL_ValidateState(entity_state_t *s)
 	}
 }
 
+#ifndef XRS_RUST
 void CL_MoveLerpEntityStates(entity_t *ent)
 {
 	float odelta[3], adelta[3];
@@ -2096,6 +2097,7 @@ void CL_MoveLerpEntityStates(entity_t *ent)
 		ent->render.framegroupblend[0].lerp = 0;
 	}
 }
+#endif
 
 /*
 ==================
