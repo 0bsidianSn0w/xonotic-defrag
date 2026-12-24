@@ -44,7 +44,121 @@ char		history_searchstring[MAX_INPUTLINE];
 qbool	history_matchfound = false;
 conbuffer_t history;
 
+signed char chat_mode; // 0 for say, 1 for say_team, -1 for command
+char chat_buffer[MAX_INPUTLINE];
+int chat_bufferpos = 0;
+
 extern cvar_t	con_textsize;
+
+#ifdef XRS_RUST
+// xonotic-rs: under XRS_RUST everything below except for the start and the end of the engine is Rust (crates/xrs/src/keys/).
+// The variables above are shared with it. Key_AddChar and Key_Parse_CommonKeys, which only this file used, don't exist.
+_Static_assert(MAX_KEYS == 0xAC00 && MAX_BINDMAPS == 8 && MAX_INPUTLINE == 16384 && HIST_MAXLINES == 4096 && CON_TEXTSIZE == 1048576 && TINYSTR_LEN == 4, "sizes (xrs keys.rs)");
+_Static_assert(sizeof(qbool) == 1 && sizeof(keydest_t) == 4 && sizeof(gamemode_t) == 4 && sizeof(fs_offset_t) == 8 && src_local == 1, "types (xrs keys/engine.rs)");
+_Static_assert(key_game == 0 && key_message == 1 && key_menu == 2 && key_menu_grabbed == 3 && key_console == 4 && key_void == 5 && KEY_CONSOLEACTIVE_USER == 1 && KEY_CONSOLEACTIVE_FORCED == 4, "keydest_t (xrs keys/event.rs)");
+_Static_assert(K_TAB == 9 && K_ENTER == 13 && K_ESCAPE == 27 && K_BACKSPACE == 127 && K_UPARROW == 128 && K_RIGHTARROW == 131 && K_ALT == 132 && K_CTRL == 133 && K_SHIFT == 134 && K_F1 == 135 && K_F12 == 146 && K_INS == 147 && K_DEL == 148 && K_PGDN == 149 && K_PGUP == 150 && K_HOME == 151 && K_END == 152, "keynum_t (xrs keys/names.rs)");
+_Static_assert(K_KP_0 == 157 && K_KP_9 == 166 && K_KP_PERIOD == 167 && K_KP_DIVIDE == 168 && K_KP_MINUS == 170 && K_KP_PLUS == 171 && K_KP_ENTER == 172 && K_MOUSE1 == 512 && K_MWHEELUP == 515 && K_MWHEELDOWN == 516 && K_JOY1 == 768 && K_JOY_RIGHT == 843 && K_MIDINOTE0 == 896, "keynum_t (xrs keys/names.rs)");
+
+void xrs_key_history_load(qfile_t *file);
+void xrs_key_history_save(qfile_t *file);
+int xrs_key_clear_line(qbool is_console);
+int xrs_key_from_string(const char *str);
+const char *xrs_key_to_string(int keynum, char *buf, size_t size);
+qbool xrs_key_set_binding(int keynum, int bindmap, const char *binding);
+const char *xrs_key_get_bind(int key, int bindmap);
+void xrs_key_find(const char *command, int *keys, int numkeys, int bindmap);
+void xrs_key_get_bindmap(int *fg, int *bg);
+qbool xrs_key_set_bindmap(int fg, int bg);
+void xrs_key_write_bindings(qfile_t *f);
+void xrs_key_events_block(void);
+void xrs_key_events_unblock(void);
+void xrs_key_event(int key, int ascii, qbool down);
+void xrs_key_release_all(void);
+void xrs_key_in_bind_f(cmd_state_t *cmd);
+void xrs_key_in_unbind_f(cmd_state_t *cmd);
+void xrs_key_in_bindlist_f(cmd_state_t *cmd);
+void xrs_key_in_bindmap_f(cmd_state_t *cmd);
+void xrs_key_bind_f(cmd_state_t *cmd);
+void xrs_key_unbind_f(cmd_state_t *cmd);
+void xrs_key_bindlist_f(cmd_state_t *cmd);
+void xrs_key_unbindall_f(cmd_state_t *cmd);
+void xrs_key_history_f(cmd_state_t *cmd);
+
+// called by the Rust
+char *xrs_keys_alloc(size_t size);
+void xrs_keys_free(char *data);
+void xrs_keys_menu_event(int key, int ascii, qbool down);
+void xrs_keys_menu_toggle(void);
+void xrs_keys_show_command(void);
+const char *xrs_keys_cvar_string(const char *name);
+void xrs_keys_reset_textsize(void);
+
+char *xrs_keys_alloc(size_t size)
+{
+	return (char *)Z_Malloc(size);
+}
+
+void xrs_keys_free(char *data)
+{
+	Z_Free(data);
+}
+
+void xrs_keys_menu_event(int key, int ascii, qbool down)
+{
+#ifdef CONFIG_MENU
+	MR_KeyEvent(key, ascii, down);
+#endif
+}
+
+void xrs_keys_menu_toggle(void)
+{
+#ifdef CONFIG_MENU
+	MR_ToggleMenu(1);
+#endif
+}
+
+void xrs_keys_show_command(void)
+{
+	if (cls.state == ca_disconnected)
+		CL_UpdateScreen();
+}
+
+const char *xrs_keys_cvar_string(const char *name)
+{
+	return Cvar_VariableString(&cvars_all, name, CF_CLIENT | CF_SERVER);
+}
+
+void xrs_keys_reset_textsize(void)
+{
+	Cvar_SetValueQuick(&con_textsize, atoi(Cvar_VariableDefString(&cvars_all, "con_textsize", CF_CLIENT | CF_SERVER)));
+}
+
+int Key_ClearEditLine(qbool is_console) { return xrs_key_clear_line(is_console); }
+int Key_StringToKeynum(const char *str) { return xrs_key_from_string(str); }
+const char *Key_KeynumToString(int keynum, char *tinystr, size_t tinystrlength) { return xrs_key_to_string(keynum, tinystr, tinystrlength); }
+qbool Key_SetBinding(int keynum, int bindmap, const char *binding) { return xrs_key_set_binding(keynum, bindmap, binding); }
+const char *Key_GetBind(int key, int bindmap) { return xrs_key_get_bind(key, bindmap); }
+void Key_FindKeysForCommand(const char *command, int *keys, int numkeys, int bindmap) { xrs_key_find(command, keys, numkeys, bindmap); }
+void Key_GetBindMap(int *fg, int *bg) { xrs_key_get_bindmap(fg, bg); }
+qbool Key_SetBindMap(int fg, int bg) { return xrs_key_set_bindmap(fg, bg); }
+void Key_WriteBindings(qfile_t *f) { xrs_key_write_bindings(f); }
+void Key_EventQueue_Block(void) { xrs_key_events_block(); }
+void Key_EventQueue_Unblock(void) { xrs_key_events_unblock(); }
+void Key_Event(int key, int ascii, qbool down) { xrs_key_event(key, ascii, down); }
+void Key_ReleaseAll(void) { xrs_key_release_all(); }
+void Key_ReleaseAll_f(cmd_state_t *cmd) { xrs_key_release_all(); }
+
+// the commands Key_Init registers
+#define Key_In_Bind_f xrs_key_in_bind_f
+#define Key_In_Unbind_f xrs_key_in_unbind_f
+#define Key_In_BindList_f xrs_key_in_bindlist_f
+#define Key_In_Bindmap_f xrs_key_in_bindmap_f
+#define Key_Bind_f xrs_key_bind_f
+#define Key_Unbind_f xrs_key_unbind_f
+#define Key_BindList_f xrs_key_bindlist_f
+#define Key_Unbindall_f xrs_key_unbindall_f
+#define Key_History_f xrs_key_history_f
+#endif // XRS_RUST
 
 
 static void Key_History_Init(void)
@@ -57,6 +171,7 @@ static void Key_History_Init(void)
 	historyfile = FS_OpenRealFile("darkplaces_history.txt", "rb", false); // rb to handle unix line endings on windows too
 	if(historyfile)
 	{
+#ifndef XRS_RUST
 		char buf[MAX_INPUTLINE];
 		int bufpos;
 		int c;
@@ -82,6 +197,9 @@ static void Key_History_Init(void)
 					buf[bufpos++] = c;
 			}
 		}
+#else
+		xrs_key_history_load(historyfile);
+#endif
 
 		FS_Close(historyfile);
 	}
@@ -97,11 +215,13 @@ static void Key_History_Shutdown(void)
 	qfile_t *historyfile = FS_OpenRealFile("darkplaces_history.txt", "w", false);
 	if(historyfile)
 	{
-		int i;
-
 		Con_Print("Saving command history to darkplaces_history.txt ...\n");
-		for(i = 0; i < CONBUFFER_LINES_COUNT(&history); ++i)
+#ifndef XRS_RUST
+		for(int i = 0; i < CONBUFFER_LINES_COUNT(&history); ++i)
 			FS_Printf(historyfile, "%s\n", ConBuffer_GetLine(&history, i));
+#else
+		xrs_key_history_save(historyfile);
+#endif
 		FS_Close(historyfile);
 	}
 	else
@@ -111,6 +231,7 @@ static void Key_History_Shutdown(void)
 	ConBuffer_Shutdown(&history);
 }
 
+#ifndef XRS_RUST
 static void Key_History_Push(void)
 {
 	if(key_line[1]) // empty?
@@ -695,10 +816,6 @@ int Key_ClearEditLine(qbool is_console)
 Interactive line editing and console scrollback
 ====================
 */
-
-signed char chat_mode; // 0 for say, 1 for say_team, -1 for command
-char chat_buffer[MAX_INPUTLINE];
-int chat_bufferpos = 0;
 
 int Key_AddChar(int unicode, qbool is_console)
 {
@@ -1704,7 +1821,7 @@ Key_WriteBindings (qfile_t *f)
 		}
 	}
 }
-
+#endif // XRS_RUST
 
 void
 Key_Init (void)
@@ -1737,6 +1854,7 @@ Key_Shutdown (void)
 	Key_History_Shutdown();
 }
 
+#ifndef XRS_RUST
 const char *Key_GetBind (int key, int bindmap)
 {
 	const char *bind;
@@ -2089,3 +2207,4 @@ void Key_ReleaseAll_f(cmd_state_t *cmd)
 {
 	Key_ReleaseAll();
 }
+#endif // XRS_RUST
