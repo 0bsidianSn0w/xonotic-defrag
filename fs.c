@@ -444,7 +444,10 @@ const char *const fs_checkgamedir_missing = "missing";
 char fs_userdir[MAX_OSPATH];
 char fs_gamedir[MAX_OSPATH];
 char fs_basedir[MAX_OSPATH];
-static pack_t *fs_selfpack = NULL;
+#ifndef XRS_RUST
+static
+#endif
+pack_t *fs_selfpack = NULL;
 
 // list of active game directories
 int fs_numgamedirs = 0;
@@ -630,8 +633,8 @@ qbool FS_HasZlib(void)
 }
 
 #ifdef XRS_RUST
-// xonotic-rs: loading archives, finding and searching files, reading and the path functions are in
-// crates/xrs/src/fsys/ (same results); the C they replace stays below as the fallback and as the reference for its tests.
+// xonotic-rs: most of this file is in crates/xrs/src/fsys/ (same results); the C it replaces stays below as the fallback
+// and as the reference for its tests. What only wraps system calls or starts the file system is still used.
 #ifdef WIN32
 _Static_assert(MAX_OSPATH == 260, "fsys/types.rs MAX_OSPATH");
 #elif defined(__linux__)
@@ -657,8 +660,12 @@ XRS_FS_CHECK(sizeof(qfile_t) == 2128 && offsetof(qfile_t, flags) == 0 && offseto
 	&& offsetof(qfile_t, position) == 16 && offsetof(qfile_t, offset) == 24 && offsetof(qfile_t, ungetc) == 32 && offsetof(qfile_t, buff_ind) == 40
 	&& offsetof(qfile_t, buff_len) == 48 && offsetof(qfile_t, buff) == 56 && offsetof(qfile_t, ztk) == 2104 && offsetof(qfile_t, data) == 2112
 	&& offsetof(qfile_t, filename) == 2120);
+XRS_FS_CHECK(sizeof(gamedir_t) == MAX_OSPATH + 8192 && offsetof(gamedir_t, description) == MAX_OSPATH);
 XRS_FS_CHECK(sizeof(fssearch_t) == 24 && offsetof(fssearch_t, filenames) == 8 && offsetof(fssearch_t, filenamesbuffer) == 16);
 _Static_assert(PACKFILE_FLAG_TRUEOFFS == 1 && PACKFILE_FLAG_DEFLATED == 2 && PACKFILE_FLAG_SYMLINK == 4 && QFILE_FLAG_DEFLATED == 2 && QFILE_FLAG_DATA == 4
+	&& QFILE_FLAG_PACKED == 1 && QFILE_FLAG_REMOVE == 8 && Z_STREAM_ERROR == -2 && Z_DATA_ERROR == -3 && Z_MEM_ERROR == -4 && Z_BUF_ERROR == -5
+	&& FS_FILETYPE_NONE == 0 && FS_FILETYPE_FILE == 1 && FS_FILETYPE_DIRECTORY == 2 && MAX_GAMEDIRS == 17
+	&& GAMEDIRS_ALLGOOD == -1 && GAMEDIRS_FAILURE == 0 && GAMEDIRS_SUCCESS == 1
 	&& EOF == -1 && SEEK_SET == 0 && SEEK_CUR == 1 && SEEK_END == 2 && Z_OK == 0 && Z_STREAM_END == 1, "fsys/types.rs constants");
 
 pack_t *xrs_fs_loadpk3(const char *packfile, int fd, qbool silent);
@@ -675,6 +682,33 @@ const char *xrs_fs_fileextension(const char *in);
 const char *xrs_fs_filewithoutpath(const char *in);
 void xrs_fs_stripextension(const char *in, char *out, size_t size_out);
 qbool xrs_fs_hasextension(const char *path);
+void xrs_fs_sanitizepath(char *path);
+void xrs_fs_createpath(char *path);
+qbool xrs_fs_addpack(const char *pakfile, qbool *already_loaded, qbool keep_plain_dirs, qbool dlcache);
+void xrs_fs_addgamehierarchy(const char *dir);
+void xrs_fs_addselfpack(void);
+void xrs_fs_clearsearchpath(void);
+void xrs_fs_unloaddlcache(void);
+int xrs_fs_setgamedirs(int numgamedirs, const char *const *gamedirs, qbool failmissing, qbool abortonfail);
+const char *xrs_fs_checkgamedir(const char *gamedir);
+void xrs_fs_listgamedirs(void);
+qfile_t *xrs_fs_sysopen(const char *filepath, const char *mode, qbool nonblocking);
+qfile_t *xrs_fs_openrealfile(const char *filepath, const char *mode, qbool quiet);
+qfile_t *xrs_fs_openvirtualfile(const char *filepath, qbool quiet);
+qfile_t *xrs_fs_filefromdata(const unsigned char *data, size_t size);
+int xrs_fs_close(qfile_t *file);
+fs_offset_t xrs_fs_write(qfile_t *file, const void *data, size_t datasize);
+unsigned char *xrs_fs_loadfile(const char *path, void *pool, qbool quiet, fs_offset_t *filesizepointer);
+unsigned char *xrs_fs_sysloadfile(const char *path, void *pool, qbool quiet, fs_offset_t *filesizepointer);
+qbool xrs_fs_writefileinblocks(const char *filename, const void *const *data, const fs_offset_t *len, size_t count);
+int xrs_fs_filetype(const char *filename);
+const char *xrs_fs_whichpack(const char *filename);
+int xrs_fs_crcfile(const char *filename, size_t *filesizepointer, void *temppool);
+unsigned char *xrs_fs_deflate(const unsigned char *data, size_t size, size_t *deflated_size, int level, void *pool);
+unsigned char *xrs_fs_inflatedata(const unsigned char *data, size_t size, size_t *inflated_size, void *pool);
+void xrs_fs_path_f(void);
+void xrs_fs_list_f(const cmd_state_t *cmd, qbool oneperline);
+void xrs_fs_which_f(const cmd_state_t *cmd);
 
 // what the Rust calls back
 fs_offset_t xrs_fs_fd_seek(int fd, fs_offset_t offset, int whence);
@@ -982,6 +1016,7 @@ static pack_t *FS_LoadPackPK3FromFD (const char *packfile, filedesc_t packhandle
 #endif // XRS_RUST
 
 static filedesc_t FS_SysOpenFiledesc(const char *filepath, const char *mode, qbool nonblocking);
+#ifndef XRS_RUST
 static pack_t *FS_LoadPackPK3 (const char *packfile)
 {
 	filedesc_t packhandle;
@@ -990,6 +1025,7 @@ static pack_t *FS_LoadPackPK3 (const char *packfile)
 		return NULL;
 	return FS_LoadPackPK3FromFD(packfile, packhandle, false);
 }
+#endif // XRS_RUST
 
 
 /*
@@ -1027,11 +1063,6 @@ static qbool PK3_GetTrueFileOffset (packfile_t *pfile, pack_t *pack)
 
 	pfile->flags |= PACKFILE_FLAG_TRUEOFFS;
 	return true;
-}
-#else
-static qbool PK3_GetTrueFileOffset (packfile_t *pfile, pack_t *pack)
-{
-	return xrs_fs_truefileoffset (pfile, pack);
 }
 #endif // XRS_RUST
 
@@ -1128,6 +1159,7 @@ FS_CreatePath
 Only used for FS_OpenRealFile.
 ============
 */
+#ifndef XRS_RUST
 void FS_CreatePath (char *path)
 {
 	char *ofs, save;
@@ -1144,6 +1176,12 @@ void FS_CreatePath (char *path)
 		}
 	}
 }
+#else
+void FS_CreatePath (char *path)
+{
+	xrs_fs_createpath (path);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -1152,6 +1190,7 @@ FS_Path_f
 
 ============
 */
+#ifndef XRS_RUST
 static void FS_Path_f(cmd_state_t *cmd)
 {
 	searchpath_t *s;
@@ -1170,6 +1209,12 @@ static void FS_Path_f(cmd_state_t *cmd)
 			Con_Printf("%s\n", s->filename);
 	}
 }
+#else
+static void FS_Path_f(cmd_state_t *cmd)
+{
+	xrs_fs_path_f ();
+}
+#endif // XRS_RUST
 
 
 /*
@@ -1258,20 +1303,6 @@ static pack_t *FS_LoadPackPAK (const char *packfile)
 	Con_DPrintf("Added packfile %s (%i files)\n", packfile, numpackfiles);
 	return pack;
 }
-#else
-static pack_t *FS_LoadPackPAK (const char *packfile)
-{
-	filedesc_t packhandle;
-	pack_t *pack;
-
-	packhandle = FS_SysOpenFiledesc(packfile, "rb", false);
-	if (!FILEDESC_ISVALID(packhandle))
-		return NULL;
-	pack = xrs_fs_loadpak (packfile, packhandle);
-	if (!pack)
-		FILEDESC_CLOSE(packhandle);
-	return pack;
-}
 #endif // XRS_RUST
 
 /*
@@ -1281,6 +1312,7 @@ FS_LoadPackVirtual
 Create a package entry associated with a directory file
 ====================
 */
+#ifndef XRS_RUST
 static pack_t *FS_LoadPackVirtual (const char *dirname)
 {
 	pack_t *pack;
@@ -1294,6 +1326,7 @@ static pack_t *FS_LoadPackVirtual (const char *dirname)
 	Con_DPrintf("Added packfile %s (virtual pack)\n", dirname);
 	return pack;
 }
+#endif // XRS_RUST
 
 /*
 ================
@@ -1310,6 +1343,7 @@ FS_AddPack_Fullpath
  * plain directories.
  *
  */
+#ifndef XRS_RUST
 static qbool FS_AddPack_Fullpath(const char *pakfile, const char *shortname, qbool *already_loaded, qbool keep_plain_dirs, qbool dlcache)
 {
 	searchpath_t *search;
@@ -1409,6 +1443,7 @@ static qbool FS_AddPack_Fullpath(const char *pakfile, const char *shortname, qbo
 		return false;
 	}
 }
+#endif // XRS_RUST
 
 
 /*
@@ -1425,6 +1460,7 @@ FS_AddPack
  * If keep_plain_dirs is set, the pack will be added AFTER the first sequence of
  * plain directories.
  */
+#ifndef XRS_RUST
 qbool FS_AddPack(const char *pakfile, qbool *already_loaded, qbool keep_plain_dirs, qbool dlcache)
 {
 	char fullpath[MAX_OSPATH];
@@ -1446,6 +1482,12 @@ qbool FS_AddPack(const char *pakfile, qbool *already_loaded, qbool keep_plain_di
 
 	return FS_AddPack_Fullpath(fullpath, pakfile, already_loaded, keep_plain_dirs, dlcache);
 }
+#else
+qbool FS_AddPack(const char *pakfile, qbool *already_loaded, qbool keep_plain_dirs, qbool dlcache)
+{
+	return xrs_fs_addpack (pakfile, already_loaded, keep_plain_dirs, dlcache);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -1456,6 +1498,7 @@ Sets fs_gamedir, adds the directory to the head of the path,
 then loads and adds pak1.pak pak2.pak ...
 ================
 */
+#ifndef XRS_RUST
 static void FS_AddGameDirectory (const char *dir)
 {
 	int i;
@@ -1496,6 +1539,7 @@ static void FS_AddGameDirectory (const char *dir)
 	search->next = fs_searchpaths;
 	fs_searchpaths = search;
 }
+#endif // XRS_RUST
 
 
 /*
@@ -1503,6 +1547,7 @@ static void FS_AddGameDirectory (const char *dir)
 FS_AddGameHierarchy
 ================
 */
+#ifndef XRS_RUST
 static void FS_AddGameHierarchy (const char *dir)
 {
 	char vabuf[1024];
@@ -1512,6 +1557,12 @@ static void FS_AddGameHierarchy (const char *dir)
 	if (*fs_userdir)
 		FS_AddGameDirectory(va(vabuf, sizeof(vabuf), "%s%s/", fs_userdir, dir));
 }
+#else
+static void FS_AddGameHierarchy (const char *dir)
+{
+	xrs_fs_addgamehierarchy (dir);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -1581,6 +1632,7 @@ const char *FS_FileWithoutPath (const char *in)
 FS_ClearSearchPath
 ================
 */
+#ifndef XRS_RUST
 static void FS_ClearSearchPath (void)
 {
 	// unload all packs and directory information, close all pack files
@@ -1605,6 +1657,12 @@ static void FS_ClearSearchPath (void)
 		Mem_Free(search);
 	}
 }
+#else
+static void FS_ClearSearchPath (void)
+{
+	xrs_fs_clearsearchpath ();
+}
+#endif // XRS_RUST
 
 /*
 ================
@@ -1615,6 +1673,7 @@ so we don't need to use a full FS_Rescan() to prevent
 content from the previous server and/or map from interfering with the next
 ================
 */
+#ifndef XRS_RUST
 void FS_UnloadPacks_dlcache(void)
 {
 	searchpath_t *search = fs_searchpaths, *searchprev = fs_searchpaths, *searchnext;
@@ -1648,7 +1707,14 @@ void FS_UnloadPacks_dlcache(void)
 		search = searchnext;
 	}
 }
+#else
+void FS_UnloadPacks_dlcache(void)
+{
+	xrs_fs_unloaddlcache ();
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 static void FS_AddSelfPack(void)
 {
 	if(fs_selfpack)
@@ -1660,6 +1726,12 @@ static void FS_AddSelfPack(void)
 		fs_searchpaths = search;
 	}
 }
+#else
+static void FS_AddSelfPack(void)
+{
+	xrs_fs_addselfpack ();
+}
+#endif // XRS_RUST
 
 
 /*
@@ -1763,6 +1835,7 @@ static void FS_Rescan_f(cmd_state_t *cmd)
 FS_AddGameDirs
 ================
 */
+#ifndef XRS_RUST
 addgamedirs_t FS_SetGameDirs(int numgamedirs, const char *gamedirs[], qbool failmissing, qbool abortonfail)
 {
 	int i, j, k;
@@ -1848,6 +1921,12 @@ addgamedirs_t FS_SetGameDirs(int numgamedirs, const char *gamedirs[], qbool fail
 
 	return GAMEDIRS_SUCCESS;
 }
+#else
+addgamedirs_t FS_SetGameDirs(int numgamedirs, const char *gamedirs[], qbool failmissing, qbool abortonfail)
+{
+	return (addgamedirs_t)xrs_fs_setgamedirs (numgamedirs, gamedirs, failmissing, abortonfail);
+}
+#endif // XRS_RUST
 
 qbool FS_ChangeGameDirs(int numgamedirs, const char *gamedirs[], qbool failmissing)
 {
@@ -1916,6 +1995,7 @@ static void FS_GameDir_f(cmd_state_t *cmd)
 	FS_ChangeGameDirs(numgamedirs, gamedirs, true);
 }
 
+#ifndef XRS_RUST
 static const char *FS_SysCheckGameDir(const char *gamedir, char *buf, size_t buflength)
 {
 	qbool success;
@@ -1948,12 +2028,14 @@ static const char *FS_SysCheckGameDir(const char *gamedir, char *buf, size_t buf
 
 	return NULL;
 }
+#endif // XRS_RUST
 
 /*
 ================
 FS_CheckGameDir
 ================
 */
+#ifndef XRS_RUST
 const char *FS_CheckGameDir(const char *gamedir)
 {
 	const char *ret;
@@ -1983,7 +2065,14 @@ const char *FS_CheckGameDir(const char *gamedir)
 
 	return fs_checkgamedir_missing;
 }
+#else
+const char *FS_CheckGameDir(const char *gamedir)
+{
+	return xrs_fs_checkgamedir (gamedir);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 static void FS_ListGameDirs(void)
 {
 	stringlist_t list, list2;
@@ -2033,6 +2122,12 @@ static void FS_ListGameDirs(void)
 		++fs_all_gamedirs_count;
 	}
 }
+#else
+static void FS_ListGameDirs(void)
+{
+	xrs_fs_listgamedirs ();
+}
+#endif // XRS_RUST
 
 /*
 #ifdef WIN32
@@ -2614,6 +2709,7 @@ FS_SysOpen
 Internal function used to create a qfile_t and open the relevant non-packed file on disk
 ====================
 */
+#ifndef XRS_RUST
 qfile_t* FS_SysOpen (const char* filepath, const char* mode, qbool nonblocking)
 {
 	qfile_t* file;
@@ -2639,6 +2735,12 @@ qfile_t* FS_SysOpen (const char* filepath, const char* mode, qbool nonblocking)
 
 	return file;
 }
+#else
+qfile_t* FS_SysOpen (const char* filepath, const char* mode, qbool nonblocking)
+{
+	return xrs_fs_sysopen (filepath, mode, nonblocking);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -2648,6 +2750,7 @@ FS_OpenPackedFile
 Open a packed file using its package file descriptor
 ===========
 */
+#ifndef XRS_RUST
 static qfile_t *FS_OpenPackedFile (pack_t* pack, int pack_ind)
 {
 	packfile_t *pfile;
@@ -2738,6 +2841,7 @@ static qfile_t *FS_OpenPackedFile (pack_t* pack, int pack_ind)
 
 	return file;
 }
+#endif // XRS_RUST
 
 /*
 ====================
@@ -2811,12 +2915,19 @@ Sanitize path (replace non-portable characters
 with portable ones in-place, etc)
 ====================
 */
+#ifndef XRS_RUST
 void FS_SanitizePath(char *path)
 {
 	for (; *path; path++)
 		if (*path == '\\')
 			*path = '/';
 }
+#else
+void FS_SanitizePath(char *path)
+{
+	xrs_fs_sanitizepath (path);
+}
+#endif // XRS_RUST
 
 /*
 ====================
@@ -2931,6 +3042,7 @@ FS_OpenReadFile
 Look for a file in the search paths and open it in read-only mode
 ===========
 */
+#ifndef XRS_RUST
 static qfile_t *FS_OpenReadFile (const char *filename, qbool quiet, qbool nonblocking, int symlinkLevels)
 {
 	searchpath_t *search;
@@ -3028,6 +3140,7 @@ static qfile_t *FS_OpenReadFile (const char *filename, qbool quiet, qbool nonblo
 
 	return FS_OpenPackedFile (search->pack, pack_ind);
 }
+#endif // XRS_RUST
 
 
 /*
@@ -3046,6 +3159,7 @@ Open a file in the userpath. The syntax is the same as fopen
 Used for savegame scanning in menu, and all file writing.
 ====================
 */
+#ifndef XRS_RUST
 qfile_t* FS_OpenRealFile (const char* filepath, const char* mode, qbool quiet)
 {
 	char real_path [MAX_OSPATH];
@@ -3064,6 +3178,12 @@ qfile_t* FS_OpenRealFile (const char* filepath, const char* mode, qbool quiet)
 		FS_CreatePath (real_path);
 	return FS_SysOpen (real_path, mode, false);
 }
+#else
+qfile_t* FS_OpenRealFile (const char* filepath, const char* mode, qbool quiet)
+{
+	return xrs_fs_openrealfile (filepath, mode, quiet);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3073,6 +3193,7 @@ FS_OpenVirtualFile
 Open a file. The syntax is the same as fopen
 ====================
 */
+#ifndef XRS_RUST
 qfile_t* FS_OpenVirtualFile (const char* filepath, qbool quiet)
 {
 	qfile_t *result = NULL;
@@ -3087,6 +3208,12 @@ qfile_t* FS_OpenVirtualFile (const char* filepath, qbool quiet)
 	if (fs_mutex) Thread_UnlockMutex(fs_mutex);
 	return result;
 }
+#else
+qfile_t* FS_OpenVirtualFile (const char* filepath, qbool quiet)
+{
+	return xrs_fs_openvirtualfile (filepath, quiet);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3096,6 +3223,7 @@ FS_FileFromData
 Open a file. The syntax is the same as fopen
 ====================
 */
+#ifndef XRS_RUST
 qfile_t* FS_FileFromData (const unsigned char *data, const size_t size, qbool quiet)
 {
 	qfile_t* file;
@@ -3107,6 +3235,12 @@ qfile_t* FS_FileFromData (const unsigned char *data, const size_t size, qbool qu
 	file->data = data;
 	return file;
 }
+#else
+qfile_t* FS_FileFromData (const unsigned char *data, const size_t size, qbool quiet)
+{
+	return xrs_fs_filefromdata (data, size);
+}
+#endif // XRS_RUST
 
 /*
 ====================
@@ -3115,6 +3249,7 @@ FS_Close
 Close a file
 ====================
 */
+#ifndef XRS_RUST
 int FS_Close (qfile_t* file)
 {
 	if(file->flags & QFILE_FLAG_DATA)
@@ -3151,6 +3286,12 @@ int FS_Close (qfile_t* file)
 	Mem_Free (file);
 	return 0;
 }
+#else
+int FS_Close (qfile_t* file)
+{
+	return xrs_fs_close (file);
+}
+#endif // XRS_RUST
 
 void FS_RemoveOnClose(qfile_t* file)
 {
@@ -3164,6 +3305,7 @@ FS_Write
 Write "datasize" bytes into a file
 ====================
 */
+#ifndef XRS_RUST
 fs_offset_t FS_Write (qfile_t* file, const void* data, size_t datasize)
 {
 	fs_offset_t written = 0;
@@ -3202,6 +3344,12 @@ fs_offset_t FS_Write (qfile_t* file, const void* data, size_t datasize)
 	// note that this will never be less than 0 even if the write failed
 	return written;
 }
+#else
+fs_offset_t FS_Write (qfile_t* file, const void* data, size_t datasize)
+{
+	return xrs_fs_write (file, data, datasize);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3669,6 +3817,7 @@ Loads full content of a qfile_t and closes it.
 Always appends a 0 byte.
 ============
 */
+#ifndef XRS_RUST
 static unsigned char *FS_LoadAndCloseQFile (qfile_t *file, const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer)
 {
 	unsigned char *buf = NULL;
@@ -3696,6 +3845,7 @@ static unsigned char *FS_LoadAndCloseQFile (qfile_t *file, const char *path, mem
 		*filesizepointer = filesize;
 	return buf;
 }
+#endif // XRS_RUST
 
 
 /*
@@ -3706,11 +3856,18 @@ Filename are relative to the quake directory.
 Always appends a 0 byte.
 ============
 */
+#ifndef XRS_RUST
 unsigned char *FS_LoadFile (const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer)
 {
 	qfile_t *file = FS_OpenVirtualFile(path, quiet);
 	return FS_LoadAndCloseQFile(file, path, pool, quiet, filesizepointer);
 }
+#else
+unsigned char *FS_LoadFile (const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer)
+{
+	return xrs_fs_loadfile (path, pool, quiet, filesizepointer);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3721,11 +3878,18 @@ Filename are OS paths.
 Always appends a 0 byte.
 ============
 */
+#ifndef XRS_RUST
 unsigned char *FS_SysLoadFile (const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer)
 {
 	qfile_t *file = FS_SysOpen(path, "rb", false);
 	return FS_LoadAndCloseQFile(file, path, pool, quiet, filesizepointer);
 }
+#else
+unsigned char *FS_SysLoadFile (const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer)
+{
+	return xrs_fs_sysloadfile (path, pool, quiet, filesizepointer);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -3735,6 +3899,7 @@ FS_WriteFile
 The filename will be prefixed by the current game directory
 ============
 */
+#ifndef XRS_RUST
 qbool FS_WriteFileInBlocks (const char *filename, const void *const *data, const fs_offset_t *len, size_t count)
 {
 	qfile_t *file;
@@ -3757,6 +3922,12 @@ qbool FS_WriteFileInBlocks (const char *filename, const void *const *data, const
 	FS_Close (file);
 	return true;
 }
+#else
+qbool FS_WriteFileInBlocks (const char *filename, const void *const *data, const fs_offset_t *len, size_t count)
+{
+	return xrs_fs_writefileinblocks (filename, data, len, count);
+}
+#endif // XRS_RUST
 
 qbool FS_WriteFile (const char *filename, const void *data, fs_offset_t len)
 {
@@ -3848,6 +4019,7 @@ FS_FileType
 Look for a file in the packages and in the filesystem
 ==================
 */
+#ifndef XRS_RUST
 int FS_FileType (const char *filename)
 {
 	searchpath_t *search;
@@ -3863,6 +4035,12 @@ int FS_FileType (const char *filename)
 	dpsnprintf(fullpath, sizeof(fullpath), "%s%s", search->filename, filename);
 	return FS_SysFileType(fullpath);
 }
+#else
+int FS_FileType (const char *filename)
+{
+	return xrs_fs_filetype (filename);
+}
+#endif // XRS_RUST
 
 
 /*
@@ -4157,6 +4335,7 @@ void FS_FreeSearch(fssearch_t *search)
 }
 
 extern int con_linewidth;
+#ifndef XRS_RUST
 static int FS_ListDirectory(const char *pattern, int oneperline)
 {
 	int numfiles;
@@ -4240,17 +4419,33 @@ static void FS_ListDirectoryCmd (cmd_state_t *cmd, const char* cmdname, int onep
 	if (!FS_ListDirectory(pattern, oneperline))
 		Con_Print("No files found.\n");
 }
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void FS_Dir_f(cmd_state_t *cmd)
 {
 	FS_ListDirectoryCmd(cmd, "dir", true);
 }
+#else
+void FS_Dir_f(cmd_state_t *cmd)
+{
+	xrs_fs_list_f (cmd, true);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void FS_Ls_f(cmd_state_t *cmd)
 {
 	FS_ListDirectoryCmd(cmd, "ls", false);
 }
+#else
+void FS_Ls_f(cmd_state_t *cmd)
+{
+	xrs_fs_list_f (cmd, false);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void FS_Which_f(cmd_state_t *cmd)
 {
 	const char *filename;
@@ -4277,8 +4472,15 @@ void FS_Which_f(cmd_state_t *cmd)
 	else
 		Con_Printf("%s is file %s%s\n", filename, sp->filename, filename);
 }
+#else
+void FS_Which_f(cmd_state_t *cmd)
+{
+	xrs_fs_which_f (cmd);
+}
+#endif // XRS_RUST
 
 
+#ifndef XRS_RUST
 const char *FS_WhichPack(const char *filename)
 {
 	int index;
@@ -4290,6 +4492,12 @@ const char *FS_WhichPack(const char *filename)
 	else
 		return 0;
 }
+#else
+const char *FS_WhichPack(const char *filename)
+{
+	return xrs_fs_whichpack (filename);
+}
+#endif // XRS_RUST
 
 /*
 ====================
@@ -4358,6 +4566,7 @@ qbool FS_IsRegisteredQuakePack(const char *name)
 }
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 int FS_CRCFile(const char *filename, size_t *filesizepointer)
 {
 	int crc = -1;
@@ -4377,7 +4586,14 @@ int FS_CRCFile(const char *filename, size_t *filesizepointer)
 	}
 	return crc;
 }
+#else
+int FS_CRCFile(const char *filename, size_t *filesizepointer)
+{
+	return xrs_fs_crcfile (filename, filesizepointer, tempmempool);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 unsigned char *FS_Deflate(const unsigned char *data, size_t size, size_t *deflated_size, int level, mempool_t *mempool)
 {
 	z_stream strm;
@@ -4455,7 +4671,14 @@ unsigned char *FS_Deflate(const unsigned char *data, size_t size, size_t *deflat
 
 	return out;
 }
+#else
+unsigned char *FS_Deflate(const unsigned char *data, size_t size, size_t *deflated_size, int level, mempool_t *mempool)
+{
+	return xrs_fs_deflate (data, size, deflated_size, level, mempool);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 static void AssertBufsize(sizebuf_t *buf, int length)
 {
 	if(buf->cursize + length > buf->maxsize)
@@ -4472,7 +4695,9 @@ static void AssertBufsize(sizebuf_t *buf, int length)
 		}
 	}
 }
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 unsigned char *FS_Inflate(const unsigned char *data, size_t size, size_t *inflated_size, mempool_t *mempool)
 {
 	int ret;
@@ -4566,3 +4791,92 @@ unsigned char *FS_Inflate(const unsigned char *data, size_t size, size_t *inflat
 
 	return out;
 }
+#else
+unsigned char *FS_Inflate(const unsigned char *data, size_t size, size_t *inflated_size, mempool_t *mempool)
+{
+	return xrs_fs_inflatedata (data, size, inflated_size, mempool);
+}
+#endif // XRS_RUST
+
+#ifdef XRS_RUST
+// what the Rust in crates/xrs/src/fsys/ calls back, besides the functions near the top of this file
+int xrs_fs_fd_open(const char *filepath, const char *mode, qbool nonblocking);
+int xrs_fs_fd_close(int fd);
+int xrs_fs_fd_dup(const char *filename, int fd);
+fs_offset_t xrs_fs_fd_write(int fd, const void *data, size_t length);
+void xrs_fs_mkdir(const char *path);
+void xrs_fs_lock(qbool lock);
+qbool xrs_fs_zlib_ready(void);
+int xrs_fs_inflateinit(z_stream *stream);
+int xrs_fs_inflateend(z_stream *stream);
+int xrs_fs_inflatestream(z_stream *stream);
+int xrs_fs_deflateinit(z_stream *stream, int level);
+int xrs_fs_deflatestream(z_stream *stream);
+int xrs_fs_deflateend(z_stream *stream);
+void *xrs_fs_poolalloc(void *pool, size_t size);
+int xrs_fs_fd_open(const char *filepath, const char *mode, qbool nonblocking)
+{
+	return FS_SysOpenFiledesc (filepath, mode, nonblocking);
+}
+int xrs_fs_fd_close(int fd)
+{
+	return FILEDESC_CLOSE (fd);
+}
+int xrs_fs_fd_dup(const char *filename, int fd)
+{
+	return FILEDESC_DUP (filename, fd);
+}
+fs_offset_t xrs_fs_fd_write(int fd, const void *data, size_t length)
+{
+	return FILEDESC_WRITE (fd, data, length);
+}
+void xrs_fs_mkdir(const char *path)
+{
+	FS_mkdir (path);
+}
+void xrs_fs_lock(qbool lock)
+{
+	if (!fs_mutex)
+		return;
+	if (lock)
+		Thread_LockMutex(fs_mutex);
+	else
+		Thread_UnlockMutex(fs_mutex);
+}
+qbool xrs_fs_zlib_ready(void)
+{
+#ifdef LINK_TO_ZLIB
+	return true;
+#else
+	return zlib_dll != NULL;
+#endif
+}
+int xrs_fs_inflateinit(z_stream *stream)
+{
+	return qz_inflateInit2 (stream, -MAX_WBITS);
+}
+int xrs_fs_inflateend(z_stream *stream)
+{
+	return qz_inflateEnd (stream);
+}
+int xrs_fs_inflatestream(z_stream *stream)
+{
+	return qz_inflate (stream, Z_NO_FLUSH);
+}
+int xrs_fs_deflateinit(z_stream *stream, int level)
+{
+	return qz_deflateInit2 (stream, level, Z_DEFLATED, -MAX_WBITS, Z_MEMLEVEL_DEFAULT, Z_BINARY);
+}
+int xrs_fs_deflatestream(z_stream *stream)
+{
+	return qz_deflate (stream, Z_FINISH);
+}
+int xrs_fs_deflateend(z_stream *stream)
+{
+	return qz_deflateEnd (stream);
+}
+void *xrs_fs_poolalloc(void *pool, size_t size)
+{
+	return Mem_Alloc ((mempool_t *)pool, size);
+}
+#endif // XRS_RUST
