@@ -27,6 +27,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "snd_main.h"
 #include "clvm_cmds.h"
 #include "prvm_cmds.h"
+#ifdef XRS_RUST
+#include "xrs_clvm.h"
+#endif
 
 //============================================================================
 // Client prog handling
@@ -244,6 +247,13 @@ void CSQC_UpdateNetworkTimes(double newtime, double oldtime)
 	PRVM_clientglobalfloat(serverdeltatime) = newtime - oldtime;
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: these are crates/xrs/src/clvm (scene.rs and entities.rs)
+static void CSQC_SetGlobals (double frametime)
+{
+	xrs_csqc_setglobals(frametime);
+}
+#else
 //[515]: set globals before calling R_UpdateView, WEIRD CRAP
 static void CSQC_SetGlobals (double frametime)
 {
@@ -453,6 +463,7 @@ qbool CSQC_AddRenderEdict(prvm_edict_t *ed, int edictnum)
 
 	return true;
 }
+#endif
 
 // 0 = keydown, key, character (EXT_CSQC)
 // 1 = keyup, key, character (EXT_CSQC)
@@ -798,6 +809,12 @@ static float CL_VM_Event (float event)		//[515]: needed ? I'd say "YES", but don
 }
 #endif
 
+#ifdef XRS_RUST
+void CSQC_ReadEntities (void)
+{
+	xrs_csqc_readentities();
+}
+#else
 void CSQC_ReadEntities (void)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -866,6 +883,7 @@ void CSQC_ReadEntities (void)
 	}
 	PRVM_clientglobaledict(self) = oldself;
 }
+#endif
 
 static void CLVM_begin_increase_edicts(prvm_prog_t *prog)
 {
