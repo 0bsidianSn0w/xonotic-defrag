@@ -3181,7 +3181,6 @@ int CL_GetTagMatrix (prvm_prog_t *prog, matrix4x4_t *out, prvm_edict_t *ent, int
 }
 #endif
 
-#ifndef XRS_RUST
 // #443 void(entity e, entity tagentity, string tagname) setattachment
 static void VM_CL_setattachment (prvm_prog_t *prog)
 {
@@ -3230,17 +3229,9 @@ static void VM_CL_setattachment (prvm_prog_t *prog)
 	PRVM_clientedictfloat(e, tag_index) = tagindex;
 }
 
+#ifndef XRS_RUST
 /////////////////////////////////////////
 // DP_MD3_TAGINFO extension coded by VorteX
-
-static int CL_GetTagIndex (prvm_prog_t *prog, prvm_edict_t *e, const char *tagname)
-{
-	model_t *model = CL_GetModelFromEdict(e);
-	if (model)
-		return Mod_Alias_GetTagIndexForName(model, (int)PRVM_clientedictfloat(e, skin), tagname);
-	else
-		return -1;
-}
 
 static int CL_GetExtendedTagInfo (prvm_prog_t *prog, prvm_edict_t *e, int tagindex, int *parentindex, const char **tagname, matrix4x4_t *tag_localmatrix)
 {
@@ -3417,6 +3408,16 @@ int CL_GetTagMatrix (prvm_prog_t *prog, matrix4x4_t *out, prvm_edict_t *ent, int
 		VectorCopy(shadingorigin, returnshadingorigin);
 	return 0;
 }
+#endif
+
+static int CL_GetTagIndex (prvm_prog_t *prog, prvm_edict_t *e, const char *tagname)
+{
+	model_t *model = CL_GetModelFromEdict(e);
+	if (model)
+		return Mod_Alias_GetTagIndexForName(model, (int)PRVM_clientedictfloat(e, skin), tagname);
+	else
+		return -1;
+}
 
 // #451 float(entity ent, string tagname) gettagindex (DP_QC_GETTAGINFO)
 static void VM_CL_gettagindex (prvm_prog_t *prog)
@@ -3453,6 +3454,7 @@ static void VM_CL_gettagindex (prvm_prog_t *prog)
 	PRVM_G_FLOAT(OFS_RETURN) = tag_index;
 }
 
+#ifndef XRS_RUST
 // #452 vector(entity ent, float tagindex) gettaginfo (DP_QC_GETTAGINFO)
 static void VM_CL_gettaginfo (prvm_prog_t *prog)
 {
@@ -4177,7 +4179,6 @@ static void VM_CL_R_RenderScene (prvm_prog_t *prog)
 	}
 }
 
-#ifndef XRS_RUST
 //void(string texturename, float flag[, float is2d]) R_BeginPolygon
 static void VM_CL_R_PolygonBegin (prvm_prog_t *prog)
 {
@@ -4212,6 +4213,7 @@ static void VM_CL_R_PolygonBegin (prvm_prog_t *prog)
 	prog->polygonbegin_numvertices = 0;
 }
 
+#ifndef XRS_RUST
 //void(vector org, vector texcoords, vector rgb, float alpha) R_PolygonVertex
 static void VM_CL_R_PolygonVertex (prvm_prog_t *prog)
 {
@@ -4714,6 +4716,7 @@ static void VM_CL_skel_build(prvm_prog_t *prog)
 	}
 	PRVM_G_FLOAT(OFS_RETURN) = skeletonindex + 1;
 }
+#endif
 
 // #265 float(float skel) skel_get_numbones = #265; // (FTE_CSQC_SKELETONOBJECTS) returns how many bones exist in the created skeleton
 static void VM_CL_skel_get_numbones(prvm_prog_t *prog)
@@ -4766,6 +4769,7 @@ static void VM_CL_skel_find_bone(prvm_prog_t *prog)
 	PRVM_G_FLOAT(OFS_RETURN) = Mod_Alias_GetTagIndexForName(skeleton->model, 0, tagname);
 }
 
+#ifndef XRS_RUST
 // #269 vector(float skel, float bonenum) skel_get_bonerel = #269; // (FTE_CSQC_SKELETONOBJECTS) get matrix of bone in skeleton relative to its parent - sets v_forward, v_right, v_up, returns origin (relative to parent bone)
 static void VM_CL_skel_get_bonerel(prvm_prog_t *prog)
 {
@@ -4889,6 +4893,7 @@ static void VM_CL_skel_mul_bones(prvm_prog_t *prog)
 		Matrix4x4_Concat(&skeleton->relativetransforms[bonenum], &matrix, &temp);
 	}
 }
+#endif
 
 // #274 void(float skeldst, float skelsrc, float startbone, float endbone) skel_copybones = #274; // (FTE_CSQC_SKELETONOBJECTS) copy bone matrices (relative to their parents) from one skeleton to another, useful for copying a skeleton to a corpse
 static void VM_CL_skel_copybones(prvm_prog_t *prog)
@@ -4910,7 +4915,6 @@ static void VM_CL_skel_copybones(prvm_prog_t *prog)
 	for (bonenum = firstbone;bonenum <= lastbone;bonenum++)
 		skeletondst->relativetransforms[bonenum] = skeletonsrc->relativetransforms[bonenum];
 }
-#endif
 
 // #275 void(float skel) skel_delete = #275; // (FTE_CSQC_SKELETONOBJECTS) deletes skeleton at the beginning of the next frame (you can add the entity, delete the skeleton, renderscene, and it will still work)
 static void VM_CL_skel_delete(prvm_prog_t *prog)
@@ -4943,6 +4947,7 @@ static void VM_CL_frameforname(prvm_prog_t *prog)
 		}
 	}
 }
+#endif
 
 // #277 float(float modlindex, float framenum) frameduration = #277; // (FTE_CSQC_SKELETONOBJECTS) returns the intended play time (in seconds) of the specified framegroup, if it does not exist the result is 0, if it is a single frame it may be a small value around 0.1 or 0.
 static void VM_CL_frameduration(prvm_prog_t *prog)
@@ -4956,7 +4961,6 @@ static void VM_CL_frameduration(prvm_prog_t *prog)
 	if (model->animscenes[framenum].framerate)
 		PRVM_G_FLOAT(OFS_RETURN) = model->animscenes[framenum].framecount / model->animscenes[framenum].framerate;
 }
-#endif
 
 static void VM_CL_RotateMoves(prvm_prog_t *prog)
 {
@@ -5070,16 +5074,6 @@ static int CLVM_EntitiesInBox(const float *mins, const float *maxs, int maxlist,
 	return num;
 }
 
-static model_t *CLVM_MeshUI(void)
-{
-	return CL_Mesh_UI();
-}
-
-static model_t *CLVM_MeshScene(void)
-{
-	return CL_Mesh_Scene();
-}
-
 static msurface_t *CLVM_MeshSurface(model_t *mod, const char *name, int drawflags, int materialflags)
 {
 	return Mod_Mesh_AddSurface(mod, Mod_Mesh_GetTexture(mod, name, drawflags, TEXF_ALPHA, materialflags), false);
@@ -5095,9 +5089,9 @@ const xrs_clvm_env_t xrs_clvm_env =
 	&r_refdef.view.matrix, (const unsigned char (*)[3])palette_rgb_pantscolormap, (const unsigned char (*)[3])palette_rgb_shirtcolormap,
 	&r_fullbright, &r_lerpsprites, &r_lerpmodels, &developer_extra, &csqc_polygons_defaultmaterial_nocullface,
 	&cl_noplayershadow, &sv_gameplayfix_blowupfallenzombies, &sv_gameplayfix_findradiusdistancetobox, &mod_alias_supporttagscale, &prvm_statehash,
-	PRVM_GetString, PRVM_SetTempString, VM_Warning, Con_DPrintf, dp__strlcpy, PRVM_EDICT_NUM_ERROR, Host_Error, PRVM_ED_Alloc, CLVM_Realloc, Sys_DirtyTime, CLVM_ReadShort,
-	CSQC_RelinkAllEntities, CL_NewTempEntity, CL_UpdateRenderEntity, VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton, Mod_Alias_GetTagIndexForName, CLVM_EntitiesInBox,
-	CSQC_R_RecalcView, CLVM_MeshUI, CLVM_MeshScene, CLVM_MeshSurface,
+	PRVM_GetString, PRVM_SetTempString, VM_Warning, Con_DPrintf, PRVM_EDICT_NUM_ERROR, Host_Error, PRVM_ED_Alloc, CLVM_Realloc, Sys_DirtyTime, CLVM_ReadShort,
+	CSQC_RelinkAllEntities, CL_NewTempEntity, CL_UpdateRenderEntity, VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton, CLVM_EntitiesInBox,
+	CSQC_R_RecalcView, CLVM_MeshSurface,
 };
 #endif
 
