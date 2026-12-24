@@ -6897,7 +6897,7 @@ const xrs_vmcmds_env_t xrs_vmcmds_env =
 _Static_assert(sizeof(xrs_vmcmds_env_t) == 25 * sizeof(void *), "layout crates/xrs/src/vmcmds relies on (Env)");
 _Static_assert(sizeof(tokens) == 8192 * sizeof(int) && VM_TEMPSTRING_MAXSIZE == 16384 && CF_PRIVATE == 1 << 11 && MAX_EDICTS == 32768 && PRVM_MAX_OPENFILES == 256, "constants of crates/xrs/src/vmcmds");
 #if defined(__x86_64__) || defined(__aarch64__)
-_Static_assert(sizeof(struct animatemodel_cache) == 176 && offsetof(struct animatemodel_cache, frameblend) == 8 && offsetof(struct animatemodel_cache, skeleton_p) == 72 && offsetof(struct animatemodel_cache, skeleton) == 80
+_Static_assert(sizeof(struct animatemodel_cache) == 168 && offsetof(struct animatemodel_cache, frameblend) == 8 && offsetof(struct animatemodel_cache, skeleton_p) == 72 && offsetof(struct animatemodel_cache, skeleton) == 80
 	&& offsetof(struct animatemodel_cache, data_vertex3f) == 96 && offsetof(struct animatemodel_cache, data_normal3f) == 120 && offsetof(struct animatemodel_cache, max_vertices) == 128 && offsetof(struct animatemodel_cache, buf_vertex3f) == 136, "layout crates/xrs/src/vmcmds/surface.rs relies on");
 _Static_assert(sizeof(prvm_stringbuffer_t) == 32 && offsetof(prvm_stringbuffer_t, num_strings) == 4 && offsetof(prvm_stringbuffer_t, strings) == 8 && offsetof(prvm_stringbuffer_t, flags) == 24, "layout crates/xrs/src/vmcmds/buffers.rs relies on");
 #define XRS_VMCMDS_AT(type, field, at) _Static_assert(offsetof(type, field) == (at), "layout crates/xrs/src/vmcmds relies on (sys.rs)")
