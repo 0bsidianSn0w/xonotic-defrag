@@ -250,6 +250,7 @@ XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, vertexbufferobject) == 4 && offsetof(gl_
 XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, ActiveTexture) == 72 && offsetof(gl_state_t, BindTexture) == 80 && offsetof(gl_state_t, BufferData_Store) == 88 && offsetof(gl_state_t, arrays) == 96 && offsetof(gl_state_t, units) == 336);
 
 static _Alignas(64) gl_state_t gl_state;
+void *const xrs_gl_state = &gl_state; // for rmain/upload.rs
 
 /// after every memset of gl_state
 static void GL_Backend_SetFunctions(void)
