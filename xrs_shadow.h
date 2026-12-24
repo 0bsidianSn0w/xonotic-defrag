@@ -153,6 +153,216 @@ bool xrs_atlas_block(mod_alloclightmap_state_t *state, int width, int height, in
 int xrs_shadow_sidesize(const rtlight_t *rtlight, const float *vieworigin, float precision, int minsize, int maxsize, int border);
 void xrs_shadow_packatlas(mod_alloclightmap_state_t *state, rtlight_t **lights, int numlights, int border, int texturesize, int modelsize, int *modelx, int *modely);
 
+// prepare.rs
+/// LightFrame there
+typedef struct xrs_lightframe_s
+{
+	const r_refdef_view_t *view;
+	entity_render_t **entities;
+	const unsigned char *entityvisible;
+	model_t *world;
+	entity_render_t *worldentity;
+	const unsigned char *leafvisible;
+	const float *rtstylevalue;
+	const float *stylevalue;
+	int *stat_lights;
+	rtexture_t *whitecube;
+	int *leaflist;
+	unsigned char *leafpvs;
+	int *surfacelist;
+	unsigned char *surfacepvs;
+	unsigned char *shadowtrispvs;
+	unsigned char *lighttrispvs;
+	unsigned char *visitingleafpvs;
+	entity_render_t **lights[2]; // [1]: RENDER_NOSELFSHADOW
+	entity_render_t **shadows[2];
+	void (*compilelight)(rtlight_t *rtlight);
+	rtexture_t *(*getcubemap)(const char *basename);
+	qbool (*animate)(entity_render_t *ent, qbool wantnormals, qbool wanttangents);
+	void *(*store)(size_t size, void *data);
+	double realtime;
+	int numentities;
+	float intensityscale;
+	float precision;
+	int minsize;
+	int maxsize;
+	int border;
+	int trippy;
+	int compile;
+	int cullpvs;
+	int culltrace;
+	int bouncegrid;
+	int bouncegridstatic;
+	xrs_seesettings_t see;
+	xrs_cansee_t cansee;
+	bool shadowmapping;
+	bool deferred;
+	bool worldshadows;
+	bool dlightshadows;
+}
+xrs_lightframe_t;
+/// SceneLights there
+typedef struct xrs_scenelights_s
+{
+	const memexpandablearray_t *world;
+	rtlight_t **dynamic;
+	rtlight_t ***list;
+	int *num;
+	int *max;
+	rtlight_t **(*resize)(rtlight_t **list, int max);
+	int numdynamic;
+	int lightflag;
+	int debuglight;
+	int flashblend;
+	bool rtdlight;
+}
+xrs_scenelights_t;
+XRS_SHADOW_LAYOUT(sizeof(xrs_lightframe_t) == 320 && offsetof(xrs_lightframe_t, lights) == 136 && offsetof(xrs_lightframe_t, realtime) == 200);
+XRS_SHADOW_LAYOUT(offsetof(xrs_lightframe_t, see) == 256 && offsetof(xrs_lightframe_t, cansee) == 288 && offsetof(xrs_lightframe_t, shadowmapping) == 312);
+XRS_SHADOW_LAYOUT(sizeof(xrs_scenelights_t) == 72 && offsetof(xrs_scenelights_t, numdynamic) == 48 && offsetof(xrs_scenelights_t, rtdlight) == 64);
+void xrs_shadow_preparelight(const xrs_lightframe_t *f, rtlight_t *rtlight);
+void xrs_shadow_preparelights(const xrs_lightframe_t *f, const xrs_scenelights_t *s);
+
+// draw.rs
+/// LightDraw there
+typedef struct xrs_lightdraw_s
+{
+	rsurfacestate_t *surface;
+	const r_refdef_view_t *view;
+	model_t *world;
+	entity_render_t *worldentity;
+	const matrix4x4_t *attenuationxyz;
+	const matrix4x4_t *attenuationz;
+	unsigned char *surfacesides;
+	unsigned char *entitysides[2];
+	qbool (*scissor)(const float *mins, const float *maxs);
+	void (*activate)(const entity_render_t *ent, qbool wantnormals, qbool wanttangents, qbool prepass);
+	void (*activelight)(const rtlight_t *rtlight);
+	void (*shadowmap)(int side, int size, int x, int y);
+	void (*worldshadow)(int numsurfaces, int *surfacelist, const unsigned char *trispvs, const unsigned char *surfacesides);
+	void (*lighting)(qbool transparent, qbool shadowmapping, qbool noselfshadowpass);
+	void (*visiblelighting)(qbool transparent);
+	void (*deferredlight)(qbool shadowmapping);
+	double nearclip;
+	double farclip;
+	int border;
+	bool compiledshadows;
+	bool shadowmapping;
+	bool deferred;
+	bool showlighting;
+}
+xrs_lightdraw_t;
+XRS_SHADOW_LAYOUT(sizeof(xrs_lightdraw_t) == 160 && offsetof(xrs_lightdraw_t, scissor) == 72 && offsetof(xrs_lightdraw_t, nearclip) == 136 && offsetof(xrs_lightdraw_t, border) == 152 && offsetof(xrs_lightdraw_t, showlighting) == 159);
+void xrs_shadow_drawlightshadowmaps(const xrs_lightdraw_t *d, rtlight_t *rtlight);
+void xrs_shadow_drawlight(const xrs_lightdraw_t *d, const rtlight_t *rtlight);
+void xrs_shadow_entitylight(rsurfacestate_t *rs, const entity_render_t *ent, const matrix4x4_t *attenuationxyz, const matrix4x4_t *attenuationz);
+
+// corona.rs
+/// Coronas there
+typedef struct xrs_coronas_s
+{
+	const r_refdef_view_t *view;
+	const memexpandablearray_t *world;
+	rtlight_t **dynamic;
+	void (*query)(rtlight_t *rtlight, float zdist, float scale);
+	void (*queried)(void);
+	void (*result)(const rtlight_t *rtlight);
+	bool (*sees)(const float *point);
+	void (*draw)(const rtlight_t *rtlight, const float *color, float scale, bool negated, bool occluded);
+	int numdynamic;
+	int lightflag;
+	int debuglight;
+	float intensity;
+	float sizescale;
+	bool usequery;
+}
+xrs_coronas_t;
+XRS_SHADOW_LAYOUT(sizeof(xrs_coronas_t) == 88 && offsetof(xrs_coronas_t, numdynamic) == 64 && offsetof(xrs_coronas_t, usequery) == 84);
+void xrs_shadow_coronas(const xrs_coronas_t *c);
+
+// lights.rs
+void xrs_shadow_updatelight(rtlight_t *rtlight, int isstatic, const matrix4x4_t *matrix, const float *color, int style, int shadow, float corona, float coronasizescale, float ambientscale, float diffusescale, float specularscale, int flags, float radiusscale);
+/// LightCompile there
+typedef struct xrs_lightcompile_s
+{
+	entity_render_t *worldentity;
+	model_t *world;
+	int *leaflist;
+	unsigned char *leafpvs;
+	int *surfacelist;
+	unsigned char *surfacepvs;
+	unsigned char *shadowtrispvs;
+	unsigned char *lighttrispvs;
+	unsigned char *visitingleafpvs;
+	rtlight_t **compiling;
+	void (*mark)(void);
+	void (*release)(void);
+	void *(*alloc)(size_t size);
+}
+xrs_lightcompile_t;
+XRS_SHADOW_LAYOUT(sizeof(xrs_lightcompile_t) == 104);
+void xrs_shadow_compilelight(const xrs_lightcompile_t *f, rtlight_t *rtlight, int *counts);
+
+// lightfile.rs
+/// WorldLight there
+typedef struct xrs_worldlight_s
+{
+	vec3_t origin;
+	float radius;
+	vec3_t color;
+	int style;
+	float corona;
+	vec3_t angles;
+	float coronasizescale;
+	float ambientscale;
+	float diffusescale;
+	float specularscale;
+	int flags;
+	int shadow;
+	char cubemapname[MAX_QPATH];
+}
+xrs_worldlight_t;
+/// LightsLine there
+typedef struct xrs_lightsline_s
+{
+	vec3_t origin;
+	float falloff;
+	vec3_t color;
+	float subtract;
+	vec3_t spotdir;
+	float spotcone;
+	float distbias;
+	int style;
+}
+xrs_lightsline_t;
+/// LightsEnd there
+typedef struct xrs_lightsend_s
+{
+	int line;
+	int found;
+	bool trailing;
+}
+xrs_lightsend_t;
+/// MapEntities there
+typedef struct xrs_mapentities_s
+{
+	const char *data;
+	char *com_token;
+	unsigned *com_token_len;
+	void (*copykey)(char *key, const char *token);
+	int (*scan)(const char *text, float *v);
+	void (*add)(const xrs_worldlight_t *light);
+	float sizescale;
+	bool q3;
+}
+xrs_mapentities_t;
+XRS_SHADOW_LAYOUT(sizeof(xrs_worldlight_t) == 200 && offsetof(xrs_worldlight_t, cubemapname) == 72 && MAX_QPATH == 128);
+XRS_SHADOW_LAYOUT(sizeof(xrs_lightsline_t) == 56 && sizeof(xrs_lightsend_t) == 12 && sizeof(xrs_mapentities_t) == 56);
+void xrs_shadow_readrtlights(char *text, int (*scan)(const char *text, xrs_worldlight_t *light), void (*add)(const xrs_worldlight_t *light), xrs_lightsend_t *end);
+void xrs_shadow_readlights(char *text, int (*scan)(const char *text, xrs_lightsline_t *light), void (*add)(const xrs_worldlight_t *light), xrs_lightsend_t *end);
+size_t xrs_shadow_writertlights(const memexpandablearray_t *world, char **buf, size_t room, size_t (*print)(char *line, size_t size, const dlight_t *light, int detail), char *(*grow)(char *buf, size_t used, size_t size));
+void xrs_shadow_readmaplights(const xrs_mapentities_t *m);
+
 // model.rs
 float xrs_shadow_modelaxes(const r_refdef_view_t *view, float *dir, const float *focus, float *forward, float *right, float *origin);
 void xrs_shadow_modelbox(const float *origin, const float *dir, const float *forward, const float *right, float distance, float radius, float *mins, float *maxs);
