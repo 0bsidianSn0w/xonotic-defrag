@@ -59,7 +59,6 @@ typedef struct xrs_clvm_env_s
 	int (*set_tempstring)(prvm_prog_t *prog, const char *s, size_t slen);
 	void (*warning)(prvm_prog_t *prog, const char *fmt, ...);
 	void (*dprintf)(const char *fmt, ...);
-	size_t (*strlcpy_warn)(char *dst, const char *src, size_t dsize, const char *func, unsigned line);
 	unsigned int (*edict_error)(prvm_prog_t *prog, unsigned int n, const char *filename, int fileline);
 	void (*host_error)(const char *error, ...);
 	prvm_edict_t *(*edict_alloc)(prvm_prog_t *prog);
@@ -71,11 +70,8 @@ typedef struct xrs_clvm_env_s
 	void (*update_render_entity)(entity_render_t *ent);
 	void (*frameblend)(frameblend_t *frameblend, const framegroupblend_t *framegroupblend, const model_t *model, double curtime);
 	void (*update_skeleton)(prvm_prog_t *prog, prvm_edict_t *ed, const model_t *edmodel, const frameblend_t *frameblend);
-	int (*tagindex)(const model_t *model, unsigned int skin, const char *tagname);
 	int (*entities_in_box)(const float *mins, const float *maxs, int maxlist, prvm_edict_t **list);
 	void (*recalc_view)(void);
-	model_t *(*mesh_ui)(void);
-	model_t *(*mesh_scene)(void);
 	msurface_t *(*mesh_surface)(model_t *mod, const char *name, int drawflags, int materialflags);
 }
 xrs_clvm_env_t;
@@ -93,8 +89,6 @@ void xrs_clvm_addentities(prvm_prog_t *prog);
 #define VM_CL_R_AddEntities xrs_clvm_addentities
 void xrs_clvm_addentity(prvm_prog_t *prog);
 #define VM_CL_R_AddEntity xrs_clvm_addentity
-void xrs_clvm_polygonbegin(prvm_prog_t *prog);
-#define VM_CL_R_PolygonBegin xrs_clvm_polygonbegin
 void xrs_clvm_polygonvertex(prvm_prog_t *prog);
 #define VM_CL_R_PolygonVertex xrs_clvm_polygonvertex
 void xrs_clvm_polygonend(prvm_prog_t *prog);
@@ -107,22 +101,10 @@ void xrs_clvm_getinputstate(prvm_prog_t *prog);
 #define VM_CL_getinputstate xrs_clvm_getinputstate
 void xrs_clvm_getentity(prvm_prog_t *prog);
 #define VM_CL_GetEntity xrs_clvm_getentity
-void xrs_clvm_setattachment(prvm_prog_t *prog);
-#define VM_CL_setattachment xrs_clvm_setattachment
-void xrs_clvm_gettagindex(prvm_prog_t *prog);
-#define VM_CL_gettagindex xrs_clvm_gettagindex
 void xrs_clvm_gettaginfo(prvm_prog_t *prog);
 #define VM_CL_gettaginfo xrs_clvm_gettaginfo
 void xrs_clvm_skel_build(prvm_prog_t *prog);
 #define VM_CL_skel_build xrs_clvm_skel_build
-void xrs_clvm_skel_get_numbones(prvm_prog_t *prog);
-#define VM_CL_skel_get_numbones xrs_clvm_skel_get_numbones
-void xrs_clvm_skel_get_bonename(prvm_prog_t *prog);
-#define VM_CL_skel_get_bonename xrs_clvm_skel_get_bonename
-void xrs_clvm_skel_get_boneparent(prvm_prog_t *prog);
-#define VM_CL_skel_get_boneparent xrs_clvm_skel_get_boneparent
-void xrs_clvm_skel_find_bone(prvm_prog_t *prog);
-#define VM_CL_skel_find_bone xrs_clvm_skel_find_bone
 void xrs_clvm_skel_get_bonerel(prvm_prog_t *prog);
 #define VM_CL_skel_get_bonerel xrs_clvm_skel_get_bonerel
 void xrs_clvm_skel_get_boneabs(prvm_prog_t *prog);
@@ -133,13 +115,10 @@ void xrs_clvm_skel_mul_bone(prvm_prog_t *prog);
 #define VM_CL_skel_mul_bone xrs_clvm_skel_mul_bone
 void xrs_clvm_skel_mul_bones(prvm_prog_t *prog);
 #define VM_CL_skel_mul_bones xrs_clvm_skel_mul_bones
-void xrs_clvm_skel_copybones(prvm_prog_t *prog);
-#define VM_CL_skel_copybones xrs_clvm_skel_copybones
 void xrs_clvm_frameforname(prvm_prog_t *prog);
 #define VM_CL_frameforname xrs_clvm_frameforname
-void xrs_clvm_frameduration(prvm_prog_t *prog);
-#define VM_CL_frameduration xrs_clvm_frameduration
-_Static_assert(sizeof(xrs_clvm_env_t) == 44 * sizeof(void *), "layout crates/xrs/src/clvm relies on (Env)");
+
+_Static_assert(sizeof(xrs_clvm_env_t) == 40 * sizeof(void *), "layout crates/xrs/src/clvm relies on (Env)");
 _Static_assert(RENDER_VIEWMODEL == 4 && RENDER_EXTERIORMODEL == 8 && RENDER_WORLDOBJECT == 64 && RENDER_CUSTOMIZEDMODELLIGHT == 4096 && RENDER_SHADOW == 65536 && RENDER_LIGHT == 131072 && RENDER_NOSELFSHADOW == 262144
 	&& RENDER_NODEPTHTEST == 1048576 && RENDER_ADDITIVE == 2097152 && RENDER_DOUBLESIDED == 4194304 && RENDER_DYNAMICMODELLIGHT == 8388608, "constants of crates/xrs/src/clvm/scene.rs");
 _Static_assert(EF_ADDITIVE == 32 && EF_FULLBRIGHT == 512 && EF_NOSHADOW == 4096 && EF_NODEPTHTEST == 8192 && EF_DOUBLESIDED == 32768 && EF_NOSELFSHADOW == 65536 && EF_DYNAMICMODELLIGHT == 131072, "constants of crates/xrs/src/clvm/scene.rs");
@@ -202,7 +181,6 @@ XRS_CLVM_AT(prvm_prog_t, error_cmd, 377192);
 XRS_CLVM_AT(prvm_prog_t, ExecuteProgram, 377200);
 XRS_CLVM_AT(prvm_prog_t, polygonbegin_model, 375336);
 XRS_CLVM_AT(prvm_prog_t, polygonbegin_vertexdata, 375488);
-XRS_CLVM_AT(prvm_prog_t, polygonbegin_guess2d, 375344);
 XRS_CLVM_AT(prvm_prog_t, polygonbegin_texname, 375345);
 XRS_CLVM_AT(prvm_prog_t, loaded, 377089);
 XRS_CLVM_AT(prvm_prog_t, name, 377064);
