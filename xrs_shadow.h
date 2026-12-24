@@ -387,7 +387,7 @@ typedef struct xrs_bouncegrid_assign_s
 	model_t *world;
 	const unsigned char *leafvisible;
 	const r_refdef_view_t *view;
-	const unsigned short *stylevalue;
+	const float *stylevalue;
 	float (*refractiveindex)(const float *point);
 	double realtime;
 	int numlights;
