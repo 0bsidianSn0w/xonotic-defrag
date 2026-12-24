@@ -62,6 +62,153 @@ int SV_GetPitchSign(prvm_prog_t *prog, prvm_edict_t *ent)
 	return 1;
 }
 
+#ifdef XRS_RUST
+// The rest of this file is in crates/xrs/src/svphys.rs. Here are the callers, and what the Rust needs to know of the
+// server's structs.
+
+typedef struct xrs_svphys_env_s
+{
+	double *time;
+	const double *frametime;
+	world_t *world;
+	model_t **worldmodel;
+	model_t **models;
+	client_t **host_client;
+	client_t **clients;
+	const int *maxclients;
+	size_t client_size, client_edict, client_begun, client_inputtimeout, client_cmd, client_cmdsize, client_fixangle_set, client_fixangle;
+}
+xrs_svphys_env_t;
+extern const xrs_svphys_env_t xrs_svphys_env;
+const xrs_svphys_env_t xrs_svphys_env =
+{
+	&sv.time, &sv.frametime, &sv.world, &sv.worldmodel, sv.models, &host_client, &svs.clients, &svs.maxclients,
+	sizeof(client_t), offsetof(client_t, edict), offsetof(client_t, begun), offsetof(client_t, clmovement_inputtimeout),
+	offsetof(client_t, cmd), sizeof(usercmd_t), offsetof(client_t, fixangle_angles_set), offsetof(client_t, fixangle_angles)
+};
+
+#define XRS_PHYS_AT(type, field, offset) _Static_assert(sizeof(void *) != 8 || offsetof(type, field) == (offset), #type "." #field " (xrs svphys)")
+#define XRS_PHYS_IS(name, value) _Static_assert(name == (value), #name " (xrs svphys)")
+_Static_assert(sizeof(void *) != 8 || (sizeof(prvm_prog_t) == 377208 && sizeof(prvm_edict_t) == 32 && sizeof(edict_engineprivate_t) == 904 && sizeof(cvar_t) == 128
+	&& sizeof(model_t) == 3272 && sizeof(trace_t) == 144), "sizes (xrs svphys)");
+_Static_assert(sizeof(qbool) == 1 && sizeof(vec_t) == 4 && sizeof(prvm_vec_t) == 4 && sizeof(func_t) == 4 && MAX_EDICTS == 32768 && MAX_MODELS == 8192 && SERVERVM == 0, "constants (xrs svphys)");
+XRS_PHYS_AT(prvm_prog_t, globals, 200); XRS_PHYS_AT(prvm_prog_t, tempstringsbuf, 375304); XRS_PHYS_AT(prvm_prog_t, num_edicts, 375496);
+XRS_PHYS_AT(prvm_prog_t, max_edicts, 375500); XRS_PHYS_AT(prvm_prog_t, edicts, 375512); XRS_PHYS_AT(prvm_prog_t, fieldoffsets, 375540);
+XRS_PHYS_AT(prvm_prog_t, globaloffsets, 376320); XRS_PHYS_AT(prvm_prog_t, funcoffsets, 376872); XRS_PHYS_AT(prvm_prog_t, ExecuteProgram, 377200);
+XRS_PHYS_AT(cvar_t, string, 16); XRS_PHYS_AT(cvar_t, integer, 32); XRS_PHYS_AT(cvar_t, value, 36);
+XRS_PHYS_AT(model_t, numframes, 164); XRS_PHYS_AT(model_t, normalmins, 176); XRS_PHYS_AT(model_t, yawmins, 200); XRS_PHYS_AT(model_t, rotatedmins, 224);
+XRS_PHYS_AT(model_t, rotatedmaxs, 236); XRS_PHYS_AT(model_t, TraceBox, 1104); XRS_PHYS_AT(model_t, PointSuperContents, 1136);
+XRS_PHYS_AT(trace_t, worldstartsolid, 2); XRS_PHYS_AT(trace_t, bmodelstartsolid, 3); XRS_PHYS_AT(trace_t, fraction, 8); XRS_PHYS_AT(trace_t, plane, 40);
+XRS_PHYS_AT(trace_t, ent, 56);
+XRS_PHYS_AT(edict_engineprivate_t, mark, 0); XRS_PHYS_AT(edict_engineprivate_t, move, 16); XRS_PHYS_AT(edict_engineprivate_t, cullmins, 20);
+XRS_PHYS_AT(edict_engineprivate_t, cullmaxs, 32); XRS_PHYS_AT(edict_engineprivate_t, suspendedinairflag, 712);
+XRS_PHYS_AT(edict_engineprivate_t, waterposition_forceupdate, 716); XRS_PHYS_AT(edict_engineprivate_t, waterposition_origin, 720);
+XRS_PHYS_AT(edict_engineprivate_t, moved_from, 732); XRS_PHYS_AT(edict_engineprivate_t, moved_fromangles, 744);
+XRS_PHYS_AT(edict_engineprivate_t, framegroupblend, 760); XRS_PHYS_AT(edict_engineprivate_t, frameblend, 824); XRS_PHYS_AT(edict_engineprivate_t, skeleton, 888);
+XRS_PHYS_IS(MOVETYPE_NONE, 0); XRS_PHYS_IS(MOVETYPE_WALK, 3); XRS_PHYS_IS(MOVETYPE_STEP, 4); XRS_PHYS_IS(MOVETYPE_FLY, 5); XRS_PHYS_IS(MOVETYPE_TOSS, 6);
+XRS_PHYS_IS(MOVETYPE_PUSH, 7); XRS_PHYS_IS(MOVETYPE_NOCLIP, 8); XRS_PHYS_IS(MOVETYPE_FLYMISSILE, 9); XRS_PHYS_IS(MOVETYPE_BOUNCE, 10);
+XRS_PHYS_IS(MOVETYPE_BOUNCEMISSILE, 11); XRS_PHYS_IS(MOVETYPE_FOLLOW, 12); XRS_PHYS_IS(MOVETYPE_FAKEPUSH, 13); XRS_PHYS_IS(MOVETYPE_PHYSICS, 32);
+XRS_PHYS_IS(MOVETYPE_FLY_WORLDONLY, 33); XRS_PHYS_IS(MOVETYPE_USER_FIRST, 128); XRS_PHYS_IS(MOVETYPE_USER_LAST, 191);
+XRS_PHYS_IS(SOLID_NOT, 0); XRS_PHYS_IS(SOLID_TRIGGER, 1); XRS_PHYS_IS(SOLID_BBOX, 2); XRS_PHYS_IS(SOLID_SLIDEBOX, 3); XRS_PHYS_IS(SOLID_BSP, 4); XRS_PHYS_IS(SOLID_CORPSE, 5);
+XRS_PHYS_IS(FL_FLY, 1); XRS_PHYS_IS(FL_SWIM, 2); XRS_PHYS_IS(FL_MONSTER, 32); XRS_PHYS_IS(FL_ITEM, 256); XRS_PHYS_IS(FL_ONGROUND, 512);
+XRS_PHYS_IS(FL_PARTIALGROUND, 1024); XRS_PHYS_IS(FL_WATERJUMP, 2048);
+XRS_PHYS_IS(MOVE_NORMAL, 0); XRS_PHYS_IS(MOVE_NOMONSTERS, 1); XRS_PHYS_IS(MOVE_MISSILE, 2); XRS_PHYS_IS(MOVE_WORLDONLY, 3); XRS_PHYS_IS(MOVE_HITMODEL, 4);
+XRS_PHYS_IS(SUPERCONTENTS_SOLID, 1); XRS_PHYS_IS(SUPERCONTENTS_BODY, 0x20); XRS_PHYS_IS(SUPERCONTENTS_CORPSE, 0x40);
+XRS_PHYS_IS(SUPERCONTENTS_PLAYERCLIP, 0x100); XRS_PHYS_IS(SUPERCONTENTS_MONSTERCLIP, 0x200); XRS_PHYS_IS(SUPERCONTENTS_LIQUIDSMASK, 0xe);
+XRS_PHYS_IS(CONTENTS_EMPTY, -1); XRS_PHYS_IS(CONTENTS_WATER, -3); XRS_PHYS_IS(CONTENTS_SLIME, -4);
+XRS_PHYS_IS(PRVM_EDICT_MARK_WAIT_FOR_SETORIGIN, -1); XRS_PHYS_IS(PRVM_EDICT_MARK_SETORIGIN_CAUGHT, -2);
+XRS_PHYS_IS(UNSTICK_STUCK, 0); XRS_PHYS_IS(UNSTICK_GOOD, -1); XRS_PHYS_IS(UNSTICK_UNSTUCK, 1);
+XRS_PHYS_IS(OFS_RETURN, 1); XRS_PHYS_IS(OFS_PARM0, 4); XRS_PHYS_IS(OFS_PARM1, 7);
+
+int xrs_sv_hitmask(const prvm_edict_t *passedict);
+void xrs_sv_tracebox(trace_t *trace, const vec_t *start, const vec_t *mins, const vec_t *maxs, const vec_t *end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend);
+void xrs_sv_traceline(trace_t *trace, const vec_t *start, const vec_t *end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend);
+void xrs_sv_tracepoint(trace_t *trace, const vec_t *start, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask);
+int xrs_sv_pointsupercontents(const vec_t *point);
+int xrs_sv_entitiesinbox(const vec_t *mins, const vec_t *maxs, int maxedicts, prvm_edict_t **resultedicts);
+void xrs_sv_touchareagrid_call(prvm_edict_t *touch, prvm_edict_t *ent);
+void xrs_sv_touchareagrid(prvm_edict_t *ent);
+void xrs_sv_linkedict(prvm_edict_t *ent);
+void xrs_sv_checkvelocity(prvm_edict_t *ent);
+void xrs_sv_physics_clientmove(void);
+void xrs_sv_physics(void);
+void xrs_svphys_odeframe(void);
+
+int SV_GenericHitSuperContentsMask(const prvm_edict_t *passedict)
+{
+	return xrs_sv_hitmask(passedict);
+}
+
+trace_t SV_TracePoint(const vec3_t start, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask)
+{
+	trace_t trace;
+	xrs_sv_tracepoint(&trace, start, type, passedict, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask);
+	return trace;
+}
+
+trace_t SV_TraceLine(const vec3_t start, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend)
+{
+	trace_t trace;
+	xrs_sv_traceline(&trace, start, end, type, passedict, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend);
+	return trace;
+}
+
+trace_t SV_TraceBox(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend)
+{
+	trace_t trace;
+	xrs_sv_tracebox(&trace, start, mins, maxs, end, type, passedict, hitsupercontentsmask, skipsupercontentsmask, skipmaterialflagsmask, extend);
+	return trace;
+}
+
+int SV_PointSuperContents(const vec3_t point)
+{
+	return xrs_sv_pointsupercontents(point);
+}
+
+int SV_EntitiesInBox(const vec3_t mins, const vec3_t maxs, int maxedicts, prvm_edict_t **resultedicts)
+{
+	return xrs_sv_entitiesinbox(mins, maxs, maxedicts, resultedicts);
+}
+
+void SV_LinkEdict_TouchAreaGrid_Call(prvm_edict_t *touch, prvm_edict_t *ent)
+{
+	xrs_sv_touchareagrid_call(touch, ent);
+}
+
+void SV_LinkEdict_TouchAreaGrid(prvm_edict_t *ent)
+{
+	xrs_sv_touchareagrid(ent);
+}
+
+void SV_LinkEdict (prvm_edict_t *ent)
+{
+	xrs_sv_linkedict(ent);
+}
+
+void SV_CheckVelocity (prvm_edict_t *ent)
+{
+	xrs_sv_checkvelocity(ent);
+}
+
+void SV_Physics_ClientMove(void)
+{
+	xrs_sv_physics_clientmove();
+}
+
+void SV_Physics (void)
+{
+	xrs_sv_physics();
+}
+
+/// called by SV_Physics after StartFrame
+void xrs_svphys_odeframe(void)
+{
+#ifdef USEODE
+	World_Physics_Frame(&sv.world, sv.frametime, sv_gravity.value);
+#endif
+}
+#else // XRS_RUST
+
 /*
 ===============================================================================
 
@@ -3102,3 +3249,4 @@ void SV_Physics (void)
 	if (!sv_freezenonclients.integer)
 		sv.time += sv.frametime;
 }
+#endif // XRS_RUST

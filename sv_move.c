@@ -22,6 +22,29 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "prvm_cmds.h"
 
+#ifdef XRS_RUST
+// monster movement is in crates/xrs/src/svphys/monster.rs
+qbool xrs_sv_checkbottom(prvm_edict_t *ent);
+qbool xrs_sv_movestep(prvm_edict_t *ent, const vec_t *move, qbool relink, qbool noenemy);
+void xrs_sv_movetogoal(void);
+
+qbool SV_CheckBottom (prvm_edict_t *ent)
+{
+	return xrs_sv_checkbottom(ent);
+}
+
+qbool SV_movestep (prvm_edict_t *ent, vec3_t move, qbool relink, qbool noenemy, qbool settrace)
+{
+	return xrs_sv_movestep(ent, move, relink, noenemy);
+}
+
+void VM_SV_MoveToGoal(prvm_prog_t *prog)
+{
+	VM_SAFEPARMCOUNT(1, VM_SV_MoveToGoal);
+	xrs_sv_movetogoal();
+}
+#else // XRS_RUST
+
 /*
 =============
 SV_CheckBottom
@@ -446,3 +469,4 @@ void VM_SV_MoveToGoal(prvm_prog_t *prog)
 	}
 }
 
+#endif // XRS_RUST
