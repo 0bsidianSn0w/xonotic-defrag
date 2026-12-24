@@ -46,6 +46,9 @@ speakerlayout_t snd_speakerlayout;
 // Our speaker layouts are based on ALSA. They differ from those
 // Win32 and Mac OS X APIs use when there's more than 4 channels.
 // (rear left + rear right, and front center + LFE are swapped).
+#ifdef XRS_RUST
+// the table is in crates/xrs/src/sndmain/layout.rs
+#else
 #define SND_SPEAKERLAYOUTS (sizeof(snd_speakerlayouts) / sizeof(snd_speakerlayouts[0]))
 static const speakerlayout_t snd_speakerlayouts[] =
 {
@@ -119,6 +122,7 @@ static const speakerlayout_t snd_speakerlayouts[] =
 		}
 	}
 };
+#endif
 
 
 // =======================================================================
@@ -140,7 +144,9 @@ vec3_t listener_origin;
 matrix4x4_t listener_basematrix;
 static unsigned char *listener_pvs = NULL;
 static int listener_pvsbytes = 0;
+#ifndef XRS_RUST
 matrix4x4_t listener_matrix[SND_LISTENERS];
+#endif
 mempool_t *snd_mempool;
 
 // Linked list of known sfx
@@ -157,9 +163,11 @@ static bool current_swapstereo = false;
 static int current_channellayout = SND_CHANNELLAYOUT_AUTO;
 static int current_channellayout_used = SND_CHANNELLAYOUT_AUTO;
 
+#ifndef XRS_RUST
 static float spatialpower, spatialmin, spatialdiff, spatialoffset, spatialfactor;
 typedef enum { SPATIAL_NONE, SPATIAL_LOG, SPATIAL_POW, SPATIAL_THRESH } spatialmethod_t;
 spatialmethod_t spatialmethod;
+#endif
 
 // Cvars declared in sound.h (part of the sound API)
 cvar_t bgmvolume = {CF_CLIENT | CF_ARCHIVE, "bgmvolume", "1", "volume of background music (such as CD music or replacement files such as sound/cdtracks/track002.ogg)"};
@@ -259,6 +267,196 @@ static sfx_t* ambient_sfxs [2] = { NULL, NULL };
 static const char* ambient_names [2] = { "sound/ambience/water1.wav", "sound/ambience/wind2.wav" };
 
 extern cvar_t v_flipped;
+extern cvar_t cl_gameplayfix_soundsmovewithentities;
+
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/sndmain.rs. What it needs of the engine is in the structs below; the C stays as the
+// reference and for builds without Rust. Locking is only done in here (S_StopChannel, S_StopAllSounds) and by the
+// callbacks of S_PaintAndSubmit, at the same places as in the C.
+
+/// spatial.rs Spatial
+typedef struct xrs_snd_spatial_s
+{
+	float power, min, diff, offset, factor;
+	int method;
+	int upper_silent;
+	int unused;
+	matrix4x4_t base; ///< listener_basematrix
+	matrix4x4_t rotate[SND_LISTENERS]; ///< set with the speaker layout
+	float matrix[2][3][4][4];
+}
+xrs_snd_spatial_t;
+
+/// sndmain.rs Sound
+typedef struct xrs_snd_s
+{
+	void (*printf)(const char *fmt, ...);
+	void (*dprintf)(const char *fmt, ...);
+	void (*stop)(unsigned int channel_ind, qbool lockmutex, qbool freesfx);
+	void (*follow)(channel_t *ch);
+	qbool (*occluded)(const float *origin);
+	float (*channel_volume)(int entchannel);
+	double (*random)(float max);
+
+	channel_t *channels;
+	const unsigned int *total_channels;
+	uint64_t *playing;
+	const speakerlayout_t *layout;
+	const float *listener_origin;
+	xrs_snd_spatial_t *spatial;
+	const float *volumes[5][8];
+
+	// set by S_XrsValues
+	float staticvolume, volume, maxchannelvolume, mastervolume, soundradius;
+	float attenuation_exponent, attenuation_decibel, frontangle;
+	int prologic, occlusion;
+	int viewentity, viewentity_csqc, maxclients;
+	bool follows;
+
+	// set by S_XrsStartValues
+	bool quake_protocol;
+	int start_looping, start_nonlooping;
+	float random_time, random_tics;
+}
+xrs_snd_t;
+
+/// spatial.rs Settings
+typedef struct xrs_snd_settings_s
+{
+	float min, max, control, power, min_radius, max_radius;
+}
+xrs_snd_settings_t;
+
+/// update.rs Ambient
+typedef struct xrs_snd_ambient_s
+{
+	unsigned char levels[NUM_AMBIENTS];
+	float fade, level;
+	double time;
+}
+xrs_snd_ambient_t;
+
+/// paint.rs Paint
+typedef struct xrs_snd_paint_s
+{
+	void (*printf)(const char *fmt, ...);
+	void (*dprintf)(const char *fmt, ...);
+	unsigned int (*sound_time)(void);
+	qbool (*lock)(void);
+	void (*unlock)(void);
+	void (*submit)(void);
+	void (*mix)(void *stream, unsigned int frames);
+	unsigned int *soundtime, *extrasoundtime;
+	qbool *usethreadedmixing;
+	qbool *recording_sound;
+
+	int soundtimehack;
+	unsigned int oldsoundtime;
+
+	snd_ringbuffer_t *buffer;
+	double demotime, realtime, capture_frame, capture_framerate;
+	int capture_soundrate;
+	float mixahead;
+	bool capture_realtime, capture_active, timedemo, simsound, threaded, blocked;
+}
+xrs_snd_paint_t;
+
+/// sfxlist.rs SfxIndex
+typedef struct xrs_sfxindex_s
+{
+	unsigned int hashes[2048];
+	sfx_t *sfx[2048];
+	unsigned int len, incomplete;
+}
+xrs_sfxindex_t;
+
+_Static_assert(SND_LISTENERS == 8 && NUM_AMBIENTS == 4 && MAX_DYNAMIC_CHANNELS == 512 && MAX_EDICTS == 32768 && MAX_QPATH == 128, "constants (xrs sndmain.rs)");
+_Static_assert(CHANNELFLAG_FORCELOOP == 2 && CHANNELFLAG_LOCALSOUND == 4 && CHANNELFLAG_PAUSED == 8 && CHANNELFLAG_FULLVOLUME == 16, "channel flags (xrs sndmain.rs)");
+_Static_assert(CHAN_MIN_SINGLE == 1 && CHAN_MAX_SINGLE == 127, "entity channels (xrs channels.rs)");
+_Static_assert(sizeof(sfx_t) == 192 && offsetof(sfx_t, next) == 128 && offsetof(sfx_t, memsize) == 136 && offsetof(sfx_t, format) == 144 && offsetof(sfx_t, flags) == 152 && offsetof(sfx_t, loopstart) == 156 && offsetof(sfx_t, total_length) == 160, "sfx_t layout (xrs sndmain.rs)");
+_Static_assert(offsetof(sfx_t, fetcher) == 168 && offsetof(sfx_t, fetcher_data) == 176 && offsetof(sfx_t, volume_mult) == 184 && offsetof(sfx_t, volume_peak) == 188, "sfx_t layout (xrs sndmain.rs)");
+_Static_assert(sizeof(snd_format_t) == 8 && offsetof(snd_format_t, width) == 4 && offsetof(snd_format_t, channels) == 6, "snd_format_t layout (xrs sndmain.rs)");
+_Static_assert(sizeof(channel_t) == 104 && offsetof(channel_t, basevolume) == 8 && offsetof(channel_t, flags) == 12 && offsetof(channel_t, entnum) == 16 && offsetof(channel_t, entchannel) == 20 && offsetof(channel_t, origin) == 24 && offsetof(channel_t, distfade) == 36, "channel_t layout (xrs sndmain.rs)");
+_Static_assert(offsetof(channel_t, fetcher_data) == 40 && offsetof(channel_t, prologic_invert) == 48 && offsetof(channel_t, basespeed) == 52 && offsetof(channel_t, mixspeed) == 56 && offsetof(channel_t, volume) == 60 && offsetof(channel_t, position) == 96, "channel_t layout (xrs sndmain.rs)");
+_Static_assert(sizeof(speakerlayout_t) == 176 && offsetof(speakerlayout_t, channels) == 8 && offsetof(speakerlayout_t, listeners) == 12, "speakerlayout_t layout (xrs sndmain.rs)");
+_Static_assert(sizeof(listener_t) == 20 && offsetof(listener_t, yawangle) == 4 && offsetof(listener_t, dotscale) == 8 && offsetof(listener_t, dotbias) == 12 && offsetof(listener_t, ambientvolume) == 16, "listener_t layout (xrs sndmain.rs)");
+_Static_assert(sizeof(snd_ringbuffer_t) == 32 && offsetof(snd_ringbuffer_t, ring) == 8 && offsetof(snd_ringbuffer_t, maxframes) == 16 && offsetof(snd_ringbuffer_t, startframe) == 20 && offsetof(snd_ringbuffer_t, endframe) == 24, "snd_ringbuffer_t layout (xrs paint.rs)");
+_Static_assert(sizeof(xrs_snd_spatial_t) == 992 && offsetof(xrs_snd_spatial_t, rotate) == 96 && offsetof(xrs_snd_spatial_t, matrix) == 608, "xrs_snd_spatial_t layout (xrs spatial.rs)");
+_Static_assert(sizeof(xrs_snd_t) == 496 && offsetof(xrs_snd_t, volumes) == 104 && offsetof(xrs_snd_t, staticvolume) == 424 && offsetof(xrs_snd_t, follows) == 476 && offsetof(xrs_snd_t, quake_protocol) == 477 && offsetof(xrs_snd_t, random_tics) == 492, "xrs_snd_t layout (xrs sndmain.rs)");
+_Static_assert(sizeof(xrs_snd_ambient_t) == 24 && offsetof(xrs_snd_ambient_t, time) == 16, "xrs_snd_ambient_t layout (xrs update.rs)");
+_Static_assert(sizeof(xrs_snd_paint_t) == 152 && offsetof(xrs_snd_paint_t, soundtimehack) == 88 && offsetof(xrs_snd_paint_t, buffer) == 96 && offsetof(xrs_snd_paint_t, mixahead) == 140 && offsetof(xrs_snd_paint_t, blocked) == 149, "xrs_snd_paint_t layout (xrs paint.rs)");
+_Static_assert(sizeof(xrs_sfxindex_t) == 24584, "xrs_sfxindex_t layout (xrs sfxlist.rs)");
+
+int xrs_snd_start(const xrs_snd_t *s, int entnum, int entchannel, sfx_t *sfx, const vec3_t origin, float fvol, float attenuation, float startposition, int flags, float fspeed, bool change);
+void xrs_snd_start_static(const xrs_snd_t *s, unsigned int index, sfx_t *sfx, const vec3_t origin, float fvol, float attenuation);
+int xrs_snd_find_channel(const channel_t *channels, unsigned int count, int entnum, int entchannel);
+float xrs_snd_position(const channel_t *ch);
+void xrs_snd_spatial_settings(xrs_snd_spatial_t *spatial, const xrs_snd_settings_t *settings);
+void xrs_snd_listener(xrs_snd_spatial_t *spatial, const speakerlayout_t *layout);
+int xrs_snd_set_layout(speakerlayout_t *out, unsigned short channels, bool swap, int wanted, int used, int (*set_wanted)(int), void (*printf)(const char *fmt, ...));
+void xrs_snd_update_ambient(const xrs_snd_t *s, const xrs_snd_ambient_t *a);
+void xrs_snd_update_channels(const xrs_snd_t *s, int *totalsounds, int *mixedsounds);
+long long xrs_snd_paint(xrs_snd_paint_t *p);
+unsigned int xrs_snd_extra_time(unsigned int oldpaintedtime, unsigned int maxframes);
+sfx_t *xrs_sfx_find(const xrs_sfxindex_t *index, sfx_t *known, const char *name);
+void xrs_sfx_add(xrs_sfxindex_t *index, sfx_t **known, sfx_t *sfx, const char *name);
+bool xrs_sfx_remove(xrs_sfxindex_t *index, sfx_t **known, sfx_t *sfx);
+
+/// a bit for every dynamic channel that may have an sfx; everything that sets the sfx of one has to set its bit
+static uint64_t playing_channels[MAX_DYNAMIC_CHANNELS / 64];
+static xrs_snd_spatial_t snd_spatial;
+static xrs_sfxindex_t known_sfx_index;
+
+static void S_FollowEntity(channel_t *ch);
+static qbool S_Occluded(const float *origin);
+static float S_OtherChannelVolume(int entchannel);
+static double S_RandomOffset(float max) { return lhrandom(0, max); }
+
+static xrs_snd_t snd_xrs =
+{
+	Con_Printf, Con_DPrintf, S_StopChannel, S_FollowEntity, S_Occluded, S_OtherChannelVolume, S_RandomOffset,
+	channels, &total_channels, playing_channels, &snd_speakerlayout, listener_origin, &snd_spatial,
+	{
+#define VOLUMES(name) {&(name##0volume).value, &(name##1volume).value, &(name##2volume).value, &(name##3volume).value, &(name##4volume).value, &(name##5volume).value, &(name##6volume).value, &(name##7volume).value}
+		VOLUMES(snd_csqcchannel), VOLUMES(snd_worldchannel), VOLUMES(snd_playerchannel), VOLUMES(snd_entchannel), VOLUMES(snd_channel)
+#undef VOLUMES
+	}
+};
+
+/// everything snd_xrs needs for spatialization, as it is now
+static void S_XrsValues(void)
+{
+	xrs_snd_t *s = &snd_xrs;
+
+	s->staticvolume = snd_staticvolume.value;
+	s->volume = volume.value;
+	s->maxchannelvolume = snd_maxchannelvolume.value;
+	s->mastervolume = mastervolume.value;
+	s->soundradius = snd_soundradius.value;
+	s->attenuation_exponent = snd_attenuation_exponent.value;
+	s->attenuation_decibel = snd_attenuation_decibel.value;
+	s->frontangle = snd_spatialization_prologic_frontangle.value;
+	s->prologic = snd_spatialization_prologic.integer;
+	s->occlusion = snd_spatialization_occlusion.integer;
+	s->viewentity = cl.viewentity;
+	s->viewentity_csqc = CL_VM_GetViewEntity();
+	s->maxclients = cl.maxclients;
+	s->follows = cls.state == ca_connected && cl_gameplayfix_soundsmovewithentities.integer;
+}
+
+/// and for starting a sound
+static void S_XrsStartValues(void)
+{
+	xrs_snd_t *s = &snd_xrs;
+
+	S_XrsValues();
+	s->quake_protocol = cls.protocol == PROTOCOL_QUAKE || cls.protocol == PROTOCOL_QUAKEWORLD;
+	s->start_looping = snd_startloopingsounds.integer;
+	s->start_nonlooping = snd_startnonloopingsounds.integer;
+	s->random_time = snd_identicalsoundrandomization_time.value;
+	s->random_tics = (cls.state == ca_connected) ? (snd_identicalsoundrandomization_tics.value * (cl.mtime[0] - cl.mtime[1])) : 0;
+}
+#endif
 
 
 // ====================================================================
@@ -390,6 +588,28 @@ int S_GetSoundWidth(void)
 }
 
 
+#ifdef XRS_RUST
+static int S_SetLayoutCvar(int layout)
+{
+	Cvar_SetValueQuick(&snd_channellayout, layout);
+	return snd_channellayout.integer;
+}
+
+static void S_SetChannelLayout (void)
+{
+	unsigned int i;
+	bool swap = boolxor(snd_swapstereo.integer, v_flipped.integer);
+
+	current_channellayout_used = xrs_snd_set_layout(&snd_speakerlayout, snd_renderbuffer->format.channels, swap, snd_channellayout.integer, current_channellayout_used, S_SetLayoutCvar, Con_Printf);
+	current_swapstereo = swap;
+	current_channellayout = snd_channellayout.integer;
+	// S_Update hasn't seen this layout yet
+	snd_spatial.upper_silent = false;
+	// the rotation part of what S_Update has as listener_matrix (see there)
+	for (i = 0; i < SND_LISTENERS; i++)
+		Matrix4x4_CreateFromQuakeEntity(&snd_spatial.rotate[i], 0, 0, 0, 0, -snd_speakerlayout.listeners[i].yawangle, 0, 1);
+}
+#else
 #define SWAP_LISTENERS(l1, l2, tmpl) { tmpl = (l1); (l1) = (l2); (l2) = tmpl; }
 
 static void S_SetChannelLayout (void)
@@ -471,6 +691,7 @@ static void S_SetChannelLayout (void)
 	current_channellayout = snd_channellayout.integer;
 	current_channellayout_used = layout;
 }
+#endif
 
 
 void S_Startup (void)
@@ -648,8 +869,12 @@ void S_Startup (void)
 		// The extra time must be a multiple of the render buffer size
 		// to avoid modifying the current position in the buffer,
 		// some modules write directly to a shared (DMA) buffer
+#ifdef XRS_RUST
+		extrasoundtime = xrs_snd_extra_time(oldpaintedtime, snd_renderbuffer->maxframes);
+#else
 		extrasoundtime = oldpaintedtime + snd_renderbuffer->maxframes - 1;
 		extrasoundtime -= extrasoundtime % snd_renderbuffer->maxframes;
+#endif
 		Con_Printf("S_Startup: extra sound time = %u\n", extrasoundtime);
 
 		soundtime = extrasoundtime;
@@ -819,6 +1044,9 @@ void S_Init(void)
 	Cvar_SetValueQuick(&snd_initialized, true);
 
 	known_sfx = NULL;
+#ifdef XRS_RUST
+	memset(&known_sfx_index, 0, sizeof(known_sfx_index));
+#endif
 
 	total_channels = MAX_DYNAMIC_CHANNELS + NUM_AMBIENTS;	// no statics
 	memset(channels, 0, MAX_CHANNELS * sizeof(channel_t));
@@ -909,27 +1137,42 @@ sfx_t *S_FindName (const char *name)
 	}
 
 	// Look for this sound in the list of known sfx
+#ifdef XRS_RUST
+	sfx = xrs_sfx_find(&known_sfx_index, known_sfx, name);
+	if (sfx)
+		return sfx;
+#else
 	// TODO: hash table search?
 	for (sfx = known_sfx; sfx != NULL; sfx = sfx->next)
 		if(!strcmp (sfx->name, name))
 			return sfx;
+#endif
 
 	// check for # in the beginning, try lookup by soundindex
 	if (name[0] == '#' && name[1])
 	{
 		int soundindex = atoi(name + 1);
 		if (soundindex > 0 && soundindex < MAX_SOUNDS)
+#ifdef XRS_RUST
+			// the C crashes if the server has no sound of that number
+			if (cl.sound_precache[soundindex] && cl.sound_precache[soundindex]->name[0])
+#else
 			if (cl.sound_precache[soundindex]->name[0])
+#endif
 				return cl.sound_precache[soundindex];
 	}
 
 	// Add a sfx_t struct for this sound
 	sfx = (sfx_t *)Mem_Alloc (snd_mempool, sizeof (*sfx));
 	memset (sfx, 0, sizeof(*sfx));
+#ifdef XRS_RUST
+	xrs_sfx_add(&known_sfx_index, &known_sfx, sfx, name);
+#else
 	dp_strlcpy (sfx->name, name, sizeof (sfx->name));
 	sfx->memsize = sizeof(*sfx);
 	sfx->next = known_sfx;
 	known_sfx = sfx;
+#endif
 
 	return sfx;
 }
@@ -952,6 +1195,13 @@ void S_FreeSfx (sfx_t *sfx, qbool force)
 		Con_Printf ("unloading sound %s\n", sfx->name);
 
 	// Remove it from the list of known sfx
+#ifdef XRS_RUST
+	if (!xrs_sfx_remove(&known_sfx_index, &known_sfx, sfx))
+	{
+		Con_Printf ("S_FreeSfx: Can't find SFX %s in the list!\n", sfx->name);
+		return;
+	}
+#else
 	if (sfx == known_sfx)
 		known_sfx = known_sfx->next;
 	else
@@ -970,6 +1220,7 @@ void S_FreeSfx (sfx_t *sfx, qbool force)
 			return;
 		}
 	}
+#endif
 
 	// Stop all channels using this sfx
 	for (i = 0; i < total_channels; i++)
@@ -1108,6 +1359,59 @@ qbool S_IsSoundPrecached (const sfx_t *sfx)
 }
 
 
+#ifdef XRS_RUST
+// SND_Spatialize_WithSfx's parts that ask the rest of the engine
+
+/// moves a channel's origin along with its entity (entnum > 0)
+static void S_FollowEntity(channel_t *ch)
+{
+	if (ch->entnum >= MAX_EDICTS)
+	{
+		if (CLVM_prog->loaded && ch->entnum > MAX_EDICTS)
+			if (!CL_VM_GetEntitySoundOrigin(ch->entnum, ch->origin))
+				ch->entnum = MAX_EDICTS; // entity was removed, disown sound
+	}
+	else if (cl.entities[ch->entnum].state_current.active)
+	{
+		model_t *model;
+		model = CL_GetModelByIndex(cl.entities[ch->entnum].state_current.modelindex);
+		if (model && model->soundfromcenter)
+			VectorMAM(0.5f, cl.entities[ch->entnum].render.mins, 0.5f, cl.entities[ch->entnum].render.maxs, ch->origin);
+		else
+			Matrix4x4_OriginFromMatrix(&cl.entities[ch->entnum].render.matrix, ch->origin);
+	}
+	else if (CLVM_prog->loaded && cl.csqc_server2csqcentitynumber[ch->entnum])
+	{
+		if (!CL_VM_GetEntitySoundOrigin(cl.csqc_server2csqcentitynumber[ch->entnum] + MAX_EDICTS, ch->origin))
+			ch->entnum = MAX_EDICTS; // entity was removed, disown sound
+	}
+}
+
+/// snd_spatialization_occlusion (not 0): is the listener shut off from a sound at `origin`?
+static qbool S_Occluded(const float *origin)
+{
+	if (snd_spatialization_occlusion.integer & 1)
+		if (listener_pvs && cl.worldmodel)
+		{
+			int cluster = cl.worldmodel->brush.PointInLeaf(cl.worldmodel, origin)->clusterindex;
+			if (cluster >= 0 && cluster < 8 * listener_pvsbytes && !CHECKPVSBIT(listener_pvs, cluster))
+				return true;
+		}
+
+	if (snd_spatialization_occlusion.integer & 2)
+		if (cl.worldmodel && cl.worldmodel->brush.TraceLineOfSight && !cl.worldmodel->brush.TraceLineOfSight(cl.worldmodel, listener_origin, origin, origin, origin))
+			return true;
+
+	return false;
+}
+
+/// the volume cvar of an entity channel that isn't 0 to 7
+static float S_OtherChannelVolume(int entchannel)
+{
+	char vabuf[1024];
+	return Cvar_VariableValueOr(&cvars_all, va(vabuf, sizeof(vabuf), "snd_channel%dvolume", CHAN_ENGINE2CVAR(entchannel)), 1.0, ~0);
+}
+#else
 /*
 =================
 SND_PickChannel
@@ -1187,7 +1491,6 @@ SND_Spatialize
 Spatializes a channel
 =================
 */
-extern cvar_t cl_gameplayfix_soundsmovewithentities;
 static void SND_Spatialize_WithSfx(channel_t *ch, qbool isstatic, sfx_t *sfx)
 {
 	int i;
@@ -1505,12 +1808,23 @@ static void SND_Spatialize(channel_t *ch, qbool isstatic)
 	sfx_t *sfx = ch->sfx;
 	SND_Spatialize_WithSfx(ch, isstatic, sfx);
 }
-
+#endif
 
 // =======================================================================
 // Start a sound effect
 // =======================================================================
 
+#ifdef XRS_RUST
+int S_StartSound_StartPosition_Flags (int entnum, int entchannel, sfx_t *sfx, vec3_t origin, float fvol, float attenuation, float startposition, int flags, float fspeed)
+{
+	if (snd_renderbuffer == NULL || sfx == NULL || nosound.integer)
+		return -1;
+	if (sfx != &changevolume_sfx && sfx->fetcher == NULL)
+		return -1;
+	S_XrsStartValues();
+	return xrs_snd_start(&snd_xrs, entnum, entchannel, sfx, origin, fvol, attenuation, startposition, flags, fspeed, sfx == &changevolume_sfx);
+}
+#else
 static void S_PlaySfxOnChannel (sfx_t *sfx, channel_t *target_chan, unsigned int flags, vec3_t origin, float fvol, float attenuation, qbool isstatic, int entnum, int entchannel, int startpos, float fspeed)
 {
 	if (!sfx)
@@ -1639,6 +1953,7 @@ int S_StartSound_StartPosition_Flags (int entnum, int entchannel, sfx_t *sfx, ve
 
 	return (target_chan - channels);
 }
+#endif
 
 int S_StartSound (int entnum, int entchannel, sfx_t *sfx, vec3_t origin, float fvol, float attenuation)
 {
@@ -1697,6 +2012,11 @@ qbool S_SetChannelFlag (unsigned int ch_ind, unsigned int flag, qbool value)
 
 void S_StopSound(int entnum, int entchannel)
 {
+#ifdef XRS_RUST
+	int i = xrs_snd_find_channel(channels, MAX_DYNAMIC_CHANNELS, entnum, entchannel);
+	if (i >= 0)
+		S_StopChannel (i, true, false);
+#else
 	unsigned int i;
 
 	for (i = 0; i < MAX_DYNAMIC_CHANNELS; i++)
@@ -1705,6 +2025,7 @@ void S_StopSound(int entnum, int entchannel)
 			S_StopChannel (i, true, false);
 			return;
 		}
+#endif
 }
 
 void S_StopAllSounds(void)
@@ -1772,6 +2093,9 @@ void S_SetChannelSpeed(unsigned int ch_ind, float fspeed)
 
 float S_GetChannelPosition (unsigned int ch_ind)
 {
+#ifdef XRS_RUST
+	return xrs_snd_position(&channels[ch_ind]);
+#else
 	// note: this is NOT accurate yet
 	double s;
 	channel_t *ch = &channels[ch_ind];
@@ -1785,10 +2109,15 @@ float S_GetChannelPosition (unsigned int ch_ind)
 		s += _snd_mixahead.value;
 	*/
 	return (float)s;
+#endif
 }
 
 float S_GetEntChannelPosition(int entnum, int entchannel)
 {
+#ifdef XRS_RUST
+	int i = xrs_snd_find_channel(channels, total_channels, entnum, entchannel);
+	return i >= 0 ? S_GetChannelPosition(i) : -1; // -1: no playing sound in this channel
+#else
 	channel_t *ch;
 	unsigned int i;
 
@@ -1799,6 +2128,7 @@ float S_GetEntChannelPosition(int entnum, int entchannel)
 			return S_GetChannelPosition(i);
 	}
 	return -1; // no playing sound in this channel
+#endif
 }
 
 /*
@@ -1808,7 +2138,9 @@ S_StaticSound
 */
 void S_StaticSound (sfx_t *sfx, vec3_t origin, float fvol, float attenuation)
 {
+#ifndef XRS_RUST
 	channel_t	*target_chan;
+#endif
 
 	if (snd_renderbuffer == NULL || sfx == NULL || nosound.integer)
 		return;
@@ -1824,8 +2156,14 @@ void S_StaticSound (sfx_t *sfx, vec3_t origin, float fvol, float attenuation)
 		return;
 	}
 
+#ifdef XRS_RUST
+	S_XrsStartValues();
+	total_channels++;
+	xrs_snd_start_static(&snd_xrs, total_channels - 1, sfx, origin, fvol, attenuation);
+#else
 	target_chan = &channels[total_channels++];
 	S_PlaySfxOnChannel (sfx, target_chan, CHANNELFLAG_FORCELOOP, origin, fvol, attenuation, true, 0, 0, 0, 1.0f);
+#endif
 }
 
 /*
@@ -1833,6 +2171,59 @@ void S_StaticSound (sfx_t *sfx, vec3_t origin, float fvol, float attenuation)
 S_UpdateAmbientSounds
 ===================
 */
+#ifdef XRS_RUST
+static void S_UpdateAmbientSounds (void)
+{
+	xrs_snd_ambient_t a = {{0}, ambient_fade.value, ambient_level.value, cl.time - cl.oldtime};
+
+	if (cl.worldmodel && cl.worldmodel->brush.AmbientSoundLevelsForPoint)
+		cl.worldmodel->brush.AmbientSoundLevelsForPoint(cl.worldmodel, listener_origin, a.levels, sizeof(a.levels));
+
+	S_SetUnderwaterIntensity();
+
+	xrs_snd_update_ambient(&snd_xrs, &a);
+}
+
+static void S_PaintAndSubmit (void)
+{
+	static xrs_snd_paint_t p =
+	{
+		Con_Printf, Con_DPrintf, SndSys_GetSoundTime, SndSys_LockRenderBuffer, SndSys_UnlockRenderBuffer, SndSys_Submit, S_MixToBuffer,
+		&soundtime, &extrasoundtime, &snd_usethreadedmixing,
+#ifdef CONFIG_VIDEO_CAPTURE
+		&recording_sound,
+#else
+		NULL,
+#endif
+		.soundtimehack = -1
+	};
+	long long latency;
+
+	if (snd_renderbuffer == NULL || nosound.integer)
+		return;
+
+	p.buffer = snd_renderbuffer;
+	p.demotime = cl.mtime[0];
+	p.realtime = host.realtime - snd_starttime;
+#ifdef CONFIG_VIDEO_CAPTURE
+	p.capture_soundrate = cls.capturevideo.soundrate;
+	p.capture_realtime = cls.capturevideo.realtime;
+	p.capture_frame = cls.capturevideo.frame;
+	p.capture_framerate = cls.capturevideo.framerate;
+	p.capture_active = cls.capturevideo.active;
+#endif
+	p.mixahead = _snd_mixahead.value;
+	p.timedemo = cls.timedemo;
+	p.simsound = simsound;
+	p.threaded = snd_threaded;
+	p.blocked = snd_blocked;
+	latency = xrs_snd_paint(&p);
+	if (latency < 0)
+		return;
+	cls.soundstats.latency_milliseconds = latency;
+	R_TimeReport("audiomix");
+}
+#else
 static void S_UpdateAmbientSounds (void)
 {
 	int			i;
@@ -2050,6 +2441,7 @@ static void S_PaintAndSubmit (void)
 	cls.soundstats.latency_milliseconds = (snd_renderbuffer->endframe - snd_renderbuffer->startframe) * 1000 / snd_renderbuffer->format.speed;
 	R_TimeReport("audiomix");
 }
+#endif
 
 /*
 ============
@@ -2060,9 +2452,11 @@ Called once each time through the main loop
 */
 void S_Update(const matrix4x4_t *listenermatrix)
 {
+#ifndef XRS_RUST
 	unsigned int i, j, k;
 	channel_t *ch, *combine;
 	matrix4x4_t rotatematrix;
+#endif
 
 	if (snd_renderbuffer == NULL || nosound.integer)
 		return;
@@ -2072,6 +2466,12 @@ void S_Update(const matrix4x4_t *listenermatrix)
 	           || (snd_mutewhenidle.integer == 2 && vid_hidden)
 	           || cls.timedemo;
 
+#ifdef XRS_RUST
+	{
+		xrs_snd_settings_t settings = {snd_spatialization_min.value, snd_spatialization_max.value, snd_spatialization_control.value, snd_spatialization_power.value, snd_spatialization_min_radius.value, snd_spatialization_max_radius.value};
+		xrs_snd_spatial_settings(&snd_spatial, &settings);
+	}
+#else
 	{
 		double mindist_trans, maxdist_trans;
 
@@ -2110,6 +2510,7 @@ void S_Update(const matrix4x4_t *listenermatrix)
 			spatialmethod = SPATIAL_NONE;
 
 	}
+#endif
 
 	// If snd_swapstereo or snd_channellayout has changed, recompute the channel layout
 	if (current_swapstereo != boolxor(snd_swapstereo.integer, v_flipped.integer) ||
@@ -2130,6 +2531,11 @@ void S_Update(const matrix4x4_t *listenermatrix)
 		listener_pvsbytes = 0;
 	}
 
+#ifdef XRS_RUST
+	S_XrsValues();
+	snd_spatial.base = listener_basematrix;
+	xrs_snd_listener(&snd_spatial, &snd_speakerlayout);
+#else
 	// calculate the current matrices
 	for (j = 0;j < SND_LISTENERS;j++)
 	{
@@ -2146,14 +2552,20 @@ void S_Update(const matrix4x4_t *listenermatrix)
 		// Isn't Matrix4x4_CreateFromQuakeEntity a bit misleading because this
 		// does not actually refer to an entity?
 	}
+#endif
 
 	// update general area ambient sound sources
 	S_UpdateAmbientSounds ();
 
+#ifndef XRS_RUST
 	combine = NULL;
+#endif
 	R_TimeReport("audioprep");
 
 	// update spatialization for static and dynamic sounds
+#ifdef XRS_RUST
+	xrs_snd_update_channels(&snd_xrs, &cls.soundstats.totalsounds, &cls.soundstats.mixedsounds);
+#else
 	cls.soundstats.totalsounds = 0;
 	cls.soundstats.mixedsounds = 0;
 	ch = channels+NUM_AMBIENTS;
@@ -2205,6 +2617,7 @@ void S_Update(const matrix4x4_t *listenermatrix)
 		if (k < SND_LISTENERS)
 			cls.soundstats.mixedsounds++;
 	}
+#endif
 	R_TimeReport("audiospatialize");
 
 	// debugging output
