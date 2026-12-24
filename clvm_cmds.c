@@ -7,7 +7,7 @@
 #include "jpeg.h"
 #include "image.h"
 #ifdef XRS_RUST
-// xonotic-rs: most of the builtins here that do more than call one engine function are crates/xrs/src/clvm
+// xonotic-rs: the builtins that work on entities, tags, skeletons and polygons are crates/xrs/src/clvm
 #include "xrs_clvm.h"
 #endif
 
@@ -856,6 +856,7 @@ static void VM_CL_R_AddEntity (prvm_prog_t *prog)
 	t = Sys_DirtyTime() - t;if (t < 0 || t >= 1800) t = 0;
 	prog->functions[PRVM_clientfunction(CSQC_UpdateView)].totaltime -= t;
 }
+#endif
 
 //#303 float(float property, ...) setproperty (EXT_CSQC)
 //#303 float(float property) getproperty
@@ -1175,7 +1176,6 @@ static void VM_CL_R_SetView (prvm_prog_t *prog)
 	}
 	PRVM_G_FLOAT(OFS_RETURN) = 1;
 }
-#endif
 
 //#305 void(vector org, float radius, vector lightcolours[, float style, string cubemapname, float pflags]) adddynamiclight (EXT_CSQC)
 static void VM_CL_R_AddDynamicLight (prvm_prog_t *prog)
@@ -1233,7 +1233,6 @@ static void VM_CL_R_AddDynamicLight (prvm_prog_t *prog)
 
 //============================================================================
 
-#ifndef XRS_RUST
 //#310 vector (vector v) cs_unproject (EXT_CSQC)
 static void VM_CL_unproject (prvm_prog_t *prog)
 {
@@ -1274,7 +1273,6 @@ static void VM_CL_project (prvm_prog_t *prog)
 	// after transforming, relative position to viewport (0..1) = 0.5 * (1 + v[2]/v[0]/-frustum_{x \or y})
 	// as 2D drawing honors the viewport too, to get the same pixel, we simply multiply this by conwidth/height
 }
-#endif
 
 //=============================================================================
 // Draw builtins (client & menu)
@@ -2051,7 +2049,6 @@ void VM_getimagesize(prvm_prog_t *prog)
 	PRVM_G_VECTOR(OFS_RETURN)[2] = 0;
 }
 
-#ifndef XRS_RUST
 //#330 float(float stnum) getstatf (EXT_CSQC)
 static void VM_CL_getstatf (prvm_prog_t *prog)
 {
@@ -2125,7 +2122,6 @@ static void VM_CL_getstats (prvm_prog_t *prog)
 	t_len = dp_strlcpy(t, (char*)&cl.stats[i], sizeof(t));
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, t, t_len);
 }
-#endif
 
 //#333 void(entity e, float mdlindex) setmodelindex (EXT_CSQC)
 static void VM_CL_setmodelindex (prvm_prog_t *prog)
@@ -3589,7 +3585,6 @@ static void VM_InitParticleSpawner (prvm_prog_t *prog, int maxthemes)
 	vmpartspawner.verified = true;
 }
 
-#ifndef XRS_RUST
 // reset particle theme to default values
 static void VM_ResetParticleTheme (vmparticletheme_t *theme)
 {
@@ -4046,6 +4041,7 @@ static void VM_CL_SpawnParticleDelayed (prvm_prog_t *prog)
 //CSQC engine entities query
 //====================
 
+#ifndef XRS_RUST
 // float(float entitynum, float whatfld) getentity;
 // vector(float entitynum, float whatfld) getentityvec;
 // querying engine-drawn entity
@@ -5055,9 +5051,6 @@ static void VM_CL_V_CalcRefdef(prvm_prog_t *prog)
 
 #ifdef XRS_RUST
 // what crates/xrs/src/clvm uses of the engine (Env in clvm/vm.rs)
-_Static_assert(sizeof(vmparticletheme_t) == 112 && offsetof(vmparticletheme_t, qualityreduction) == 64 && offsetof(vmparticletheme_t, spin) == 108, "layout crates/xrs/src/clvm/particles.rs relies on");
-_Static_assert(pt_static == 2 && PBLEND_ADD == 1 && PARTICLE_BILLBOARD == 0, "constants of crates/xrs/src/clvm/particles.rs");
-_Static_assert(offsetof(vmparticlespawner_t, verified) == sizeof(void *) + 1 && offsetof(vmparticlespawner_t, themes) == 2 * sizeof(void *) && offsetof(vmparticlespawner_t, max_themes) == 3 * sizeof(void *), "layout crates/xrs/src/clvm/particles.rs relies on");
 
 static void *CLVM_Realloc(void *pool, void *data, size_t size)
 {
@@ -5092,18 +5085,6 @@ static msurface_t *CLVM_MeshSurface(model_t *mod, const char *name, int drawflag
 	return Mod_Mesh_AddSurface(mod, Mod_Mesh_GetTexture(mod, name, drawflags, TEXF_ALPHA, materialflags), false);
 }
 
-static qbool CLVM_NewParticle(const vmparticletheme_t *t, const float *org, const float *dir, const float *delay)
-{
-	particle_t *part = CL_NewParticle(org, t->typeindex, t->color1, t->color2, t->tex, t->size, t->sizeincrease, t->alpha, t->alphafade, t->gravity, t->bounce,
-		org[0], org[1], org[2], dir[0], dir[1], dir[2], t->airfriction, t->liquidfriction, t->originjitter, t->velocityjitter, t->qualityreduction, t->lifetime,
-		t->stretch, t->blendmode, t->orientation, t->staincolor1, t->staincolor2, t->staintex, t->stainalpha, t->stainsize, t->angle, t->spin, NULL);
-	if (!part)
-		return false;
-	if (delay)
-		part->delayedspawn = cl.time + *delay;
-	return true;
-}
-
 extern cvar_t cl_noplayershadow;
 extern cvar_t mod_alias_supporttagscale;
 extern cvar_t prvm_statehash;
@@ -5111,13 +5092,12 @@ const xrs_clvm_env_t xrs_clvm_env =
 {
 	&cl, CLVM_prog, &cls.protocol, &cls.servermovesequence, &cl_message, &host.realtime,
 	&r_refdef.scene.numentities, &r_refdef.scene.maxentities, (entity_render_t *const *const *)&r_refdef.scene.entities,
-	&r_refdef.view.matrix, &r_refdef.view.x, &r_refdef.view.frustum_x, &r_refdef.view.ortho_x, &r_refdef.view.useperspective, &r_refdef.view.isoverlay, &r_refdef.view.ismain, &r_refdef.view.quality,
-	&r_refdef.fog_density, &vid.mode.width, (const unsigned char (*)[3])palette_rgb_pantscolormap, (const unsigned char (*)[3])palette_rgb_shirtcolormap, &vmpartspawner,
-	&vid_conwidth, &vid_conheight, &v_flipped, &r_drawworld, &r_fullbright, &r_lerpsprites, &r_lerpmodels, &developer_extra, &csqc_lowres, &csqc_polygons_defaultmaterial_nocullface,
+	&r_refdef.view.matrix, (const unsigned char (*)[3])palette_rgb_pantscolormap, (const unsigned char (*)[3])palette_rgb_shirtcolormap,
+	&r_fullbright, &r_lerpsprites, &r_lerpmodels, &developer_extra, &csqc_polygons_defaultmaterial_nocullface,
 	&cl_noplayershadow, &sv_gameplayfix_blowupfallenzombies, &sv_gameplayfix_findradiusdistancetobox, &mod_alias_supporttagscale, &prvm_statehash,
 	PRVM_GetString, PRVM_SetTempString, VM_Warning, Con_DPrintf, dp__strlcpy, PRVM_EDICT_NUM_ERROR, Host_Error, PRVM_ED_Alloc, CLVM_Realloc, Sys_DirtyTime, CLVM_ReadShort,
 	CSQC_RelinkAllEntities, CL_NewTempEntity, CL_UpdateRenderEntity, VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton, Mod_Alias_GetTagIndexForName, CLVM_EntitiesInBox,
-	DrawQ_RecalcView, CSQC_R_RecalcView, Matrix4x4_Invert_Full, CLVM_MeshUI, CLVM_MeshScene, CLVM_MeshSurface, VM_InitParticleSpawner, CLVM_NewParticle,
+	CSQC_R_RecalcView, CLVM_MeshUI, CLVM_MeshScene, CLVM_MeshSurface,
 };
 #endif
 
