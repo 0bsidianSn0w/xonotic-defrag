@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "image.h"
 #ifdef XRS_RUST
 #include "xrs_clmain.h" // the view and its flashes are crates/xrs/src/clmain
+#include "xrs_screen.h"
 #endif
 
 /*
@@ -1034,6 +1035,24 @@ void V_CalcRefdef (void)
 
 void V_MakeViewIsometric(void)
 {
+#ifdef XRS_RUST
+	xrs_isometric_t iso =
+	{
+		{
+			{v_isometric_xx.value, v_isometric_xy.value, v_isometric_xz.value},
+			{v_isometric_yx.value, v_isometric_yy.value, v_isometric_yz.value},
+			{v_isometric_zx.value, v_isometric_zy.value, v_isometric_zz.value}
+		},
+		{v_isometric_tx.value, v_isometric_ty.value, v_isometric_tz.value},
+		{v_isometric_rot_pitch.value, v_isometric_rot_yaw.value, v_isometric_rot_roll.value},
+		{v_isometric_relx.value, v_isometric_rely.value, v_isometric_relz.value},
+		v_isometric_verticalfov.value,
+		v_isometric_locked_orientation.integer != 0,
+		!r_trippy.value && v_isometric_usevieworiginculling.integer
+	};
+	xrs_screen_isometric(&r_refdef.view, &iso, cl.viewzoom, vid_pixelheight.value, r_refdef.frustumscale_x, r_refdef.frustumscale_y);
+
+#else
 	// when using isometric view to play normal games we have to rotate the camera to make the Ortho matrix do the right thing (forward as up the screen, etc)
 	matrix4x4_t relative;
 	matrix4x4_t modifiedview;
@@ -1083,6 +1102,7 @@ void V_MakeViewIsometric(void)
 	VectorMAMAMAM(1.0f, org, v_isometric_relx.value, forward, v_isometric_rely.value, left, v_isometric_relz.value, up, org);
 	Matrix4x4_FromVectors(&r_refdef.view.matrix, forward, left, up, org);
 
+#endif
 	if (v_isometric_flipcullface.integer)
 	{
 		int a = r_refdef.view.cullface_front;

@@ -28,11 +28,18 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 static int numexplosions = 0;
 
+#ifdef XRS_RUST
+#include "xrs_screen.h" // the shells are in crates/xrs/src/screen/explosion.rs
+static xrs_explosion_shape_t explosionshape;
+#define explosiontexcoord2f explosionshape.texcoord
+#define explosiontris explosionshape.tris
+#else
 static float explosiontexcoord2f[EXPLOSIONVERTS][2];
 static unsigned short explosiontris[EXPLOSIONTRIS][3];
 static int explosionnoiseindex[EXPLOSIONVERTS];
 static vec3_t explosionpoint[EXPLOSIONVERTS];
 
+#endif
 typedef struct explosion_s
 {
 	float starttime;
@@ -46,6 +53,17 @@ typedef struct explosion_s
 	qbool clipping;
 }
 explosion_t;
+#ifdef XRS_RUST
+_Static_assert(sizeof(explosion_t) == 1980 && offsetof(explosion_t, vert) == 32 && offsetof(explosion_t, clipping) == 1976 && EXPLOSIONVERTS == 81 && EXPLOSIONTRIS == 128, "layout crates/xrs/src/screen relies on");
+
+static void explosion_trace(const float *start, const float *end, double end_and_fraction[4], float normal[3])
+{
+	trace_t trace = CL_TraceLine(start, end, MOVE_NOMONSTERS, NULL, SUPERCONTENTS_SOLID, 0, 0, collision_extendmovelength.value, true, false, NULL, false, false);
+	VectorCopy(trace.endpos, end_and_fraction);
+	end_and_fraction[3] = trace.fraction;
+	VectorCopy(trace.plane.normal, normal);
+}
+#endif
 
 static explosion_t explosion[MAX_EXPLOSIONS];
 
@@ -62,11 +80,21 @@ static cvar_t r_drawexplosions = {CF_CLIENT, "r_drawexplosions", "1", "enables r
 //extern qbool r_loadfog;
 static void r_explosion_start(void)
 {
+#ifdef XRS_RUST
+	static unsigned char noise[3][128*128], data[128][128][4];
+#else
 	int x, y;
 	static unsigned char noise1[128][128], noise2[128][128], noise3[128][128], data[128][128][4];
+#endif
 	explosiontexturepool = R_AllocTexturePool();
 	explosiontexture = NULL;
 	//explosiontexturefog = NULL;
+#ifdef XRS_RUST
+	fractalnoise(noise[0], 128, 32);
+	fractalnoise(noise[1], 128, 4);
+	fractalnoise(noise[2], 128, 4);
+	xrs_explosion_texture((const unsigned char (*)[128*128])noise, data);
+#else
 	fractalnoise(&noise1[0][0], 128, 32);
 	fractalnoise(&noise2[0][0], 128, 4);
 	fractalnoise(&noise3[0][0], 128, 4);
@@ -86,6 +114,7 @@ static void r_explosion_start(void)
 			data[y][x][3] = bound(0, a, 255);
 		}
 	}
+#endif
 	explosiontexture = R_LoadTexture2D(explosiontexturepool, "explosiontexture", 128, 128, &data[0][0][0], TEXTYPE_BGRA, TEXF_MIPMAP | TEXF_ALPHA | TEXF_FORCELINEAR, -1, NULL);
 //	if (r_loadfog)
 //	{
@@ -108,6 +137,7 @@ static void r_explosion_newmap(void)
 	memset(explosion, 0, sizeof(explosion));
 }
 
+#ifndef XRS_RUST
 static int R_ExplosionVert(int column, int row)
 {
 	int i;
@@ -127,10 +157,14 @@ static int R_ExplosionVert(int column, int row)
 	return i;
 }
 #endif
+#endif
 
 void R_Explosion_Init(void)
 {
 #ifdef MAX_EXPLOSIONS
+#ifdef XRS_RUST
+	xrs_explosion_shape(&explosionshape);
+#else
 	int i, x, y;
 	i = 0;
 	for (y = 0;y < EXPLOSIONGRID;y++)
@@ -149,6 +183,7 @@ void R_Explosion_Init(void)
 	}
 
 #endif
+#endif
 	Cvar_RegisterVariable(&r_explosionclip);
 #ifdef MAX_EXPLOSIONS
 	Cvar_RegisterVariable(&r_drawexplosions);
@@ -160,10 +195,15 @@ void R_Explosion_Init(void)
 void R_NewExplosion(const vec3_t org)
 {
 #ifdef MAX_EXPLOSIONS
-	int i, j;
-	float dist, n;
+	int i;
 	explosion_t *e;
+#ifdef XRS_RUST
+	static const xrs_explosion_cvars_t cvars = {&cl_explosions_lifetime, &cl_explosions_alpha_start, &cl_explosions_alpha_end, &cl_explosions_size_start, &cl_explosions_size_end};
+#else
+	int j;
+	float dist, n;
 	trace_t trace;
+#endif
 	unsigned char noise[EXPLOSIONGRID*EXPLOSIONGRID];
 	fractalnoisequick(noise, EXPLOSIONGRID, 4); // adjust noise grid size according to explosion
 	for (i = 0, e = explosion;i < MAX_EXPLOSIONS;i++, e++)
@@ -171,6 +211,9 @@ void R_NewExplosion(const vec3_t org)
 		if (!e->alpha)
 		{
 			numexplosions = max(numexplosions, i + 1);
+#ifdef XRS_RUST
+			xrs_explosion_new(e, i, org, cl.time, r_explosionclip.integer != 0, &cvars, &explosionshape, noise, explosion_trace);
+#else
 			e->starttime = cl.time;
 			e->endtime = cl.time + cl_explosions_lifetime.value;
 			e->time = e->starttime;
@@ -193,6 +236,7 @@ void R_NewExplosion(const vec3_t org)
 					VectorCopy(trace.endpos, e->vert[i]);
 				}
 			}
+#endif
 			break;
 		}
 	}
@@ -226,6 +270,9 @@ static void R_DrawExplosion_TransparentCallback(const entity_render_t *ent, cons
 
 static void R_MoveExplosion(explosion_t *e)
 {
+#ifdef XRS_RUST
+	xrs_explosion_move(e, cl.time, explosion_trace);
+#else
 	int i;
 	float dot, end[3], frametime;
 	trace_t trace;
@@ -258,6 +305,7 @@ static void R_MoveExplosion(explosion_t *e)
 				VectorCopy(end, e->vert[i]);
 		}
 	}
+#endif
 }
 #endif
 

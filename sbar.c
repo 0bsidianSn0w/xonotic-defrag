@@ -121,7 +121,9 @@ cvar_t crosshair_color_blue = {CF_CLIENT | CF_ARCHIVE, "crosshair_color_blue", "
 cvar_t crosshair_color_alpha = {CF_CLIENT | CF_ARCHIVE, "crosshair_color_alpha", "1", "how opaque the crosshair should be"};
 cvar_t crosshair_size = {CF_CLIENT | CF_ARCHIVE, "crosshair_size", "1", "adjusts size of the crosshair on the screen"};
 
+#ifndef XRS_RUST
 static void Sbar_MiniDeathmatchOverlay (int x, int y);
+#endif
 static void Sbar_IntermissionOverlay (void);
 static void Sbar_FinaleOverlay (void);
 
@@ -424,20 +426,24 @@ int sbar_x, sbar_y;
 Sbar_DrawPic
 =============
 */
+#ifndef XRS_RUST
 static void Sbar_DrawStretchPic (int x, int y, cachepic_t *pic, float alpha, float overridewidth, float overrideheight)
 {
 	DrawQ_Pic (sbar_x + x, sbar_y + y, pic, overridewidth, overrideheight, 1, 1, 1, alpha, 0);
 }
+#endif
 
 static void Sbar_DrawPic (int x, int y, cachepic_t *pic)
 {
 	DrawQ_Pic (sbar_x + x, sbar_y + y, pic, 0, 0, 1, 1, 1, sbar_alpha_fg.value, 0);
 }
 
+#ifndef XRS_RUST
 static void Sbar_DrawAlphaPic (int x, int y, cachepic_t *pic, float alpha)
 {
 	DrawQ_Pic (sbar_x + x, sbar_y + y, pic, 0, 0, 1, 1, 1, alpha, 0);
 }
+#endif
 
 /*
 ================
@@ -510,12 +516,7 @@ Sbar_DrawXNum
 =============
 */
 
-#ifdef XRS_RUST
-static void Sbar_DrawXNum (int x, int y, int num, int digits, int lettersize, float r, float g, float b, float a, int flags)
-{
-	xrs_sbar_drawxnum(x, y, num, digits, lettersize, r, g, b, a, flags);
-}
-#else
+#ifndef XRS_RUST
 static void Sbar_DrawXNum (int x, int y, int num, int digits, int lettersize, float r, float g, float b, float a, int flags)
 {
 	char str[32], *ptr;
@@ -792,6 +793,7 @@ static void Sbar_DrawScoreboard (void)
 //=============================================================================
 
 // AK to make DrawInventory smaller
+#ifndef XRS_RUST
 static void Sbar_DrawWeapon(int nr, float fade, int active)
 {
 	char vabuf[1024];
@@ -814,18 +816,14 @@ static void Sbar_DrawWeapon(int nr, float fade, int active)
 		//DrawQ_String(vid_conwidth.integer - (w_space + font_size ), (w_height + w_space) * w_scale * nr + w_space, va(vabuf, sizeof(vabuf), "%i",nr+1), 0, font_size, font_size, 1, 0, 0, fade, 0, NULL, true, FONT_DEFAULT);
 	}
 }
+#endif
 
 /*
 ===============
 Sbar_DrawInventory
 ===============
 */
-#ifdef XRS_RUST
-static void Sbar_DrawInventory (void)
-{
-	xrs_sbar_inventory();
-}
-#else
+#ifndef XRS_RUST
 static void Sbar_DrawInventory (void)
 {
 	int i;
@@ -978,12 +976,7 @@ static void Sbar_DrawInventory (void)
 Sbar_DrawFrags
 ===============
 */
-#ifdef XRS_RUST
-static void Sbar_DrawFrags (void)
-{
-	xrs_sbar_frags();
-}
-#else
+#ifndef XRS_RUST
 static void Sbar_DrawFrags (void)
 {
 	int i, k, l, x, f;
@@ -1034,12 +1027,7 @@ static void Sbar_DrawFrags (void)
 Sbar_DrawFace
 ===============
 */
-#ifdef XRS_RUST
-static void Sbar_DrawFace (void)
-{
-	xrs_sbar_face(vid_conheight.integer - SBAR_HEIGHT);
-}
-#else
+#ifndef XRS_RUST
 static void Sbar_DrawFace (void)
 {
 	int f;
@@ -1507,13 +1495,7 @@ void Sbar_ShowFPS(void)
 }
 #endif
 
-#ifdef XRS_RUST
-static void Sbar_DrawGauge(float x, float y, cachepic_t *pic, float width, float height, float rangey, float rangeheight, float c1, float c2, float c1r, float c1g, float c1b, float c1a, float c2r, float c2g, float c2b, float c2a, float c3r, float c3g, float c3b, float c3a, int drawflags)
-{
-	const float colors[3][4] = {{c1r, c1g, c1b, c1a}, {c2r, c2g, c2b, c2a}, {c3r, c3g, c3b, c3a}};
-	xrs_sbar_gauge(x, y, pic, width, height, rangey, rangeheight, c1, c2, colors, drawflags);
-}
-#else
+#ifndef XRS_RUST
 static void Sbar_DrawGauge(float x, float y, cachepic_t *pic, float width, float height, float rangey, float rangeheight, float c1, float c2, float c1r, float c1g, float c1b, float c1a, float c2r, float c2g, float c2b, float c2a, float c3r, float c3g, float c3b, float c3a, int drawflags)
 {
 	float r[5];
@@ -1542,7 +1524,9 @@ Sbar_Draw
 */
 extern float v_dmg_time, v_dmg_roll, v_dmg_pitch;
 extern cvar_t v_kicktime;
+#ifndef XRS_RUST
 void Sbar_Score (int margin);
+#endif
 void Sbar_Draw (void)
 {
 	cachepic_t *pic;
@@ -1563,6 +1547,10 @@ void Sbar_Draw (void)
 		}
 		else if (cl.intermission == 2)
 			Sbar_FinaleOverlay();
+#ifdef XRS_RUST
+		else
+			xrs_sbar_bar();
+#else
 		else if (gamemode == GAME_DELUXEQUAKE)
 		{
 		}
@@ -1947,6 +1935,7 @@ void Sbar_Draw (void)
 				}
 			}
 		}
+#endif
 	}
 
 	if (cl.csqc_vidvars.drawcrosshair && crosshair.integer >= 1 && !cl.intermission && !r_letterbox.value)
@@ -2132,12 +2121,7 @@ Sbar_MiniDeathmatchOverlay
 
 ==================
 */
-#ifdef XRS_RUST
-void Sbar_MiniDeathmatchOverlay (int x, int y)
-{
-	xrs_sbar_miniscoreboard(x, y);
-}
-#else
+#ifndef XRS_RUST
 void Sbar_MiniDeathmatchOverlay (int x, int y)
 {
 	int i, j, numlines, range_begin, range_end, myteam, teamsep;
@@ -2247,12 +2231,7 @@ static int Sbar_TeamColorCompare(const void *t1_, const void *t2_)
 }
 #endif
 
-#ifdef XRS_RUST
-void Sbar_Score (int margin)
-{
-	xrs_sbar_score(margin);
-}
-#else
+#ifndef XRS_RUST
 void Sbar_Score (int margin)
 {
 	int i, me, score, otherleader, place, distribution, minutes, seconds;
@@ -2484,5 +2463,19 @@ const xrs_sbar_env_t xrs_sbar_env =
 	&rsb_invbar, &rsb_weapons, &rsb_items, &rsb_teambord,
 	&hsb_weapons, &hsb_items, &hipweapons,
 	DrawQ_Pic, DrawQ_Fill, DrawQ_SuperPic, DrawQ_String, DrawQ_TextWidth, Draw_IsPicLoaded, dpsnprintf
+};
+
+_Static_assert(GAME_GOODVSBAD2 == 8 && GAME_ZYMOTIC == 11 && GAME_DELUXEQUAKE == 17 && GAME_COOP == 0 && STAT_AMMO == 3 && STAT_ARMOR == 4 && STAT_NAILS == 7 && STAT_ROCKETS == 8 && SBAR_HEIGHT == 24 && DRAWFLAG_MODULATE == 2, "constants (xrs draw2d/bars.rs)");
+_Static_assert(IT_SHELLS == 1 << 8 && IT_CELLS == 1 << 11 && NEX_IT_SHELLS == 1 << 8 && NEX_IT_CELLS == 1 << 11 && RIT_SHELLS == 1 << 7 && RIT_CELLS == 1 << 10 && RIT_LAVA_NAILS == 1 << 26 && RIT_MULTI_ROCKETS == 1 << 28 && IT_ARMOR1 == 1 << 13 && IT_ARMOR3 == 1 << 15 && RIT_ARMOR1 == 1 << 23 && RIT_ARMOR3 == 1 << 25 && IT_KEY1 == 1 << 17 && IT_KEY2 == 1 << 18, "items (xrs draw2d/bars.rs)");
+
+const xrs_sbar_bars_t xrs_sbar_bars =
+{
+	&sb_lines, &sb_showscores,
+	&sbar_hudselector, &sbar_flagstatus_right, &sbar_flagstatus_pos, &cl_deathscoreboard, &v_kicktime,
+	&v_dmg_time, &v_dmg_roll, &v_dmg_pitch,
+	&sb_disc, &sb_sbar, &sb_scorebar, &sb_sbar_minimal, &sb_sbar_overlay, &sb_health,
+	&sb_ammo, &sb_armor, &rsb_ammo,
+	&zymsb_crosshair_left1, &zymsb_crosshair_left2, &zymsb_crosshair_right, &zymsb_crosshair_center,
+	Sbar_DrawScoreboard
 };
 #endif
