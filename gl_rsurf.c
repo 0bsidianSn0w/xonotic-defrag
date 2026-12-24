@@ -24,6 +24,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "portals.h"
 #include "csprogs.h"
 #include "image.h"
+#ifdef XRS_RUST
+#include "xrs_surf.h"
+
+extern const xrs_surf_env_t xrs_surf_env;
+#endif
 
 cvar_t r_ambient = {CF_CLIENT, "r_ambient", "0", "brightens map, value is 0-128"};
 cvar_t r_lockpvs = {CF_CLIENT, "r_lockpvs", "0", "disables pvs switching, allows you to walk around and inspect what is visible from a given location in the map (anything not visible from your current location will not be drawn)"};
@@ -49,17 +54,24 @@ Combine and scale multiple lightmaps into the 8.8 format in blocklights
 */
 void R_BuildLightMap (const entity_render_t *ent, msurface_t *surface, int combine)
 {
-	int smax, tmax, i, size, size3, maps, l;
+	int smax, tmax, size;
+#ifndef XRS_RUST
+	int i, size3, maps, l;
 	int *bl, scale;
 	unsigned char *lightmap, *out, *stain;
+#endif
 	model_t *model = ent->model;
+#ifndef XRS_RUST
 	int *intblocklights;
+#endif
 	unsigned char *templight;
 
 	smax = (surface->lightmapinfo->extents[0]>>4)+1;
 	tmax = (surface->lightmapinfo->extents[1]>>4)+1;
 	size = smax*tmax;
+#ifndef XRS_RUST
 	size3 = size*3;
+#endif
 
 	r_refdef.stats[r_stat_lightmapupdatepixels] += size;
 	r_refdef.stats[r_stat_lightmapupdates]++;
@@ -74,12 +86,17 @@ void R_BuildLightMap (const entity_render_t *ent, msurface_t *surface, int combi
 
 	// these both point at the same buffer, templight is only used for final
 	// processing and can replace the intblocklights data as it goes
+#ifndef XRS_RUST
 	intblocklights = (int *)cl.buildlightmapmemory;
+#endif
 	templight = (unsigned char *)cl.buildlightmapmemory;
 
 	// update cached lighting info
 	model->brushq1.lightmapupdateflags[surface - model->data_surfaces] = false;
 
+#ifdef XRS_RUST
+	xrs_surf_lightmap(surface->lightmapinfo, model->brushq1.lightdata != NULL, r_refdef.scene.lightstylevalue, size, templight);
+#else
 	lightmap = surface->lightmapinfo->samples;
 
 // set to full bright if no light data
@@ -129,6 +146,7 @@ void R_BuildLightMap (const entity_render_t *ent, msurface_t *surface, int combi
 		}
 	}
 
+#endif
 	if(vid_sRGB.integer && vid_sRGB_fallback.integer && !vid.sRGB3D)
 		Image_MakesRGBColorsFromLinear_Lightmap(templight, templight, size);
 	R_UpdateTexture(surface->lightmaptexture, templight, surface->lightmapinfo->lightmaporigin[0], surface->lightmapinfo->lightmaporigin[1], 0, smax, tmax, 1, combine);
@@ -136,6 +154,9 @@ void R_BuildLightMap (const entity_render_t *ent, msurface_t *surface, int combi
 	// update the surface's deluxemap if it has one
 	if (surface->deluxemaptexture != r_texture_blanknormalmap)
 	{
+#ifdef XRS_RUST
+		xrs_surf_deluxemap(surface->lightmapinfo, r_refdef.scene.lightstylevalue, size, templight);
+#else
 		vec3_t n;
 		unsigned char *normalmap = surface->lightmapinfo->nmapsamples;
 		lightmap = surface->lightmapinfo->samples;
@@ -169,10 +190,12 @@ void R_BuildLightMap (const entity_render_t *ent, msurface_t *surface, int combi
 			l = (int)(n[2] * 128 + 128);out[0] = bound(0, l, 255);
 			out[3] = 255;
 		}
+#endif
 		R_UpdateTexture(surface->deluxemaptexture, templight, surface->lightmapinfo->lightmaporigin[0], surface->lightmapinfo->lightmaporigin[1], 0, smax, tmax, 1, r_q1bsp_lightmap_updates_combine.integer);
 	}
 }
 
+#ifndef XRS_RUST
 static void R_StainNode (mnode_t *node, model_t *model, const vec3_t origin, float radius, const float fcolor[8])
 {
 	float ndist, a, ratio, maxdist, maxdist2, maxdist3, invradius, sdtable[256], td, dist2;
@@ -294,6 +317,7 @@ loc0:
 		goto loc0;
 	}
 }
+#endif
 
 void R_Stain (const vec3_t origin, float radius, int cr1, int cg1, int cb1, int ca1, int cr2, int cg2, int cb2, int ca2)
 {
@@ -301,7 +325,9 @@ void R_Stain (const vec3_t origin, float radius, int cr1, int cg1, int cb1, int 
 	float fcolor[8];
 	entity_render_t *ent;
 	model_t *model;
+#ifndef XRS_RUST
 	vec3_t org;
+#endif
 	if (r_refdef.scene.worldmodel == NULL || !r_refdef.scene.worldmodel->brush.data_nodes || !r_refdef.scene.worldmodel->brushq1.lightdata)
 		return;
 	fcolor[0] = cr1;
@@ -313,7 +339,11 @@ void R_Stain (const vec3_t origin, float radius, int cr1, int cg1, int cb1, int 
 	fcolor[6] = cb2 - cb1;
 	fcolor[7] = (ca2 - ca1) * (1.0f / 64.0f);
 
+#ifdef XRS_RUST
+	xrs_surf_stain(r_refdef.scene.worldmodel, NULL, origin, radius, fcolor);
+#else
 	R_StainNode(r_refdef.scene.worldmodel->brush.data_nodes + r_refdef.scene.worldmodel->brushq1.hulls[0].firstclipnode, r_refdef.scene.worldmodel, origin, radius, fcolor);
+#endif
 
 	// look for embedded bmodels
 	for (n = 0;n < cl.num_brushmodel_entities;n++)
@@ -324,8 +354,12 @@ void R_Stain (const vec3_t origin, float radius, int cr1, int cg1, int cb1, int 
 		{
 			if (model->brush.data_nodes)
 			{
+#ifdef XRS_RUST
+				xrs_surf_stain(model, &ent->inversematrix, origin, radius, fcolor);
+#else
 				Matrix4x4_Transform(&ent->inversematrix, origin, org);
 				R_StainNode(model->brush.data_nodes + model->brushq1.hulls[0].firstclipnode, model, org, radius, fcolor);
+#endif
 			}
 		}
 	}
@@ -408,6 +442,7 @@ void R_DrawPortals(void)
 	}
 }
 
+#ifndef XRS_RUST
 #ifdef __SSE__
 #include <xmmintrin.h>
 /// the frustum planes R_CullFrustum() uses, transposed so that all can be checked at once
@@ -501,6 +536,7 @@ static inline qbool R_FrustumSIMD_Cull(const r_frustumsimd_t *f, const vec3_t mi
 	return false;
 }
 #endif
+#endif
 
 void R_View_WorldVisibility_CullSurfacesFrustum(model_t *model, const mplane_t *planes, int numplanes, int trippy, unsigned char *surfacevisible);
 void R_View_WorldVisibility_MakeClusterLeafs(model_t *model);
@@ -546,6 +582,7 @@ void R_View_WorldVisibility_CullSurfacesFrustum(model_t *model, const mplane_t *
 #endif
 }
 
+#ifndef XRS_RUST
 static void R_View_WorldVisibility_CullSurfaces(void)
 {
 	int surfaceindex;
@@ -588,6 +625,7 @@ static void R_View_WorldVisibility_CullSurfaces(void)
 		}
 	}
 }
+#endif
 
 /// xonotic-rs: the leafs of each PVS cluster as one array (counting sort, leafs in index order within a cluster)
 void R_View_WorldVisibility_MakeClusterLeafs(model_t *model)
@@ -692,6 +730,9 @@ int R_View_WorldVisibility_PVSLeafs(model_t *model, const mplane_t *planes, int 
 
 void R_View_WorldVisibility(qbool forcenovis)
 {
+#ifdef XRS_RUST
+	xrs_surf_worldvisibility(&xrs_surf_env, forcenovis);
+#else
 	int i, j, *mark;
 	mleaf_t *leaf;
 	mleaf_t *viewleaf;
@@ -843,6 +884,7 @@ void R_View_WorldVisibility(qbool forcenovis)
 
 	// Cull the rest
 	R_View_WorldVisibility_CullSurfaces();
+#endif
 }
 
 void R_Mod_DrawSky(entity_render_t *ent)
@@ -854,6 +896,9 @@ void R_Mod_DrawSky(entity_render_t *ent)
 
 void R_Mod_DrawAddWaterPlanes(entity_render_t *ent)
 {
+#ifdef XRS_RUST
+	xrs_surf_addwaterplanes(&xrs_surf_env, ent);
+#else
 	int i, n, flagsmask;
 	model_t *model = ent->model;
 	msurface_t *surfaces;
@@ -884,6 +929,7 @@ void R_Mod_DrawAddWaterPlanes(entity_render_t *ent)
 				R_Water_AddWaterPlane(surfaces + i, n);
 	}
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
+#endif
 }
 
 void R_Mod_Draw(entity_render_t *ent)
@@ -924,6 +970,7 @@ void R_Mod_DrawPrepass(entity_render_t *ent)
 	R_DrawModelSurfaces(ent, false, true, false, false, true, false);
 }
 
+#ifndef XRS_RUST
 typedef struct r_q1bsp_getlightinfo_s
 {
 	model_t *model;
@@ -1449,10 +1496,15 @@ static int R_Q1BSP_GetLightInfo_comparefunc(const void *ap, const void *bp)
 	return a - b;
 }
 
+#endif
+
 extern cvar_t r_shadow_sortsurfaces;
 
 void R_Mod_GetLightInfo(entity_render_t *ent, vec3_t relativelightorigin, float lightradius, vec3_t outmins, vec3_t outmaxs, int *outleaflist, unsigned char *outleafpvs, int *outnumleafspointer, int *outsurfacelist, unsigned char *outsurfacepvs, int *outnumsurfacespointer, unsigned char *outshadowtrispvs, unsigned char *outlighttrispvs, unsigned char *visitingleafpvs, int numfrustumplanes, const mplane_t *frustumplanes, qbool noocclusion)
 {
+#ifdef XRS_RUST
+	xrs_surf_lightinfo(&xrs_surf_env, ent, relativelightorigin, lightradius, outmins, outmaxs, outleaflist, outleafpvs, outnumleafspointer, outsurfacelist, outsurfacepvs, outnumsurfacespointer, outshadowtrispvs, outlighttrispvs, visitingleafpvs, numfrustumplanes, frustumplanes, noocclusion);
+#else
 	r_q1bsp_getlightinfo_t info;
 	info.frontsidecasting = r_shadow_frontsidecasting.integer != 0;
 	info.noocclusion = noocclusion || !info.frontsidecasting;
@@ -1533,6 +1585,7 @@ void R_Mod_GetLightInfo(entity_render_t *ent, vec3_t relativelightorigin, float 
 	r_q1bsp_getlightinfo_surfaces = info.model->data_surfaces;
 	if (r_shadow_sortsurfaces.integer)
 		qsort(info.outsurfacelist, info.outnumsurfaces, sizeof(*info.outsurfacelist), R_Q1BSP_GetLightInfo_comparefunc);
+#endif
 }
 
 void R_Mod_CompileShadowMap(entity_render_t *ent, vec3_t relativelightorigin, vec3_t relativelightdirection, float lightradius, int numsurfaces, const int *surfacelist)
@@ -1565,12 +1618,17 @@ void R_Mod_CompileShadowMap(entity_render_t *ent, vec3_t relativelightorigin, ve
 			r_shadow_compilingrtlight->static_shadowmap_casters &= ~(1 << i);
 }
 
+#ifndef XRS_RUST
 #define RSURF_MAX_BATCHSURFACES 8192
 
 static const msurface_t *batchsurfacelist[RSURF_MAX_BATCHSURFACES];
+#endif
 
 void R_Mod_DrawShadowMap(int side, entity_render_t *ent, const vec3_t relativelightorigin, const vec3_t relativelightdirection, float lightradius, int modelnumsurfaces, const int *modelsurfacelist, const unsigned char *surfacesides, const vec3_t lightmins, const vec3_t lightmaxs)
 {
+#ifdef XRS_RUST
+	xrs_surf_drawshadowmap(&xrs_surf_env, side, ent, modelnumsurfaces, modelsurfacelist, surfacesides, lightmins, lightmaxs);
+#else
 	model_t *model = ent->model;
 	const msurface_t *surface;
 	int modelsurfacelistindex, batchnumsurfaces;
@@ -1613,6 +1671,7 @@ void R_Mod_DrawShadowMap(int side, entity_render_t *ent, const vec3_t relativeli
 		RSurf_DrawBatch();
 	}
 	R_FrameData_ReturnToMark();
+#endif
 }
 
 #define BATCHSIZE 1024
@@ -1648,8 +1707,37 @@ static void R_Q1BSP_DrawLight_TransparentCallback(const entity_render_t *ent, co
 }
 
 extern qbool r_shadow_usingdeferredprepass;
+#ifdef XRS_RUST
+static void xrs_surf_addtransparent(unsigned int category, const float *center, const entity_render_t *ent, int surfacenumber)
+{
+	R_MeshQueue_AddTransparent((dptransparentsortcategory_t)category, center, R_Q1BSP_DrawLight_TransparentCallback, ent, surfacenumber, rsurface.rtlight);
+}
+
+extern cvar_t r_shadow_usebihculling;
+const xrs_surf_env_t xrs_surf_env =
+{
+	&rsurface, r_refdef.stats, &r_refdef.scene.worldmodel, &r_refdef.scene.worldentity,
+	(const vec3_t *)&r_refdef.view.origin, (const vec3_t *)&r_refdef.view.forward, r_refdef.view.frustum, &r_refdef.view.numfrustumplanes,
+	&r_refdef.view.usecustompvs, &r_refdef.view.usevieworiginculling, &r_refdef.view.cullface_back,
+	&r_refdef.viewcache.world_leafvisible, &r_refdef.viewcache.world_surfacevisible, &r_refdef.viewcache.world_pvsbits, &r_refdef.viewcache.world_novis,
+	&host.realtime, &r_main_mempool, &r_fb.water.renderingscene, &r_shadow_usingdeferredprepass, &r_shadow_compilingrtlight, &r_svbsp,
+	&r_trippy.integer, &r_novis.integer, &r_lockpvs.integer, &r_lockvisibility.integer, &r_useportalculling.integer, &r_usesurfaceculling.integer, &r_nearclip.value,
+	&r_vis_trace.integer, &r_vis_trace_surfaces.integer, &r_vis_trace_samples.integer, &r_vis_trace_samples.value, &r_vis_trace_eyejitter.value,
+	&r_vis_trace_enlarge.value, &r_vis_trace_expand.value, &r_vis_trace_pad.value, &r_vis_trace_delay.value,
+	&r_shadow_sortsurfaces.integer, &r_shadow_frontsidecasting.integer, &r_shadow_realtime_world_compileportalculling.integer,
+	&r_shadow_realtime_dlight_portalculling.integer, &r_shadow_realtime_world_compilesvbsp.integer, &r_shadow_realtime_dlight_svbspculling.integer,
+	&r_shadow_usebihculling.integer, &developer_extra.integer, &r_transparent_sortsurfacesbynearest.integer,
+	R_CanSeeBox, R_GetCurrentTexture, RSurf_ActiveModelEntity, R_Water_AddWaterPlane, R_FrameData_Alloc, R_FrameData_SetMark, R_FrameData_ReturnToMark,
+	SVBSP_Init, SVBSP_AddPolygon, Portal_Visibility, Con_DPrintf, GL_CullFace, RSurf_PrepareVerticesForBatch, R_Mesh_PrepareVertices_Vertex3f,
+	RSurf_DrawBatch, R_Shadow_RenderLighting, xrs_surf_addtransparent,
+};
+#endif
+
 void R_Mod_DrawLight(entity_render_t *ent, int numsurfaces, const int *surfacelist, const unsigned char *lighttrispvs)
 {
+#ifdef XRS_RUST
+	xrs_surf_drawlight(&xrs_surf_env, ent, numsurfaces, surfacelist);
+#else
 	model_t *model = ent->model;
 	const msurface_t *surface;
 	int i, k, kend, l, endsurface, batchnumsurfaces, texturenumsurfaces;
@@ -1729,6 +1817,7 @@ void R_Mod_DrawLight(entity_render_t *ent, int numsurfaces, const int *surfaceli
 		}
 	}
 	R_FrameData_ReturnToMark();
+#endif
 }
 
 //Made by [515]
