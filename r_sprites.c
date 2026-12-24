@@ -17,6 +17,16 @@ extern cvar_t r_overheadsprites_scaley;
 #define TSF_ROTATE_CONTINOUSLY 2
 
 // use same epsilon as in sv_phys.c, it's not in any header, that's why i redefine it
+#ifdef XRS_RUST
+#include "xrs_screen.h" // where sprites are is in crates/xrs/src/screen/sprite.rs
+_Static_assert(TSF_ROTATE == 1 && TSF_ROTATE_CONTINOUSLY == 2, "constants crates/xrs/src/screen relies on");
+static const xrs_sprite_env_t sprite_env =
+{
+	&r_refdef.view, &vid_conwidth, &vid_conheight, &r_labelsprites_scale, &r_labelsprites_roundtopixels,
+	&r_track_sprites, &r_track_sprites_flags, &r_track_sprites_scalew, &r_track_sprites_scaleh,
+	&r_overheadsprites_perspective, &r_overheadsprites_pushback, &r_overheadsprites_scalex, &r_overheadsprites_scaley
+};
+#else
 // MIN_EPSILON is for accurateness' sake :)
 #ifndef EPSILON
 # define EPSILON (1.0f / 32.0f)
@@ -202,6 +212,7 @@ static void R_RotateSprite(const mspriteframe_t *frame, vec3_t origin, vec3_t le
 		VectorCopy(temp, left);
 	}
 }
+#endif
 
 static float spritetexcoord2f[4*2] = {0, 1, 0, 0, 1, 0, 1, 1};
 
@@ -209,6 +220,19 @@ static void R_Model_Sprite_Draw_TransparentCallback(const entity_render_t *ent, 
 {
 	int i;
 	model_t *model = ent->model;
+#ifdef XRS_RUST
+	xrs_sprite_t placed;
+	float vertex3f[12];
+
+	if (model->sprite.sprnum_type == SPR_LABEL || model->sprite.sprnum_type == SPR_LABEL_SCALE)
+	{
+		if(r_fb.water.renderingscene) // labels are considered HUD items, and don't appear in reflections
+			return;
+	}
+	else if (model->sprite.sprnum_type < 0 || model->sprite.sprnum_type > SPR_OVERHEAD)
+		Con_Printf("R_SpriteSetup: unknown sprite type %i\n", model->sprite.sprnum_type);
+	xrs_sprite_place(&sprite_env, &ent->matrix, model->sprite.sprnum_type, ent->scale, &placed);
+#else
 	vec3_t left, up, org, mforward, mleft, mup, middle;
 	float scale, dx, dy, hud_vs_screen;
 	int edge = 0;
@@ -381,6 +405,7 @@ static void R_Model_Sprite_Draw_TransparentCallback(const entity_render_t *ent, 
 		break;
 	}
 
+#endif
 	// LadyHavoc: interpolated sprite rendering
 	for (i = 0;i < MAX_FRAMEBLENDS;i++)
 	{
@@ -407,6 +432,15 @@ static void R_Model_Sprite_Draw_TransparentCallback(const entity_render_t *ent, 
 				if(texture->currentmaterialflags & MATERIALFLAG_SHORTDEPTHRANGE)
 					texture->currentmaterialflags = (texture->currentmaterialflags & ~MATERIALFLAG_SHORTDEPTHRANGE) | MATERIALFLAG_NODEPTHTEST;
 
+#ifdef XRS_RUST
+			if(placed.edge)
+			{
+				xrs_sprite_rotate(&sprite_env, frame, &placed);
+				placed.edge = 0;
+			}
+
+			R_CalcSprite_Vertex3f(vertex3f, placed.origin, placed.left, placed.up, frame->left, frame->right, frame->down, frame->up);
+#else
 			if(edge)
 			{
 				// FIXME:: save vectors/origin and re-rotate? necessary if the hotspot can change per frame
@@ -416,6 +450,7 @@ static void R_Model_Sprite_Draw_TransparentCallback(const entity_render_t *ent, 
 
 			R_CalcSprite_Vertex3f(vertex3f, org, left, up, frame->left, frame->right, frame->down, frame->up);
 
+#endif
 			if (r_showspriteedges.integer)
 				for (i = 0; i < 4; i++)
 					R_DebugLine(vertex3f + i * 3, vertex3f + ((i + 1) % 4) * 3);

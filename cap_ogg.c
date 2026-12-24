@@ -3,6 +3,9 @@
 #include "quakedef.h"
 #include "client.h"
 #include "cap_ogg.h"
+#ifdef XRS_RUST
+#include "xrs_screen.h" // the colors are in crates/xrs/src/screen/capture.rs
+#endif
 
 // video capture cvars
 static cvar_t cl_capturevideo_ogg_theora_vp3compat = {CF_CLIENT | CF_ARCHIVE, "cl_capturevideo_ogg_theora_vp3compat", "1", "make VP3 compatible theora streams"};
@@ -808,6 +811,10 @@ static void SCR_CaptureVideo_Ogg_EndVideo(void)
 static void SCR_CaptureVideo_Ogg_ConvertFrame_BGRA_to_YUV(u8 *in)
 {
 	LOAD_FORMATSPECIFIC_OGG();
+#ifdef XRS_RUST
+	yuv_buffer *yuv = &format->yuv[format->yuvi];
+	xrs_capture_yuv(in, cls.capturevideo.width, cls.capturevideo.height, (const short (*)[3][256])cls.capturevideo.rgbtoyuvscaletable, (const unsigned char (*)[256])cls.capturevideo.yuvnormalizetable, yuv->y, yuv->y_stride, yuv->u, yuv->v, yuv->uv_stride);
+#else
 	yuv_buffer *yuv;
 	int x, y;
 	int blockr, blockg, blockb;
@@ -845,6 +852,7 @@ static void SCR_CaptureVideo_Ogg_ConvertFrame_BGRA_to_YUV(u8 *in)
 			}
 		}
 	}
+#endif
 }
 
 static void SCR_CaptureVideo_Ogg_VideoFrames(int num, u8 *in)

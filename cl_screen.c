@@ -16,6 +16,9 @@
 
 // we have to include snd_main.h here only to get access to snd_renderbuffer->format.speed when writing the AVI headers
 #include "snd_main.h"
+#ifdef XRS_RUST
+#include "xrs_screen.h" // the calculations are in crates/xrs/src/screen
+#endif
 
 cvar_t scr_viewsize = {CF_CLIENT | CF_ARCHIVE, "viewsize","100", "how large the view should be, 110 disables inventory bar, 120 disables status bar"};
 cvar_t scr_fov = {CF_CLIENT | CF_ARCHIVE, "fov","90", "field of vision, 1-170 degrees, default 90, some players use 110-130"};
@@ -159,6 +162,9 @@ void SCR_CenterPrint(const char *str)
 		return;
 	Con_CenterPrint(str);
 
+#ifdef XRS_RUST
+	scr_center_lines = xrs_screen_lines(str);
+#else
 // count the number of lines for centering
 	while (*str)
 	{
@@ -166,6 +172,7 @@ void SCR_CenterPrint(const char *str)
 			scr_center_lines++;
 		str++;
 	}
+#endif
 }
 
 /*
@@ -178,7 +185,10 @@ Print something to the center of the screen using SCR_Centerprint
 static void SCR_Centerprint_f (cmd_state_t *cmd)
 {
 	char msg[MAX_INPUTLINE];
-	unsigned int i, c, p;
+	unsigned int i, c;
+#ifndef XRS_RUST
+	unsigned int p;
+#endif
 
 	c = Cmd_Argc(cmd);
 	if(c >= 2)
@@ -191,6 +201,9 @@ static void SCR_Centerprint_f (cmd_state_t *cmd)
 			dp_strlcat(msg, Cmd_Argv(cmd, i), sizeof(msg));
 		}
 
+#ifdef XRS_RUST
+		xrs_screen_unescape(msg);
+#else
 		c = (unsigned int)strlen(msg);
 		for(p = 0, i = 0; i < c; ++i)
 		{
@@ -210,16 +223,19 @@ static void SCR_Centerprint_f (cmd_state_t *cmd)
 			}
 		}
 		msg[p] = '\0';
+#endif
 		SCR_CenterPrint(msg);
 	}
 }
 
 static void SCR_DrawCenterString (void)
 {
+#ifndef XRS_RUST
 	char	*start;
 	int		x, y;
-	int		remaining;
 	int		color;
+#endif
+	int		remaining;
 
 	if(cl.intermission == 2) // in finale,
 		if(sb_showscores) // make TAB hide the finale message (sb_showscores overrides finale in sbar.c)
@@ -235,11 +251,16 @@ static void SCR_DrawCenterString (void)
 		remaining = 9999;
 
 	scr_erase_center = 0;
+#ifndef XRS_RUST
 	start = scr_centerstring;
+#endif
 
 	if (remaining < 1)
 		return;
 
+#ifdef XRS_RUST
+	xrs_screen_center(scr_centerstring, scr_center_lines, remaining, vid_conwidth.integer, vid_conheight.integer, DrawQ_String, DrawQ_TextWidth, FONT_CENTERPRINT);
+#else
 	if (scr_center_lines <= 4)
 		y = (int)(vid_conheight.integer*0.35);
 	else
@@ -269,6 +290,7 @@ static void SCR_DrawCenterString (void)
 			break;
 		start = newline + 1; // skip the \n
 	} while (1);
+#endif
 }
 
 static void SCR_CheckDrawCenterString (void)
@@ -293,6 +315,11 @@ static void SCR_CheckDrawCenterString (void)
 
 static void SCR_DrawNetGraph_DrawGraph (int graphx, int graphy, int graphwidth, int graphheight, float graphscale, int graphlimit, const char *label, float textsize, int packetcounter, netgraphitem_t *netgraph)
 {
+#ifdef XRS_RUST
+	xrs_netgraph_t graph = {DrawQ_Line, DrawQ_String, FONT_DEFAULT, label, host.realtime, graphx, graphy, graphwidth, graphheight, graphscale, graphlimit, textsize};
+	DrawQ_Fill(graphx, graphy, graphwidth, graphheight + textsize * 2, 0, 0, 0, 0.5, 0);
+	xrs_screen_netgraph(&graph, netgraph);
+#else
 	netgraphitem_t *graph;
 	int j, x, y;
 	int totalbytes = 0;
@@ -357,6 +384,7 @@ static void SCR_DrawNetGraph_DrawGraph (int graphx, int graphy, int graphwidth, 
 	dpsnprintf(bytesstring, sizeof(bytesstring), "%i", totalbytes);
 	DrawQ_String(x, y, label      , 0, textsize, textsize, 1.0f, 1.0f, 1.0f, 1.0f, 0, NULL, false, FONT_DEFAULT);y += textsize;
 	DrawQ_String(x, y, bytesstring, 0, textsize, textsize, 1.0f, 1.0f, 1.0f, 1.0f, 0, NULL, false, FONT_DEFAULT);y += textsize;
+#endif
 }
 
 /*
@@ -1043,8 +1071,10 @@ void SCR_ScreenShot_f(cmd_state_t *cmd)
 #ifdef CONFIG_VIDEO_CAPTURE
 static void SCR_CaptureVideo_BeginVideo(void)
 {
+#ifndef XRS_RUST
 	double r, g, b;
 	unsigned int i;
+#endif
 	int width = cl_capturevideo_width.integer, height = cl_capturevideo_height.integer;
 	char timestring[128];
 
@@ -1111,6 +1141,10 @@ Cr = R *  .500 + G * -.419 + B * -.0813 + 128.;
 	BuildGammaTable16(1.0f, 1.0f, 1.0f, 0.0f, 1.0f, cls.capturevideo.vidramp, 256);
 	BuildGammaTable16(1.0f, 1.0f, 1.0f, 0.0f, 1.0f, cls.capturevideo.vidramp + 256, 256);
 	BuildGammaTable16(1.0f, 1.0f, 1.0f, 0.0f, 1.0f, cls.capturevideo.vidramp + 256*2, 256);
+#ifdef XRS_RUST
+	xrs_capture_tables(cls.capturevideo.vidramp, scr_screenshot_gammaboost.value, cls.capturevideo.rgbtoyuvscaletable, cls.capturevideo.yuvnormalizetable);
+
+#else
 	if(scr_screenshot_gammaboost.value != 1)
 	{
 		double igamma = 1 / scr_screenshot_gammaboost.value;
@@ -1142,6 +1176,7 @@ Cr = R *  .500 + G * -.419 + B * -.0813 + 128.;
 		cls.capturevideo.yuvnormalizetable[2][i] = 16 + i * (240-16) / 256;
 	}
 
+#endif
 	GL_CaptureVideo_BeginVideo();
 
 	if (cl_capturevideo_ogg.integer)
@@ -1453,6 +1488,11 @@ qbool SCR_ScreenShot(char *filename, unsigned char *buffer1, unsigned char *buff
 
 	if(gammacorrect && (scr_screenshot_gammaboost.value != 1))
 	{
+#ifdef XRS_RUST
+		unsigned short ramp[256];
+		BuildGammaTable16(1.0f, 1.0f, 1.0f, 0.0f, 1.0f, ramp, 256);
+		xrs_shot_gamma(buffer1, (size_t)width * height, ramp, scr_screenshot_gammaboost.value);
+#else
 		int i;
 		double igamma = 1.0 / scr_screenshot_gammaboost.value;
 		unsigned short vidramp[256 * 3];
@@ -1472,6 +1512,7 @@ qbool SCR_ScreenShot(char *filename, unsigned char *buffer1, unsigned char *buff
 			buffer1[i+2] = (unsigned char) (vidramp[buffer1[i+2]] * 255.0 / 65535.0 + 0.5); // R
 			// A
 		}
+#endif
 	}
 
 	if(keep_alpha && !jpeg)
@@ -1567,6 +1608,9 @@ typedef struct loadingscreenstack_s
 	float relative_completion; // 0 .. 1
 }
 loadingscreenstack_t;
+#ifdef XRS_RUST
+_Static_assert(offsetof(loadingscreenstack_t, absolute_loading_amount_len) == offsetof(loadingscreenstack_t, absolute_loading_amount_min) + 4 && offsetof(loadingscreenstack_t, relative_completion) == offsetof(loadingscreenstack_t, absolute_loading_amount_min) + 8, "layout crates/xrs/src/screen relies on");
+#endif
 static loadingscreenstack_t *loadingscreenstack = NULL;
 rtexture_t *loadingscreentexture = NULL; // last framebuffer before loading screen, kept for the background
 static float loadingscreentexture_vertex3f[12];
@@ -1590,6 +1634,16 @@ static void SCR_DrawScreen (void)
 
 	if (!scr_loading && cls.signon == SIGNONS)
 	{
+#ifdef XRS_RUST
+		xrs_screen_size_t size =
+		{
+			vid.mode.width, vid.mode.height,
+			r_stereo_sidebyside.integer ? 1 : r_stereo_horizontal.integer ? 2 : r_stereo_vertical.integer ? 3 : 0, r_stereo_side != 0,
+			scr_viewsize.value, r_letterbox.value, vid_pixelheight.value, scr_fov.value, cl.viewzoom, r_refdef.frustumscale_x, r_refdef.frustumscale_y
+		};
+		xrs_screen_view(&r_refdef.view, &size);
+
+#else
 		float size;
 
 		size = scr_viewsize.value * (1.0 / 100.0);
@@ -1653,6 +1707,7 @@ static void SCR_DrawScreen (void)
 		r_refdef.view.ortho_x = atan(r_refdef.view.frustum_x) * (360.0 / M_PI); // abused as angle by VM_CL_R_SetView
 		r_refdef.view.ortho_y = atan(r_refdef.view.frustum_y) * (360.0 / M_PI); // abused as angle by VM_CL_R_SetView
 
+#endif
 		r_refdef.view.ismain = true;
 
 		// if CSQC is loaded, it is required to provide the CSQC_UpdateView function,
@@ -1886,6 +1941,10 @@ void SCR_PushLoadingScreen (const char *msg, float len_in_parent)
 	loadingscreenstack = s;
 
 	dp_strlcpy(s->msg, msg, sizeof(s->msg));
+#ifdef XRS_RUST
+	xrs_loading_push(s->prev ? &s->prev->absolute_loading_amount_min : NULL, len_in_parent, &s->absolute_loading_amount_min);
+
+#else
 	s->relative_completion = 0;
 
 	if(s->prev)
@@ -1901,6 +1960,7 @@ void SCR_PushLoadingScreen (const char *msg, float len_in_parent)
 		s->absolute_loading_amount_len = 1;
 	}
 
+#endif
 	if (scr_loading)
 		CL_UpdateScreen();
 }
@@ -1917,7 +1977,11 @@ void SCR_PopLoadingScreen (qbool redraw)
 
 	loadingscreenstack = s->prev;
 	if(s->prev)
+#ifdef XRS_RUST
+		xrs_loading_pop(&s->prev->absolute_loading_amount_min, &s->absolute_loading_amount_min);
+#else
 		s->prev->relative_completion = (s->absolute_loading_amount_min + s->absolute_loading_amount_len - s->prev->absolute_loading_amount_min) / s->prev->absolute_loading_amount_len;
+#endif
 	Z_Free(s);
 
 	if (scr_loading && redraw)
@@ -2003,7 +2067,9 @@ static void SCR_DrawLoadingScreen (void)
 	cachepic_t *loadingscreenpic;
 	float loadingscreenpic_vertex3f[12];
 	float loadingscreenpic_texcoord2f[8];
+#ifndef XRS_RUST
 	float x, y, w, h, sw, sh, f;
+#endif
 	char vabuf[1024];
 
 	GL_BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -2020,6 +2086,11 @@ static void SCR_DrawLoadingScreen (void)
 	}
 
 	loadingscreenpic = Draw_CachePic_Flags(loadingscreenpic_number ? va(vabuf, sizeof(vabuf), "%s%d", scr_loadingscreen_picture.string, loadingscreenpic_number+1) : scr_loadingscreen_picture.string, loadingscreenpic_number ? CACHEPICFLAG_NOTPERSISTENT : 0);
+#ifdef XRS_RUST
+	xrs_loading_picture(loadingscreenpic_vertex3f, Draw_GetPicWidth(loadingscreenpic), Draw_GetPicHeight(loadingscreenpic), scr_loadingscreen_scale.value,
+		scr_loadingscreen_scale_base.integer ? vid_conwidth.integer / (float) vid.mode.width : 1, scr_loadingscreen_scale_base.integer ? vid_conheight.integer / (float) vid.mode.height : 1,
+		scr_loadingscreen_scale_limit.integer, vid_conwidth.integer, vid_conheight.integer);
+#else
 	w = Draw_GetPicWidth(loadingscreenpic);
 	h = Draw_GetPicHeight(loadingscreenpic);
 
@@ -2066,6 +2137,7 @@ static void SCR_DrawLoadingScreen (void)
 	loadingscreenpic_vertex3f[1] = loadingscreenpic_vertex3f[4] = y;
 	loadingscreenpic_vertex3f[3] = loadingscreenpic_vertex3f[6] = x + w;
 	loadingscreenpic_vertex3f[7] = loadingscreenpic_vertex3f[10] = y + h;
+#endif
 	loadingscreenpic_texcoord2f[0] = 0;loadingscreenpic_texcoord2f[1] = 0;
 	loadingscreenpic_texcoord2f[2] = 1;loadingscreenpic_texcoord2f[3] = 0;
 	loadingscreenpic_texcoord2f[4] = 1;loadingscreenpic_texcoord2f[5] = 1;
@@ -2186,6 +2258,11 @@ void CL_UpdateScreen(void)
 		if (cl_minfps.value > 0 && (cl_minfps_force.integer || !cls.timedemo) && drawscreendelta >= 0 && drawscreendelta < 60)
 #endif
 		{
+#ifdef XRS_RUST
+			// quality adjustment according to render time
+			xrs_screen_minfps_t minfps = {cl_minfps.value, cl_minfps_fade.value, cl_minfps_qualitymax.value, cl_minfps_qualitymin.value, cl_minfps_qualitymultiply.value, cl_minfps_qualityhysteresis.value, cl_minfps_qualitystepmax.value};
+			xrs_screen_quality(&cl_updatescreen_quality, &r_refdef.lastdrawscreentime, drawscreendelta, &minfps);
+#else
 			// quality adjustment according to render time
 			double actualframetime;
 			double targetframetime;
@@ -2242,6 +2319,7 @@ void CL_UpdateScreen(void)
 			// adjust!
 			cl_updatescreen_quality += adjust;
 			cl_updatescreen_quality = bound(max(0.01, cl_minfps_qualitymin.value), cl_updatescreen_quality, cl_minfps_qualitymax.value);
+#endif
 		}
 		else
 		{
@@ -2260,12 +2338,16 @@ void CL_UpdateScreen(void)
 	if(IS_NEXUIZ_DERIVED(gamemode))
 	{
 		// play a bit with the palette (experimental)
+#ifdef XRS_RUST
+		xrs_screen_rainbow(cl.time, palette_rgb_pantscolormap[15], palette_rgb_shirtcolormap[15]);
+#else
 		palette_rgb_pantscolormap[15][0] = (unsigned char) (128 + 127 * sin(cl.time / exp(1.0f) + 0.0f*M_PI/3.0f));
 		palette_rgb_pantscolormap[15][1] = (unsigned char) (128 + 127 * sin(cl.time / exp(1.0f) + 2.0f*M_PI/3.0f));
 		palette_rgb_pantscolormap[15][2] = (unsigned char) (128 + 127 * sin(cl.time / exp(1.0f) + 4.0f*M_PI/3.0f));
 		palette_rgb_shirtcolormap[15][0] = (unsigned char) (128 + 127 * sin(cl.time /  M_PI  + 5.0f*M_PI/3.0f));
 		palette_rgb_shirtcolormap[15][1] = (unsigned char) (128 + 127 * sin(cl.time /  M_PI  + 3.0f*M_PI/3.0f));
 		palette_rgb_shirtcolormap[15][2] = (unsigned char) (128 + 127 * sin(cl.time /  M_PI  + 1.0f*M_PI/3.0f));
+#endif
 		memcpy(palette_rgb_pantsscoreboard[15], palette_rgb_pantscolormap[15], sizeof(*palette_rgb_pantscolormap));
 		memcpy(palette_rgb_shirtscoreboard[15], palette_rgb_shirtcolormap[15], sizeof(*palette_rgb_shirtcolormap));
 	}

@@ -1,6 +1,9 @@
 
 #include "quakedef.h"
 #include "image.h"
+#ifdef XRS_RUST
+#include "xrs_screen.h" // crates/xrs/src/screen/sky.rs
+#endif
 
 // FIXME: fix skybox after vid_restart
 cvar_t r_sky = {CF_CLIENT | CF_ARCHIVE, "r_sky", "1", "enables sky rendering (black otherwise)"};
@@ -306,7 +309,14 @@ static void R_SkyBox(void)
 {
 	int i;
 	RSurf_ActiveCustomEntity(&skymatrix, &skyinversematrix, 0, 0, 1, 1, 1, 1, 6*4, skyboxvertex3f, skyboxtexcoord2f, NULL, NULL, NULL, NULL, 6*2, skyboxelement3i, skyboxelement3s, false, false);
+#ifdef XRS_RUST
+	// only the sides that are on the screen (r_trippy bends them)
+	int sides = r_trippy.integer ? 63 : xrs_sky_sides(&r_refdef.view);
+#endif
 	for (i = 0;i < 6;i++)
+#ifdef XRS_RUST
+		if(sides & (1 << i))
+#endif
 		if(skyboxskinframe[i])
 			R_DrawCustomSurface(skyboxskinframe[i], &identitymatrix, MATERIALFLAG_SKY | MATERIALFLAG_FULLBRIGHT | MATERIALFLAG_NOCULLFACE | MATERIALFLAG_NODEPTHTEST, i*4, 4, i*2, 2, false, false, false);
 }
@@ -324,6 +334,7 @@ static float skysphere_texcoord2f[skysphere_numverts * 2];
 static int skysphere_element3i[skysphere_numtriangles * 3];
 static unsigned short skysphere_element3s[skysphere_numtriangles * 3];
 
+#ifndef XRS_RUST
 static void skyspherecalc(void)
 {
 	int i, j;
@@ -372,6 +383,7 @@ static void skyspherecalc(void)
 	for (i = 0;i < skysphere_numtriangles*3;i++)
 		skysphere_element3i[i] = skysphere_element3s[i];
 }
+#endif
 
 static void R_SkySphere(void)
 {
@@ -381,7 +393,11 @@ static void R_SkySphere(void)
 	if (!skysphereinitialized)
 	{
 		skysphereinitialized = true;
+#ifdef XRS_RUST
+		xrs_sky_sphere(skysphere_vertex3f, skysphere_texcoord2f, skysphere_element3i, skysphere_element3s);
+#else
 		skyspherecalc();
+#endif
 	}
 
 	// wrap the scroll values just to be extra kind to float accuracy

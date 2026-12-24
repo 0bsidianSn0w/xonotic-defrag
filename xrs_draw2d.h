@@ -80,6 +80,24 @@ typedef struct xrs_sbar_env_s
 xrs_sbar_env_t;
 extern const xrs_sbar_env_t xrs_sbar_env;
 
+/// what only the status bars themselves use (Bars in draw2d/bars.rs)
+typedef struct xrs_sbar_bars_s
+{
+	const int *lines;
+	const qbool *showscores;
+	const cvar_t *hudselector, *flagstatus_right, *flagstatus_pos, *deathscoreboard, *kicktime;
+	const float *dmg_time, *dmg_roll, *dmg_pitch;
+	cachepic_t **disc, **sbar, **scorebar, **sbar_minimal, **sbar_overlay, **health;
+	cachepic_t *(*ammo)[4];
+	cachepic_t *(*armor)[3];
+	cachepic_t *(*rogue_ammo)[3];
+	cachepic_t **crosshair_left1, **crosshair_left2, **crosshair_right, **crosshair_center;
+	void (*scoreboard)(void);
+}
+xrs_sbar_bars_t;
+extern const xrs_sbar_bars_t xrs_sbar_bars;
+void xrs_sbar_bar(void);
+
 /// what Sbar_ShowFPS shows (Info in draw2d/info.rs)
 typedef struct xrs_sbar_topspeed_s
 {
