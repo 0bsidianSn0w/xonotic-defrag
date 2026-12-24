@@ -75,8 +75,6 @@ void xrs_vm_findchainfloat(prvm_prog_t *prog);
 #define VM_findchainfloat xrs_vm_findchainfloat
 void xrs_vm_findchainflags(prvm_prog_t *prog);
 #define VM_findchainflags xrs_vm_findchainflags
-void xrs_vm_nextent(prvm_prog_t *prog);
-#define VM_nextent xrs_vm_nextent
 void xrs_vm_tokenize(prvm_prog_t *prog);
 #define VM_tokenize xrs_vm_tokenize
 void xrs_vm_tokenize_console(prvm_prog_t *prog);
@@ -95,8 +93,6 @@ void xrs_vm_cvar_description(prvm_prog_t *prog);
 #define VM_cvar_description xrs_vm_cvar_description
 void xrs_vm_fgets(prvm_prog_t *prog);
 #define VM_fgets xrs_vm_fgets
-void xrs_vm_bufstr_get(prvm_prog_t *prog);
-#define VM_bufstr_get xrs_vm_bufstr_get
 void xrs_vm_bufstr_set(prvm_prog_t *prog);
 #define VM_bufstr_set xrs_vm_bufstr_set
 void xrs_vm_bufstr_add(prvm_prog_t *prog);
@@ -107,22 +103,16 @@ void xrs_vm_buf_loadfile(prvm_prog_t *prog);
 #define VM_buf_loadfile xrs_vm_buf_loadfile
 void xrs_vm_buf_cvarlist(prvm_prog_t *prog);
 #define VM_buf_cvarlist xrs_vm_buf_cvarlist
-void xrs_vm_getsurfacenumpoints(prvm_prog_t *prog);
-#define VM_getsurfacenumpoints xrs_vm_getsurfacenumpoints
 void xrs_vm_getsurfacepoint(prvm_prog_t *prog);
 #define VM_getsurfacepoint xrs_vm_getsurfacepoint
 void xrs_vm_getsurfacepointattribute(prvm_prog_t *prog);
 #define VM_getsurfacepointattribute xrs_vm_getsurfacepointattribute
 void xrs_vm_getsurfacenormal(prvm_prog_t *prog);
 #define VM_getsurfacenormal xrs_vm_getsurfacenormal
-void xrs_vm_getsurfacetexture(prvm_prog_t *prog);
-#define VM_getsurfacetexture xrs_vm_getsurfacetexture
 void xrs_vm_getsurfacenearpoint(prvm_prog_t *prog);
 #define VM_getsurfacenearpoint xrs_vm_getsurfacenearpoint
 void xrs_vm_getsurfaceclippedpoint(prvm_prog_t *prog);
 #define VM_getsurfaceclippedpoint xrs_vm_getsurfaceclippedpoint
-void xrs_vm_getsurfacenumtriangles(prvm_prog_t *prog);
-#define VM_getsurfacenumtriangles xrs_vm_getsurfacenumtriangles
 void xrs_vm_getsurfacetriangle(prvm_prog_t *prog);
 #define VM_getsurfacetriangle xrs_vm_getsurfacetriangle
 

@@ -1625,7 +1625,6 @@ VM_nextent
 entity	nextent(entity)
 =============
 */
-#ifndef XRS_RUST
 void VM_nextent(prvm_prog_t *prog)
 {
 	int		i;
@@ -1651,7 +1650,6 @@ void VM_nextent(prvm_prog_t *prog)
 		}
 	}
 }
-#endif // XRS_RUST
 
 //=============================================================================
 
@@ -4391,7 +4389,6 @@ get a string from buffer, returns tempstring, dont str_unzone it!
 string bufstr_get(float bufhandle, float string_index) = #465;
 ========================
 */
-#ifndef XRS_RUST
 void VM_bufstr_get (prvm_prog_t *prog)
 {
 	prvm_stringbuffer_t *stringbuffer;
@@ -4414,7 +4411,6 @@ void VM_bufstr_get (prvm_prog_t *prog)
 	if (strindex < stringbuffer->num_strings && stringbuffer->strings[strindex])
 		PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, stringbuffer->strings[strindex], strlen(stringbuffer->strings[strindex]));
 }
-#endif // XRS_RUST
 
 /*
 ========================
@@ -6435,7 +6431,6 @@ finished:
 
 // surface querying
 
-#ifndef XRS_RUST
 static model_t *getmodel(prvm_prog_t *prog, prvm_edict_t *ed)
 {
 	if (prog == SVVM_prog)
@@ -6445,7 +6440,6 @@ static model_t *getmodel(prvm_prog_t *prog, prvm_edict_t *ed)
 	else
 		return NULL;
 }
-#endif // XRS_RUST
 
 struct animatemodel_cache
 {
@@ -6611,17 +6605,17 @@ static void clippointtosurface(prvm_prog_t *prog, prvm_edict_t *ed, model_t *mod
 	}
 }
 
+#endif // XRS_RUST
+
 static msurface_t *getsurface(model_t *model, int surfacenum)
 {
 	if (surfacenum < 0 || surfacenum >= model->submodelsurfaces_end - model->submodelsurfaces_start)
 		return NULL;
 	return model->data_surfaces + surfacenum + model->submodelsurfaces_start;
 }
-#endif // XRS_RUST
 
 
 //PF_getsurfacenumpoints, // #434 float(entity e, float s) getsurfacenumpoints = #434;
-#ifndef XRS_RUST
 void VM_getsurfacenumpoints(prvm_prog_t *prog)
 {
 	model_t *model;
@@ -6637,6 +6631,7 @@ void VM_getsurfacenumpoints(prvm_prog_t *prog)
 	// note: this (incorrectly) assumes it is a simple polygon
 	PRVM_G_FLOAT(OFS_RETURN) = surface->num_vertices;
 }
+#ifndef XRS_RUST
 //PF_getsurfacepoint,     // #435 vector(entity e, float s, float n) getsurfacepoint = #435;
 void VM_getsurfacepoint(prvm_prog_t *prog)
 {
@@ -6755,6 +6750,7 @@ void VM_getsurfacenormal(prvm_prog_t *prog)
 	VectorNormalize(result);
 	VectorCopy(result, PRVM_G_VECTOR(OFS_RETURN));
 }
+#endif // XRS_RUST
 //PF_getsurfacetexture,   // #437 string(entity e, float s) getsurfacetexture = #437;
 void VM_getsurfacetexture(prvm_prog_t *prog)
 {
@@ -6767,6 +6763,7 @@ void VM_getsurfacetexture(prvm_prog_t *prog)
 		return;
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, surface->texture->name, strlen(surface->texture->name));
 }
+#ifndef XRS_RUST
 //PF_getsurfacenearpoint, // #438 float(entity e, vector p) getsurfacenearpoint = #438;
 void VM_getsurfacenearpoint(prvm_prog_t *prog)
 {
@@ -6836,6 +6833,7 @@ void VM_getsurfaceclippedpoint(prvm_prog_t *prog)
 	VectorAdd(out, PRVM_serveredictvector(ed, origin), PRVM_G_VECTOR(OFS_RETURN));
 }
 
+#endif // XRS_RUST
 //PF_getsurfacenumtriangles, // #??? float(entity e, float s) getsurfacenumtriangles = #???;
 void VM_getsurfacenumtriangles(prvm_prog_t *prog)
 {
@@ -6851,6 +6849,7 @@ void VM_getsurfacenumtriangles(prvm_prog_t *prog)
 
        PRVM_G_FLOAT(OFS_RETURN) = surface->num_triangles;
 }
+#ifndef XRS_RUST
 //PF_getsurfacetriangle,     // #??? vector(entity e, float s, float n) getsurfacetriangle = #???;
 void VM_getsurfacetriangle(prvm_prog_t *prog)
 {
