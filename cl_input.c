@@ -25,6 +25,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "csprogs.h"
 #include "thread.h"
+#ifdef XRS_RUST
+#include "xrs_clinput.h"
+#endif
 
 /*
 ===============================================================================
@@ -62,6 +65,27 @@ int			in_impulse;
 
 
 
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/clinput/buttons.rs
+static void KeyDown (cmd_state_t *cmd, kbutton_t *b)
+{
+	const char *c = Cmd_Argv(cmd, 1);
+
+	// typed manually at the console for continuous down: -1
+	if (!xrs_cl_key_down(b, c[0] ? atoi(c) : -1))
+		Con_Print("Three keys down for a button!\n");
+}
+
+static void KeyUp (cmd_state_t *cmd, kbutton_t *b)
+{
+	const char *c = Cmd_Argv(cmd, 1);
+
+	if (c[0])
+		xrs_cl_key_up(b, atoi(c));
+	else // typed manually at the console, assume for unsticking, so clear all
+		xrs_cl_key_unstick(b);
+}
+#else
 static void KeyDown (cmd_state_t *cmd, kbutton_t *b)
 {
 	int k;
@@ -120,6 +144,7 @@ static void KeyUp (cmd_state_t *cmd, kbutton_t *b)
 	b->state &= ~1;		// now up
 	b->state |= 4; 		// impulse up
 }
+#endif
 
 static void IN_KLookDown(cmd_state_t *cmd) {KeyDown(cmd, &in_klook);}
 static void IN_KLookUp(cmd_state_t *cmd) {KeyUp(cmd, &in_klook);}
@@ -312,6 +337,12 @@ Returns 0.25 if a key was pressed and released during the frame,
 1.0 if held for the entire time
 ===============
 */
+#ifdef XRS_RUST
+float CL_KeyState (kbutton_t *key)
+{
+	return xrs_cl_key_state(key);
+}
+#else
 float CL_KeyState (kbutton_t *key)
 {
 	float		val;
@@ -355,6 +386,7 @@ float CL_KeyState (kbutton_t *key)
 
 	return val;
 }
+#endif
 
 
 
@@ -421,6 +453,7 @@ cvar_t cl_csqc_generatemousemoveevents = {CF_CLIENT, "cl_csqc_generatemousemovee
 
 extern cvar_t v_flipped;
 
+#ifndef XRS_RUST
 /*
 ================
 CL_AdjustAngles
@@ -470,9 +503,11 @@ static void CL_AdjustAngles (void)
 	cl.viewangles[PITCH] = bound(in_pitch_min.value, cl.viewangles[PITCH], in_pitch_max.value);
 	cl.viewangles[ROLL] = bound(-180, cl.viewangles[ROLL], 180);
 }
+#endif
 
 int cl_ignoremousemoves = 2;
 
+#ifndef XRS_RUST
 /*
 ================
 CL_Input
@@ -782,8 +817,12 @@ void CL_Input (void)
 	}
 }
 
-#include "cl_collision.h"
+#endif
 
+#include "cl_collision.h"
+extern cvar_t host_timescale;
+
+#ifndef XRS_RUST
 static void CL_UpdatePrydonCursor(void)
 {
 	vec3_t temp;
@@ -1491,7 +1530,6 @@ static void CL_ClientMovement_PlayerMove(cl_clientmovement_state_t *s)
 		CL_ClientMovement_Physics_Walk(s);
 }
 
-extern cvar_t host_timescale;
 void CL_UpdateMoveVars(void)
 {
 	if (cls.protocol == PROTOCOL_QUAKEWORLD)
@@ -2200,6 +2238,148 @@ void CL_SendMove(void)
 	if (cls.netcon->message.overflowed)
 		CL_DisconnectEx(true, "Lost connection to server");
 }
+
+#else // XRS_RUST
+// xonotic-rs: all of the above is crates/xrs/src/clinput. Here is where the engine keeps what it works on, and the parts
+// of the engine that it uses.
+static xrs_clinput_mouse_t xrs_clinput_mouse;
+static const xrs_clinput_env_t xrs_clinput_env =
+{
+#define XRS_CLINPUT_ADDRESS(name) &name,
+	XRS_CLINPUT_CVARS(XRS_CLINPUT_ADDRESS)
+	XRS_CLINPUT_BUTTONS(XRS_CLINPUT_ADDRESS)
+#undef XRS_CLINPUT_ADDRESS
+	&cl,
+	&xrs_clinput_mouse,
+	&in_mouse_x,
+	&in_mouse_y,
+	&in_windowmouse_x,
+	&in_windowmouse_y,
+	&vid.mode.width,
+	&vid.mode.height,
+	&vid_activewindow,
+	&key_dest,
+	&key_consoleactive,
+	&noclip_anglehack,
+	&CLVM_prog->loaded,
+	&cl_ignoremousemoves,
+	&in_impulse,
+	&r_refdef.view.matrix,
+	&r_refdef.view.frustum_x,
+	&r_refdef.view.frustum_y,
+	&host.realtime,
+	&gamemode,
+	&cls.state,
+	&cls.demorecording,
+	&cls.demoplayback,
+	&cls.protocol,
+	&cls.signon,
+	&cls.netcon,
+	cls.dp_downloadack,
+	&cls.servermovesequence,
+	&cls.proquake_servermod
+};
+
+void xrs_clinput_devices(void)
+{
+	IN_Move();
+}
+
+void xrs_clinput_stop_pitch_drift(void)
+{
+	V_StopPitchDrift();
+}
+
+void xrs_clinput_csqc_event(int type, float x, float y)
+{
+	CL_VM_InputEvent(type, x, y);
+}
+
+void xrs_clinput_trace_cursor(void)
+{
+	cl.cmd.cursor_fraction = CL_SelectTraceLine(cl.cmd.cursor_start, cl.cmd.cursor_end, cl.cmd.cursor_impact, cl.cmd.cursor_normal, &cl.cmd.cursor_entitynumber, (chase_active.integer || cl.intermission) ? &cl.entities[cl.playerentity].render : NULL);
+}
+
+static void xrs_clinput_result(xrs_clinput_trace_t *out, const trace_t *trace)
+{
+	out->fraction = trace->fraction;
+	VectorCopy(trace->endpos, out->endpos);
+	VectorCopy(trace->plane.normal, out->normal);
+	out->startsolid = trace->startsolid;
+}
+
+void xrs_clinput_trace_box(xrs_clinput_trace_t *out, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, prvm_edict_t *self, int hitsupercontentsmask)
+{
+	trace_t trace = CL_TraceBox(start, mins, maxs, end, MOVE_NORMAL, self, hitsupercontentsmask, 0, 0, collision_extendmovelength.value, true, true, NULL, true);
+	xrs_clinput_result(out, &trace);
+}
+
+void xrs_clinput_trace_line(xrs_clinput_trace_t *out, const vec3_t start, const vec3_t end, prvm_edict_t *self, int hitsupercontentsmask)
+{
+	trace_t trace = CL_TraceLine(start, end, MOVE_NORMAL, self, hitsupercontentsmask, 0, 0, collision_extendmovelength.value, true, true, NULL, true, false);
+	xrs_clinput_result(out, &trace);
+}
+
+int xrs_clinput_point(const vec3_t point, prvm_edict_t *self, qbool *startsolid)
+{
+	trace_t trace = CL_TracePoint(point, MOVE_NOMONSTERS, self, 0, 0, 0, true, false, NULL, false);
+	*startsolid = trace.startsolid;
+	return trace.startsupercontents;
+}
+
+qbool xrs_clinput_can_send(void)
+{
+	return NetConn_CanSend(cls.netcon);
+}
+
+void xrs_clinput_ack_sent(int framenum)
+{
+	Con_Printf("send clc_ackframe %i\n", framenum);
+}
+
+void xrs_clinput_send(sizebuf_t *buf, int rate)
+{
+	NetConn_SendUnreliableMessage(cls.netcon, buf, cls.protocol, rate, cl_rate_burstsize.integer, false);
+}
+
+void CL_Input (void)
+{
+	xrs_cl_input(&xrs_clinput_env);
+}
+
+void CL_UpdateMoveVars(void)
+{
+	xrs_cl_update_move_vars(&xrs_clinput_env);
+}
+
+void CL_ClientMovement_PlayerMove_Frame(cl_clientmovement_state_t *s)
+{
+	xrs_cl_playermove_frame(&xrs_clinput_env, s);
+}
+
+void CL_ClientMovement_Replay(void)
+{
+	xrs_cl_movement_replay(&xrs_clinput_env);
+}
+
+void CL_NewFrameReceived(int num)
+{
+	if (developer_networkentities.integer >= 10)
+		Con_Printf("recv: svc_entities %i\n", num);
+	xrs_cl_new_frame_received(&cl, num);
+}
+
+void CL_RotateMoves(const matrix4x4_t *m)
+{
+	xrs_cl_rotate_moves(&xrs_clinput_env, m);
+}
+
+void CL_SendMove(void)
+{
+	if (xrs_cl_send_move(&xrs_clinput_env))
+		CL_DisconnectEx(true, "Lost connection to server");
+}
+#endif
 
 /*
 ============
