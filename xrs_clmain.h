@@ -34,6 +34,8 @@ typedef struct xrs_clframe_s
 	const matrix4x4_t *view;
 	const unsigned char *palette_rgb; // [256][3]
 	entity_render_t *scenemesh;
+	void (*rtlight)(rtlight_t *rtlight, int isstatic, matrix4x4_t *matrix, vec3_t color, int style, const char *cubemapname, int shadow, vec_t corona, vec_t coronasizescale, vec_t ambientscale, vec_t diffusescale, vec_t specularscale, int flags);
+	void (*particletrail)(int effectindex, float pcount, const vec3_t originmins, const vec3_t originmaxs, const vec3_t velocitymins, const vec3_t velocitymaxs, entity_t *ent, int palettecolor, qbool spawndlight, qbool spawnparticles, float tintmins[4], float tintmaxs[4], float fade);
 	int flags; // XRS_CLFRAME_*
 }
 xrs_clframe_t;
@@ -176,6 +178,7 @@ void xrs_cl_default_states(entity_t *entities, int from, int to);
 void xrs_cl_moved_csqc(r_refdef_scene_t *scene, const entity_render_t *from, int count, entity_render_t *to);
 entity_render_t *xrs_cl_new_tempentity(r_refdef_scene_t *scene, double shadertime);
 void xrs_cl_effect(client_state_t *c, const float *origin, model_t *model, int startframe, int framecount, float framerate);
+// scales: corona size, ambient, diffuse, specular
 void xrs_cl_alloc_lightflash(client_state_t *c, entity_render_t *ent, const matrix4x4_t *matrix, float radius, const float *color, float decay, float lifetime, const char *cubemapname, int style, int shadow, float corona, const float *scales, int flags);
 void xrs_cl_decay_lightflashes(client_state_t *c, qbool radius, qbool brightness);
 void xrs_cl_update_view_entities(const xrs_entrender_t *r);
@@ -191,9 +194,7 @@ void xrs_v_fade_flashes(client_state_t *c);
 void xrs_v_blend(const xrs_viewblend_t *b);
 void xrs_v_calcrefdef(const xrs_view_t *v, const matrix4x4_t *entrendermatrix, const float *clviewangles, qbool teleported, qbool clonground, qbool clcmdjump, float clstatsviewheight, qbool cldead, const float *clvelocity);
 
-// what it calls (cl_main.c, view.c); scales: corona size, ambient, diffuse, specular
-void xrs_clmain_rtlight(rtlight_t *light, const matrix4x4_t *matrix, const float *color, int style, const char *cubemap, int cubenum, int shadow, float corona, const float *scales, int flags);
-void xrs_clmain_trail(int effect, float count, const float *from, const float *to, const float *velocity, entity_t *ent, int color, qbool light, qbool particles);
+// what it calls (cl_main.c, view.c)
 void xrs_clmain_entityparticles(const entity_t *e);
 void xrs_clmain_resetdecals(decalsystem_t *d);
 void xrs_clmain_beampolygons(const beam_t *b);
@@ -205,7 +206,7 @@ void xrs_view_shear(matrix4x4_t *m, float maxangle);
 // the layouts and constants the Rust relies on, besides those in xrs_ents.h
 #define XRS_CLMAIN_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/clmain relies on")
 #define XRS_CLMAIN_AT(t, f, o) XRS_CLMAIN_LAYOUT(offsetof(t, f) == (o))
-XRS_CLMAIN_LAYOUT(sizeof(xrs_clframe_t) == 112 && sizeof(xrs_shading_t) == 56 && sizeof(xrs_view_t) == 80 && sizeof(xrs_viewblend_t) == 56);
+XRS_CLMAIN_LAYOUT(sizeof(xrs_clframe_t) == 128 && sizeof(xrs_shading_t) == 56 && sizeof(xrs_view_t) == 80 && sizeof(xrs_viewblend_t) == 56);
 _Static_assert(sizeof(xrs_viewcvars_t) == 64 * sizeof(void *), "crates/xrs/src/clmain/view.rs has these cvars");
 XRS_CLMAIN_LAYOUT(sizeof(client_state_t) == 2276264);
 XRS_CLMAIN_AT(client_state_t, movecmd, 152); XRS_CLMAIN_AT(client_state_t, statsf, 19608); XRS_CLMAIN_AT(client_state_t, stairsmoothz, 19760); XRS_CLMAIN_AT(client_state_t, stairsmoothtime, 19768);

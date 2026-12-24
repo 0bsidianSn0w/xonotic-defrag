@@ -1657,6 +1657,8 @@ static void CL_Frame_Setup(xrs_clframe_t *f)
 	f->view = &r_refdef.view.matrix;
 	f->palette_rgb = palette_rgb[0];
 	f->scenemesh = &cl_meshentities[MESH_SCENE].render;
+	f->rtlight = R_RTLight_Update;
+	f->particletrail = CL_ParticleTrail;
 	f->flags = (IS_NEXUIZ_DERIVED(gamemode) ? XRS_CLFRAME_NEXUIZ : 0)
 		| (cl_beams_quakepositionhack.integer && !chase_active.integer ? XRS_CLFRAME_BEAM_POSITIONHACK : 0)
 		| (cl_beams_instantaimhack.integer ? XRS_CLFRAME_BEAM_AIMHACK : 0)
@@ -1675,22 +1677,6 @@ static void CL_UpdateNetworkEntities(void)
 }
 
 // what the Rust calls
-void xrs_clmain_rtlight(rtlight_t *light, const matrix4x4_t *matrix, const float *color, int style, const char *cubemap, int cubenum, int shadow, float corona, const float *scales, int flags)
-{
-	char vabuf[1024];
-	matrix4x4_t m = *matrix;
-	vec3_t c;
-	VectorCopy(color, c);
-	if (!cubemap && cubenum > 0)
-		cubemap = va(vabuf, sizeof(vabuf), "cubemaps/%i", cubenum);
-	R_RTLight_Update(light, false, &m, c, style, cubemap, shadow, corona, scales[0], scales[1], scales[2], scales[3], flags);
-}
-
-void xrs_clmain_trail(int effect, float count, const float *from, const float *to, const float *velocity, entity_t *ent, int color, qbool light, qbool particles)
-{
-	CL_ParticleTrail((effectnameindex_t)effect, count, from, to, velocity, velocity, ent, color, light, particles, NULL, NULL, 1);
-}
-
 void xrs_clmain_entityparticles(const entity_t *e)
 {
 	CL_EntityParticles(e);
