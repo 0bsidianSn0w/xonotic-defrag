@@ -80,11 +80,12 @@ typedef struct xrs_rmain_env_s
 	struct r_skinframe_s *skinframes;
 	void *(*allocrecord)(memexpandablearray_t *l);
 	void (*purgeskinframe)(skinframe_t *s);
+	void (*stripextension)(const char *in, char *out, size_t size_out);
 }
 xrs_rmain_env_t;
 
 #define XRS_RMAIN_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/rmain relies on")
-XRS_RMAIN_LAYOUT(sizeof(xrs_rmain_env_t) == 45 * 8);
+XRS_RMAIN_LAYOUT(sizeof(xrs_rmain_env_t) == 46 * 8);
 XRS_RMAIN_LAYOUT(offsetof(entity_render_t, animcache_skeletaltransform3x4size) + 4 - offsetof(entity_render_t, animcache_vertex3f) == 15 * 8);
 _Static_assert(r_stat_totaldecals == 14 && r_stat_framedatacurrent == 42 && r_stat_framedatasize == 43 && r_stat_bufferdatacurrent_vertex == 44 && r_stat_bufferdatasize_vertex == 48, "numbers crates/xrs/src/rmain relies on");
 _Static_assert(R_BUFFERDATA_VERTEX == 0 && R_BUFFERDATA_INDEX16 == 1 && R_BUFFERDATA_INDEX32 == 2 && R_BUFFERDATA_UNIFORM == 3 && R_BUFFERDATA_COUNT == 4, "numbers crates/xrs/src/rmain relies on");

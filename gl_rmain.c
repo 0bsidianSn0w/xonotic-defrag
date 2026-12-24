@@ -11076,6 +11076,7 @@ const xrs_rmain_env_t xrs_rmain_env =
 	&r_skinframe,
 	Mem_ExpandableArray_AllocRecord,
 	R_SkinFrame_PurgeSkinFrame,
+	Image_StripImageExtension,
 };
 #endif
 
