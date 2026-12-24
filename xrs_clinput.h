@@ -44,7 +44,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 	X(cl_netfps) X(cl_netrepeatinput) X(cl_netimmediatebuttons) X(cl_nodelta) X(cl_csqc_generatemousemoveevents) \
 	X(v_flipped) X(vid_conwidth) X(vid_conheight) X(sensitivity) X(lookstrafe) X(freelook) \
 	X(m_pitch) X(m_yaw) X(m_forward) X(m_side) X(cl_prydoncursor) X(cl_prydoncursor_notrace) \
-	X(sv_gravity) X(host_timescale) X(cl_rate) X(developer_networkentities)
+	X(sv_gravity) X(host_timescale) X(cl_rate) X(developer_networkentities) X(collision_extendmovelength)
 
 // every button the Rust reads
 #define XRS_CLINPUT_BUTTONS(X) \
@@ -61,6 +61,11 @@ typedef struct xrs_clinput_mouse_s
 	int oldwindow[2];
 }
 xrs_clinput_mouse_t;
+
+// CL_TraceBox, CL_TraceLine and CL_TracePoint
+typedef trace_t xrs_clinput_trace_box_t(const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities);
+typedef trace_t xrs_clinput_trace_line_t(const vec3_t start, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities, qbool hitsurfaces);
+typedef trace_t xrs_clinput_trace_point_t(const vec3_t start, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities);
 
 // Env in clinput.rs: only pointers
 typedef struct xrs_clinput_env_s
@@ -101,21 +106,15 @@ typedef struct xrs_clinput_env_s
 	cl_downloadack_t *downloadack;
 	const unsigned int *servermovesequence;
 	const int *proquake_servermod;
+	// the functions of cl_collision.c
+	xrs_clinput_trace_box_t *trace_box;
+	xrs_clinput_trace_line_t *trace_line;
+	xrs_clinput_trace_point_t *trace_point;
 }
 xrs_clinput_env_t;
 
-// what the prediction uses of a trace (Trace in clinput/mover.rs)
-typedef struct xrs_clinput_trace_s
-{
-	double fraction;
-	double endpos[3];
-	float normal[3];
-	qbool startsolid;
-}
-xrs_clinput_trace_t;
-
-_Static_assert(sizeof(xrs_clinput_env_t) == (64 + 31 + 29) * sizeof(void *) && offsetof(xrs_clinput_env_t, in_klook) == 64 * sizeof(void *) && offsetof(xrs_clinput_env_t, client) == (64 + 31) * sizeof(void *), "xrs_clinput_env_t differs from clinput.rs");
-_Static_assert(sizeof(xrs_clinput_mouse_t) == 20 && sizeof(xrs_clinput_trace_t) == 48 && offsetof(xrs_clinput_trace_t, normal) == 32 && offsetof(xrs_clinput_trace_t, startsolid) == 44, "structs differ from clinput");
+_Static_assert(sizeof(xrs_clinput_env_t) == (65 + 31 + 32) * sizeof(void *) && offsetof(xrs_clinput_env_t, in_klook) == 65 * sizeof(void *) && offsetof(xrs_clinput_env_t, client) == (65 + 31) * sizeof(void *), "xrs_clinput_env_t differs from clinput.rs");
+_Static_assert(sizeof(xrs_clinput_mouse_t) == 20 && sizeof(trace_t) == 144 && offsetof(trace_t, fraction) == 8 && offsetof(trace_t, endpos) == 16 && offsetof(trace_t, plane) == 40 && MOVE_NORMAL == 0 && MOVE_NOMONSTERS == 1, "structs differ from clinput");
 _Static_assert(sizeof(kbutton_t) == 12 && offsetof(kbutton_t, state) == 8, "kbutton_t differs from clinput/buttons.rs");
 _Static_assert(sizeof(cl_downloadack_t) == 8 && offsetof(cl_downloadack_t, size) == 4 && CL_MAX_DOWNLOADACKS == 4, "cl_downloadack_t differs from clinput/packet.rs");
 _Static_assert(sizeof(cl_clientmovement_state_t) == 216 && offsetof(cl_clientmovement_state_t, origin) == 8 && offsetof(cl_clientmovement_state_t, velocity) == 20 && offsetof(cl_clientmovement_state_t, mins) == 32 && offsetof(cl_clientmovement_state_t, maxs) == 44 && offsetof(cl_clientmovement_state_t, onground) == 56 && offsetof(cl_clientmovement_state_t, crouched) == 57 && offsetof(cl_clientmovement_state_t, watertype) == 60 && offsetof(cl_clientmovement_state_t, waterlevel) == 64 && offsetof(cl_clientmovement_state_t, waterjumptime) == 68 && offsetof(cl_clientmovement_state_t, cmd) == 72, "cl_clientmovement_state_t differs from clinput/mover.rs");
@@ -147,9 +146,6 @@ void xrs_clinput_devices(void);
 void xrs_clinput_stop_pitch_drift(void);
 void xrs_clinput_csqc_event(int type, float x, float y);
 void xrs_clinput_trace_cursor(void);
-void xrs_clinput_trace_box(xrs_clinput_trace_t *out, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, prvm_edict_t *self, int hitsupercontentsmask);
-void xrs_clinput_trace_line(xrs_clinput_trace_t *out, const vec3_t start, const vec3_t end, prvm_edict_t *self, int hitsupercontentsmask);
-int xrs_clinput_point(const vec3_t point, prvm_edict_t *self, qbool *startsolid);
 qbool xrs_clinput_can_send(void);
 void xrs_clinput_ack_sent(int framenum);
 void xrs_clinput_send(sizebuf_t *buf, int rate);
