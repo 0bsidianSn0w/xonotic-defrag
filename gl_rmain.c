@@ -4210,9 +4210,6 @@ static r_meshbuffer_t *R_StoreUniformData(size_t size, const void *data, int *re
 
 void R_AnimCache_CacheVisibleEntities(void)
 {
-#ifdef XRS_RUST
-	xrs_rmain_animcache_visible(&xrs_rmain_env);
-#else
 	int i;
 
 	// TODO: thread this
@@ -4221,7 +4218,6 @@ void R_AnimCache_CacheVisibleEntities(void)
 	for (i = 0;i < r_refdef.scene.numentities;i++)
 		if (r_refdef.viewcache.entityvisible[i])
 			R_AnimCache_GetEntity(r_refdef.scene.entities[i], true, true);
-#endif
 }
 
 //==================================================================================
@@ -9118,9 +9114,6 @@ void RSurf_PrepareVerticesForBatch(int batchneed, int texturenumsurfaces, const 
 
 void RSurf_DrawBatch(void)
 {
-#ifdef XRS_RUST
-	xrs_rmain_drawbatch(&xrs_rmain_env);
-#else
 	// sometimes a zero triangle surface (usually a degenerate patch) makes it
 	// through the pipeline, killing it earlier in the pipeline would have
 	// per-surface overhead rather than per-batch overhead, so it's best to
@@ -9176,7 +9169,6 @@ void RSurf_DrawBatch(void)
 		// there is only one consecutive run of index data (may have been combined)
 		R_Mesh_Draw(rsurface.batchfirstvertex, rsurface.batchnumvertices, rsurface.batchfirsttriangle, rsurface.batchnumtriangles, rsurface.batchelement3i, rsurface.batchelement3i_indexbuffer, rsurface.batchelement3i_bufferoffset, rsurface.batchelement3s, rsurface.batchelement3s_indexbuffer, rsurface.batchelement3s_bufferoffset);
 	}
-#endif
 }
 
 #ifndef XRS_RUST
@@ -11063,9 +11055,7 @@ const xrs_rmain_env_t xrs_rmain_env =
 	&xrs_gl_state,
 	&gl_paranoid.integer,
 	R_Mesh_VertexPointer,
-	R_Mesh_Draw,
 	// entities
-	R_AnimCache_GetEntity,
 	R_DrawModelDecals_FadeEntity,
 	R_DecalSystem_ApplySplatEntitiesQueue,
 	R_DrawModelDecals_Entity,

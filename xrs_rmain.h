@@ -67,9 +67,7 @@ typedef struct xrs_rmain_env_s
 	void *const *glstate; // gl_backend.c's gl_state
 	const int *paranoid;
 	void (*vertexpointer)(int components, int gltype, size_t stride, const void *pointer, const r_meshbuffer_t *vertexbuffer, size_t bufferoffset);
-	void (*draw)(int firstvertex, int numvertices, int firsttriangle, int numtriangles, const int *element3i, const r_meshbuffer_t *element3i_indexbuffer, int element3i_bufferoffset, const unsigned short *element3s, const r_meshbuffer_t *element3s_indexbuffer, int element3s_bufferoffset);
 	// entities
-	qbool (*animcache)(entity_render_t *ent, qbool wantnormals, qbool wanttangents);
 	void (*decals_fade)(entity_render_t *ent);
 	void (*decals_splat)(void);
 	void (*decals_draw)(entity_render_t *ent);
@@ -85,7 +83,7 @@ typedef struct xrs_rmain_env_s
 xrs_rmain_env_t;
 
 #define XRS_RMAIN_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/rmain relies on")
-XRS_RMAIN_LAYOUT(sizeof(xrs_rmain_env_t) == 46 * 8);
+XRS_RMAIN_LAYOUT(sizeof(xrs_rmain_env_t) == 44 * 8);
 XRS_RMAIN_LAYOUT(offsetof(entity_render_t, animcache_skeletaltransform3x4size) + 4 - offsetof(entity_render_t, animcache_vertex3f) == 15 * 8);
 _Static_assert(r_stat_totaldecals == 14 && r_stat_framedatacurrent == 42 && r_stat_framedatasize == 43 && r_stat_bufferdatacurrent_vertex == 44 && r_stat_bufferdatasize_vertex == 48, "numbers crates/xrs/src/rmain relies on");
 _Static_assert(R_BUFFERDATA_VERTEX == 0 && R_BUFFERDATA_INDEX16 == 1 && R_BUFFERDATA_INDEX32 == 2 && R_BUFFERDATA_UNIFORM == 3 && R_BUFFERDATA_COUNT == 4, "numbers crates/xrs/src/rmain relies on");
@@ -106,12 +104,10 @@ void xrs_rmain_bufferdata_newframe(const xrs_rmain_env_t *env);
 r_meshbuffer_t *xrs_rmain_bufferdata_store(const xrs_rmain_env_t *env, size_t size, const void *data, int type, int *returnbufferoffset);
 // upload.rs
 void xrs_rmain_uploadbuffers(const xrs_rmain_env_t *env);
-void xrs_rmain_drawbatch(const xrs_rmain_env_t *env);
 // matrix.rs
 void xrs_rmain_entitymatrix(const xrs_rmain_env_t *env, const matrix4x4_t *matrix);
 // entities.rs
 void xrs_rmain_animcache_clear(const xrs_rmain_env_t *env);
-void xrs_rmain_animcache_visible(const xrs_rmain_env_t *env);
 void xrs_rmain_decals(const xrs_rmain_env_t *env);
 // sky.rs
 bool xrs_rmain_bounds(const matrix4x4_t *matrix, const float *vertex3f, int count, float *mins, float *maxs);
