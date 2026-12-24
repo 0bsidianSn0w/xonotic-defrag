@@ -91,7 +91,7 @@ const xrs_svphys_env_t xrs_svphys_env =
 #define XRS_PHYS_IS(name, value) _Static_assert(name == (value), #name " (xrs svphys)")
 _Static_assert(sizeof(void *) != 8 || (sizeof(prvm_prog_t) == 377208 && sizeof(prvm_edict_t) == 32 && sizeof(edict_engineprivate_t) == 904 && sizeof(cvar_t) == 128
 	&& sizeof(model_t) == 3272 && sizeof(trace_t) == 144), "sizes (xrs svphys)");
-_Static_assert(sizeof(qbool) == 1 && sizeof(vec_t) == 4 && sizeof(prvm_vec_t) == 4 && sizeof(func_t) == 4 && MAX_EDICTS == 32768 && MAX_MODELS == 8192 && SERVERVM == 0, "constants (xrs svphys)");
+_Static_assert(sizeof(qbool) == 1 && sizeof(vec_t) == 4 && sizeof(prvm_vec_t) == 4 && sizeof(func_t) == 4 && MAX_EDICTS == 32768 && MAX_MODELS == 8192 && PRVM_PROG_SERVER == 0, "constants (xrs svphys)");
 XRS_PHYS_AT(prvm_prog_t, globals, 200); XRS_PHYS_AT(prvm_prog_t, tempstringsbuf, 375304); XRS_PHYS_AT(prvm_prog_t, num_edicts, 375496);
 XRS_PHYS_AT(prvm_prog_t, max_edicts, 375500); XRS_PHYS_AT(prvm_prog_t, edicts, 375512); XRS_PHYS_AT(prvm_prog_t, fieldoffsets, 375540);
 XRS_PHYS_AT(prvm_prog_t, globaloffsets, 376320); XRS_PHYS_AT(prvm_prog_t, funcoffsets, 376872); XRS_PHYS_AT(prvm_prog_t, ExecuteProgram, 377200);
