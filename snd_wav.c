@@ -353,7 +353,7 @@ qbool S_LoadWavFile (const char *filename, sfx_t *sfx)
 	sfx->total_length = info.samples;
 	sfx->memsize += filesize;
 #ifdef XRS_RUST
-	xrs_wav_convert(sfx->fetcher_data, data + info.dataofs, info.size, info.width);
+	xrs_wav_convert((unsigned char *)sfx->fetcher_data, data + info.dataofs, info.size, info.width);
 #else
 	len = info.samples * sfx->format.channels * sfx->format.width;
 	inb = data + info.dataofs;

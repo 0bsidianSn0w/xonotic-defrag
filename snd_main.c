@@ -2210,8 +2210,8 @@ static void S_PaintAndSubmit (void)
 	p.capture_realtime = cls.capturevideo.realtime;
 	p.capture_frame = cls.capturevideo.frame;
 	p.capture_framerate = cls.capturevideo.framerate;
-#endif
 	p.capture_active = cls.capturevideo.active;
+#endif
 	p.mixahead = _snd_mixahead.value;
 	p.timedemo = cls.timedemo;
 	p.simsound = simsound;
