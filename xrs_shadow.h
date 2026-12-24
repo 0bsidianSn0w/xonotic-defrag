@@ -164,7 +164,7 @@ typedef struct xrs_lightframe_s
 	entity_render_t *worldentity;
 	const unsigned char *leafvisible;
 	const float *rtstylevalue;
-	const float *stylevalue;
+	const unsigned short *stylevalue;
 	int *stat_lights;
 	rtexture_t *whitecube;
 	int *leaflist;
@@ -347,8 +347,8 @@ xrs_lightsend_t;
 typedef struct xrs_mapentities_s
 {
 	const char *data;
-	char *com_token;
-	unsigned *com_token_len;
+	char *token;
+	unsigned *token_len;
 	void (*copykey)(char *key, const char *token);
 	int (*scan)(const char *text, float *v);
 	void (*add)(const xrs_worldlight_t *light);
@@ -387,7 +387,7 @@ typedef struct xrs_bouncegrid_assign_s
 	model_t *world;
 	const unsigned char *leafvisible;
 	const r_refdef_view_t *view;
-	const float *stylevalue;
+	const unsigned short *stylevalue;
 	float (*refractiveindex)(const float *point);
 	double realtime;
 	int numlights;

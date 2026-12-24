@@ -5911,8 +5911,8 @@ void R_Shadow_LoadWorldLightsFromMap_LightArghliteTyrlite(void)
 	m.data = entfiledata ? entfiledata : cl.worldmodel->brush.entities;
 	if (!m.data)
 		return;
-	m.com_token = com_token;
-	m.com_token_len = &com_token_len;
+	m.token = com_token;
+	m.token_len = &com_token_len;
 	m.copykey = R_Shadow_CopyKey;
 	m.scan = R_Shadow_ScanFloats;
 	m.add = R_Shadow_AddWorldLight;
