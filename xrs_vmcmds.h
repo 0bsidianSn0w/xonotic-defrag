@@ -53,7 +53,6 @@ typedef struct xrs_vmcmds_env_s
 	model_t *(*client_model)(prvm_edict_t *ed);
 	void (*server_matrix)(prvm_prog_t *prog, prvm_edict_t *ent, matrix4x4_t *out, qbool viewmatrix);
 	void (*client_matrix)(prvm_prog_t *prog, prvm_edict_t *ent, matrix4x4_t *out, qbool viewmatrix);
-	void (*framegroupblend)(prvm_prog_t *prog, framegroupblend_t *framegroupblend, const prvm_edict_t *ed);
 	void (*frameblend)(frameblend_t *frameblend, const framegroupblend_t *framegroupblend, const model_t *model, double curtime);
 	void (*update_skeleton)(prvm_prog_t *prog, prvm_edict_t *ed, const model_t *edmodel, const frameblend_t *frameblend);
 }

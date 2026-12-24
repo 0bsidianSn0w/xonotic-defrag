@@ -6891,10 +6891,10 @@ const xrs_vmcmds_env_t xrs_vmcmds_env =
 	VM_Warning, Con_DPrintf, xrs_vmstr_truncated, PRVM_EDICT_NUM_ERROR, _Mem_Alloc, _Mem_Free,
 	Cvar_FindVar, VM_OpenDataFile, FS_Close,
 	SV_GetModelFromEdict, CL_GetModelFromEdict, SV_GetEntityMatrix, CL_GetEntityMatrix,
-	VM_GenerateFrameGroupBlend, VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton,
+	VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton,
 };
 
-_Static_assert(sizeof(xrs_vmcmds_env_t) == 26 * sizeof(void *), "layout crates/xrs/src/vmcmds relies on (Env)");
+_Static_assert(sizeof(xrs_vmcmds_env_t) == 25 * sizeof(void *), "layout crates/xrs/src/vmcmds relies on (Env)");
 _Static_assert(sizeof(tokens) == 8192 * sizeof(int) && VM_TEMPSTRING_MAXSIZE == 16384 && CF_PRIVATE == 1 << 11 && MAX_EDICTS == 32768 && PRVM_MAX_OPENFILES == 256, "constants of crates/xrs/src/vmcmds");
 #if defined(__x86_64__) || defined(__aarch64__)
 _Static_assert(sizeof(struct animatemodel_cache) == 176 && offsetof(struct animatemodel_cache, frameblend) == 8 && offsetof(struct animatemodel_cache, skeleton_p) == 72 && offsetof(struct animatemodel_cache, skeleton) == 80
