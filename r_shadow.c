@@ -1074,11 +1074,6 @@ static int R_Shadow_CullFrustumSides(rtlight_t *rtlight, float size, float borde
 #endif
 	return sides & masks[0] & masks[1] & masks[2] & masks[3] & masks[4] & masks[5];
 }
-#else
-static int R_Shadow_CullFrustumSides(rtlight_t *rtlight, float size, float border)
-{
-	return xrs_shadow_frustumsides(rtlight, &r_refdef.view, size, border, r_refdef.nearclip, r_refdef.farclip);
-}
 #endif
 
 #ifndef XRS_RUST
@@ -3178,6 +3173,7 @@ void R_Shadow_RenderLighting(int texturenumsurfaces, const msurface_t **textures
 		GL_BlendEquationSubtract(false);
 }
 
+#ifndef XRS_RUST
 void R_RTLight_Update(rtlight_t *rtlight, int isstatic, matrix4x4_t *matrix, vec3_t color, int style, const char *cubemapname, int shadow, vec_t corona, vec_t coronasizescale, vec_t ambientscale, vec_t diffusescale, vec_t specularscale, int flags)
 {
 	matrix4x4_t tempmatrix = *matrix;
@@ -3218,9 +3214,19 @@ void R_RTLight_Update(rtlight_t *rtlight, int isstatic, matrix4x4_t *matrix, vec
 	rtlight->cullmaxs[1] = rtlight->shadoworigin[1] + rtlight->radius;
 	rtlight->cullmaxs[2] = rtlight->shadoworigin[2] + rtlight->radius;
 }
+#else
+void R_RTLight_Update(rtlight_t *rtlight, int isstatic, matrix4x4_t *matrix, vec3_t color, int style, const char *cubemapname, int shadow, vec_t corona, vec_t coronasizescale, vec_t ambientscale, vec_t diffusescale, vec_t specularscale, int flags)
+{
+	R_RTLight_Uncompile(rtlight);
+	xrs_shadow_updatelight(rtlight, isstatic, matrix, color, style, shadow, corona, coronasizescale, ambientscale, diffusescale, specularscale, flags, r_shadow_lightradiusscale.value);
+	if (cubemapname && cubemapname[0])
+		dp_strlcpy(rtlight->cubemapname, cubemapname, sizeof(rtlight->cubemapname));
+}
+#endif
 
 // compiles rtlight geometry
 // (undone by R_FreeCompiledRTLight, which R_UpdateLight calls)
+#ifndef XRS_RUST
 void R_RTLight_Compile(rtlight_t *rtlight)
 {
 	int i;
@@ -3306,6 +3312,33 @@ void R_RTLight_Compile(rtlight_t *rtlight)
 	if (developer_extra.integer)
 		Con_DPrintf("static light built: %f %f %f : %f %f %f box, %i light triangles, %i shadow triangles\n", rtlight->cullmins[0], rtlight->cullmins[1], rtlight->cullmins[2], rtlight->cullmaxs[0], rtlight->cullmaxs[1], rtlight->cullmaxs[2], lighttris, shadowtris);
 }
+#else
+static void *R_RTLight_Alloc(size_t size)
+{
+	return Mem_Alloc(r_main_mempool, size);
+}
+void R_RTLight_Compile(rtlight_t *rtlight)
+{
+	xrs_lightcompile_t f;
+	int counts[2];
+	f.worldentity = r_refdef.scene.worldentity;
+	f.world = r_refdef.scene.worldmodel;
+	f.leaflist = r_shadow_buffer_leaflist;
+	f.leafpvs = r_shadow_buffer_leafpvs;
+	f.surfacelist = r_shadow_buffer_surfacelist;
+	f.surfacepvs = r_shadow_buffer_surfacepvs;
+	f.shadowtrispvs = r_shadow_buffer_shadowtrispvs;
+	f.lighttrispvs = r_shadow_buffer_lighttrispvs;
+	f.visitingleafpvs = r_shadow_buffer_visitingleafpvs;
+	f.compiling = &r_shadow_compilingrtlight;
+	f.mark = R_FrameData_SetMark;
+	f.release = R_FrameData_ReturnToMark;
+	f.alloc = R_RTLight_Alloc;
+	xrs_shadow_compilelight(&f, rtlight, developer_extra.integer ? counts : NULL);
+	if (developer_extra.integer)
+		Con_DPrintf("static light built: %f %f %f : %f %f %f box, %i light triangles, %i shadow triangles\n", rtlight->cullmins[0], rtlight->cullmins[1], rtlight->cullmins[2], rtlight->cullmaxs[0], rtlight->cullmaxs[1], rtlight->cullmaxs[2], counts[0], counts[1]);
+}
+#endif
 
 void R_RTLight_Uncompile(rtlight_t *rtlight)
 {
@@ -3514,11 +3547,6 @@ static void R_Shadow_ComputeShadowCasterCullingPlanes(rtlight_t *rtlight)
 	}
 #endif
 }
-#else
-static void R_Shadow_ComputeShadowCasterCullingPlanes(rtlight_t *rtlight)
-{
-	xrs_shadow_casterplanes(rtlight, &r_refdef.view, r_trippy.integer);
-}
 #endif
 
 static void R_Shadow_DrawWorldShadow_ShadowMap(int numsurfaces, int *surfacelist, const unsigned char *trispvs, const unsigned char *surfacesides)
@@ -3544,6 +3572,7 @@ static void R_Shadow_DrawWorldShadow_ShadowMap(int numsurfaces, int *surfacelist
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
 }
 
+#ifndef XRS_RUST
 static void R_Shadow_DrawEntityShadow(entity_render_t *ent)
 {
 	vec3_t relativeshadoworigin, relativeshadowmins, relativeshadowmaxs;
@@ -3561,17 +3590,23 @@ static void R_Shadow_DrawEntityShadow(entity_render_t *ent)
 	ent->model->DrawShadowMap(r_shadow_shadowmapside, ent, relativeshadoworigin, NULL, relativeshadowradius, ent->model->submodelsurfaces_end - ent->model->submodelsurfaces_start, ent->model->modelsurfaces_sorted + ent->model->submodelsurfaces_start, NULL, relativeshadowmins, relativeshadowmaxs);
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
 }
+#endif
 
 void R_Shadow_SetupEntityLight(const entity_render_t *ent)
 {
 	// set up properties for rendering light onto this entity
 	RSurf_ActiveModelEntity(ent, true, true, false);
+#ifndef XRS_RUST
 	Matrix4x4_Concat(&rsurface.entitytolight, &rsurface.rtlight->matrix_worldtolight, &ent->matrix);
 	Matrix4x4_Concat(&rsurface.entitytoattenuationxyz, &matrix_attenuationxyz, &rsurface.entitytolight);
 	Matrix4x4_Concat(&rsurface.entitytoattenuationz, &matrix_attenuationz, &rsurface.entitytolight);
 	Matrix4x4_Transform(&ent->inversematrix, rsurface.rtlight->shadoworigin, rsurface.entitylightorigin);
+#else
+	xrs_shadow_entitylight(&rsurface, ent, &matrix_attenuationxyz, &matrix_attenuationz);
+#endif
 }
 
+#ifndef XRS_RUST
 static void R_Shadow_DrawWorldLight(int numsurfaces, int *surfacelist, const unsigned char *lighttrispvs)
 {
 	if (!r_refdef.scene.worldmodel->DrawLight)
@@ -3601,7 +3636,9 @@ static void R_Shadow_DrawEntityLight(entity_render_t *ent)
 
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
 }
+#endif
 
+#ifndef XRS_RUST
 static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 {
 	int i;
@@ -3753,7 +3790,6 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 			return;
 	}
 
-#ifndef XRS_RUST
 	// make a list of lit entities and shadow casting entities
 	numlightentities = 0;
 	numlightentities_noselfshadow = 0;
@@ -3823,27 +3859,6 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 		}
 	}
 
-#else
-	// make a list of lit entities and shadow casting entities
-	{
-		xrs_lightentities_t e;
-		e.entities = r_refdef.scene.entities;
-		e.visible = r_refdef.viewcache.entityvisible;
-		e.world = r_refdef.scene.worldmodel;
-		e.leafpvs = leafpvs;
-		e.lights[0] = lightentities;
-		e.lights[1] = lightentities_noselfshadow;
-		e.shadows[0] = shadowentities;
-		e.shadows[1] = shadowentities_noselfshadow;
-		e.numentities = r_refdef.scene.numentities;
-		e.trippy = r_trippy.integer;
-		xrs_shadow_lightentities(&e, rtlight);
-		numlightentities = e.numlights[0];
-		numlightentities_noselfshadow = e.numlights[1];
-		numshadowentities = e.numshadows[0];
-		numshadowentities_noselfshadow = e.numshadows[1];
-	}
-#endif
 	// return if there's nothing at all to light
 	if (numsurfaces + numlightentities + numlightentities_noselfshadow == 0)
 		return;
@@ -3911,7 +3926,6 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 
 	if (R_Shadow_ShadowMappingEnabled())
 	{
-#ifndef XRS_RUST
 		// figure out the shadowmapping parameters for this light
 		vec3_t nearestpoint;
 		vec_t distance;
@@ -3924,14 +3938,70 @@ static void R_Shadow_PrepareLight(rtlight_t *rtlight)
 		//lodlinear = (int)(r_shadow_shadowmapping_lod_bias.value + r_shadow_shadowmapping_lod_scale.value * rtlight->radius / max(1.0f, distance));
 		lodlinear = bound(r_shadow_shadowmapping_minsize.integer, lodlinear, r_shadow_shadowmapmaxsize);
 		rtlight->shadowmapsidesize = bound(r_shadow_shadowmapborder, lodlinear, r_shadow_shadowmapmaxsize);
-#else
-		// figure out the shadowmapping parameters for this light
-		rtlight->shadowmapsidesize = xrs_shadow_sidesize(rtlight, r_refdef.view.origin, r_shadow_shadowmapping_precision.value, r_shadow_shadowmapping_minsize.integer, r_shadow_shadowmapmaxsize, r_shadow_shadowmapborder);
-#endif
 		// shadowmapatlas* variables will be set by R_Shadow_PrepareLights()
 	}
 }
+#else
+// everything R_Shadow_PrepareLight needs to know in this frame
+static void R_Shadow_LightFrame(xrs_lightframe_t *f)
+{
+	// FIXME: bounds check lightentities and shadowentities, etc.
+	static entity_render_t *lightentities[2][MAX_EDICTS];
+	static entity_render_t *shadowentities[2][MAX_EDICTS];
+	f->view = &r_refdef.view;
+	f->entities = r_refdef.scene.entities;
+	f->entityvisible = r_refdef.viewcache.entityvisible;
+	f->world = r_refdef.scene.worldmodel;
+	f->worldentity = r_refdef.scene.worldentity;
+	f->leafvisible = r_refdef.viewcache.world_leafvisible;
+	f->rtstylevalue = r_refdef.scene.rtlightstylevalue;
+	f->stylevalue = r_refdef.scene.lightstylevalue;
+	f->stat_lights = &r_refdef.stats[r_stat_lights];
+	f->whitecube = r_texture_whitecube;
+	f->leaflist = r_shadow_buffer_leaflist;
+	f->leafpvs = r_shadow_buffer_leafpvs;
+	f->surfacelist = r_shadow_buffer_surfacelist;
+	f->surfacepvs = r_shadow_buffer_surfacepvs;
+	f->shadowtrispvs = r_shadow_buffer_shadowtrispvs;
+	f->lighttrispvs = r_shadow_buffer_lighttrispvs;
+	f->visitingleafpvs = r_shadow_buffer_visitingleafpvs;
+	f->lights[0] = lightentities[0];
+	f->lights[1] = lightentities[1];
+	f->shadows[0] = shadowentities[0];
+	f->shadows[1] = shadowentities[1];
+	f->compilelight = R_RTLight_Compile;
+	f->getcubemap = R_GetCubemap;
+	f->animate = R_AnimCache_GetEntity;
+	f->store = R_FrameData_Store;
+	f->realtime = host.realtime;
+	f->numentities = r_refdef.scene.numentities;
+	f->intensityscale = r_shadow_lightintensityscale.value;
+	f->precision = r_shadow_shadowmapping_precision.value;
+	f->minsize = r_shadow_shadowmapping_minsize.integer;
+	f->maxsize = r_shadow_shadowmapmaxsize;
+	f->border = r_shadow_shadowmapborder;
+	f->trippy = r_trippy.integer;
+	f->compile = r_shadow_realtime_world_compile.integer;
+	f->cullpvs = r_shadow_culllights_pvs.integer;
+	f->culltrace = r_shadow_culllights_trace.integer;
+	f->bouncegrid = r_shadow_bouncegrid.integer;
+	f->bouncegridstatic = r_shadow_bouncegrid_static.integer;
+	f->see.samples = r_shadow_culllights_trace_samples.integer;
+	f->see.tempsamples = r_shadow_culllights_trace_tempsamples.integer;
+	f->see.eyejitter = r_shadow_culllights_trace_eyejitter.value;
+	f->see.enlarge = r_shadow_culllights_trace_enlarge.value;
+	f->see.expand = r_shadow_culllights_trace_expand.value;
+	f->see.pad = r_shadow_culllights_trace_pad.value;
+	f->see.delay = r_shadow_culllights_trace_delay.value;
+	R_CanSee_Setup(&f->cansee);
+	f->shadowmapping = R_Shadow_ShadowMappingEnabled();
+	f->deferred = r_shadow_usingdeferredprepass;
+	f->worldshadows = r_refdef.scene.rtworldshadows;
+	f->dlightshadows = r_refdef.scene.rtdlightshadows;
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 {
 	int i;
@@ -3953,9 +4023,7 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 	int size;
 	int castermask;
 	int receivermask;
-#ifndef XRS_RUST
 	matrix4x4_t radiustolight;
-#endif
 
 	// check if we cached this light this frame (meaning it is worth drawing)
 	if (!rtlight->draw || !rtlight->castshadows)
@@ -3987,10 +4055,8 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 	// make this the active rtlight for rendering purposes
 	R_Shadow_RenderMode_ActiveLight(rtlight);
 
-#ifndef XRS_RUST
 	radiustolight = rtlight->matrix_worldtolight;
 	Matrix4x4_Abs(&radiustolight);
-#endif
 
 	size = rtlight->shadowmapatlassidesize;
 	borderbias = r_shadow_shadowmapborder / (float)(size - r_shadow_shadowmapborder);
@@ -4008,7 +4074,6 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 		else
 		{
 			surfacesides = r_shadow_buffer_surfacesides;
-#ifndef XRS_RUST
 			for (i = 0; i < numsurfaces; i++)
 			{
 				msurface_t *surface = r_refdef.scene.worldmodel->data_surfaces + surfacelist[i];
@@ -4016,35 +4081,22 @@ static void R_Shadow_DrawLightShadowMaps(rtlight_t *rtlight)
 				castermask |= surfacesides[i];
 				receivermask |= surfacesides[i];
 			}
-#else
-			castermask = receivermask = xrs_shadow_surfacesides(r_refdef.scene.worldmodel->data_surfaces, surfacelist, numsurfaces, surfacesides, &rtlight->matrix_worldtolight, borderbias);
-#endif
 		}
 	}
 
-#ifndef XRS_RUST
 	for (i = 0; i < numlightentities && receivermask < 0x3F; i++)
 		receivermask |= R_Shadow_CalcEntitySideMask(lightentities[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias);
 	for (i = 0; i < numlightentities_noselfshadow && receivermask < 0x3F; i++)
 		receivermask |= R_Shadow_CalcEntitySideMask(lightentities_noselfshadow[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias);
 
-#else
-	receivermask = xrs_shadow_entitysides(lightentities, numlightentities, NULL, receivermask, &rtlight->matrix_worldtolight, borderbias);
-	receivermask = xrs_shadow_entitysides(lightentities_noselfshadow, numlightentities_noselfshadow, NULL, receivermask, &rtlight->matrix_worldtolight, borderbias);
-#endif
 	receivermask &= R_Shadow_CullFrustumSides(rtlight, size, r_shadow_shadowmapborder);
 
 	if (receivermask)
 	{
-#ifndef XRS_RUST
 		for (i = 0; i < numshadowentities; i++)
 			castermask |= (entitysides[i] = R_Shadow_CalcEntitySideMask(shadowentities[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias));
 		for (i = 0; i < numshadowentities_noselfshadow; i++)
 			castermask |= (entitysides_noselfshadow[i] = R_Shadow_CalcEntitySideMask(shadowentities_noselfshadow[i], &rtlight->matrix_worldtolight, &radiustolight, borderbias));
-#else
-		castermask = xrs_shadow_entitysides(shadowentities, numshadowentities, entitysides, castermask, &rtlight->matrix_worldtolight, borderbias);
-		castermask = xrs_shadow_entitysides(shadowentities_noselfshadow, numshadowentities_noselfshadow, entitysides_noselfshadow, castermask, &rtlight->matrix_worldtolight, borderbias);
-#endif
 	}
 
 	// there is no need to render shadows for sides that have no receivers...
@@ -4179,6 +4231,52 @@ static void R_Shadow_DrawLight(rtlight_t *rtlight)
 			R_Shadow_RenderMode_DrawDeferredLight(false);
 	}
 }
+#else
+// everything drawing the lights needs to know in this frame
+static void R_Shadow_LightDraw(xrs_lightdraw_t *d)
+{
+	static unsigned char entitysides[2][MAX_EDICTS];
+	d->surface = &rsurface;
+	d->view = &r_refdef.view;
+	d->world = r_refdef.scene.worldmodel;
+	d->worldentity = r_refdef.scene.worldentity;
+	d->attenuationxyz = &matrix_attenuationxyz;
+	d->attenuationz = &matrix_attenuationz;
+	d->surfacesides = r_shadow_buffer_surfacesides;
+	d->entitysides[0] = entitysides[0];
+	d->entitysides[1] = entitysides[1];
+	d->scissor = R_Shadow_ScissorForBBox;
+	d->activate = RSurf_ActiveModelEntity;
+	d->activelight = R_Shadow_RenderMode_ActiveLight;
+	d->shadowmap = R_Shadow_RenderMode_ShadowMap;
+	d->worldshadow = R_Shadow_DrawWorldShadow_ShadowMap;
+	d->lighting = R_Shadow_RenderMode_Lighting;
+	d->visiblelighting = R_Shadow_RenderMode_VisibleLighting;
+	d->deferredlight = R_Shadow_RenderMode_DrawDeferredLight;
+	d->nearclip = r_refdef.nearclip;
+	d->farclip = r_refdef.farclip;
+	d->border = r_shadow_shadowmapborder;
+	d->compiledshadows = r_shadow_realtime_world_compile.integer && r_shadow_realtime_world_compileshadow.integer;
+	d->shadowmapping = r_shadow_shadowmode == R_SHADOW_SHADOWMODE_SHADOWMAP2D;
+	d->deferred = r_shadow_usingdeferredprepass;
+	d->showlighting = r_showlighting.integer && r_refdef.view.showdebug;
+}
+#endif
+
+// adds the light of everything R_Shadow_PrepareLights found
+static void R_Shadow_DrawSceneLights(void)
+{
+	int lnum;
+#ifndef XRS_RUST
+	for (lnum = 0; lnum < r_shadow_scenenumlights; lnum++)
+		R_Shadow_DrawLight(r_shadow_scenelightlist[lnum]);
+#else
+	xrs_lightdraw_t d;
+	R_Shadow_LightDraw(&d);
+	for (lnum = 0; lnum < r_shadow_scenenumlights; lnum++)
+		xrs_shadow_drawlight(&d, r_shadow_scenelightlist[lnum]);
+#endif
+}
 
 static void R_Shadow_FreeDeferred(void)
 {
@@ -4211,7 +4309,6 @@ static void R_Shadow_FreeDeferred(void)
 void R_Shadow_DrawPrepass(void)
 {
 	int i;
-	int lnum;
 	entity_render_t *ent;
 	float clearcolor[4];
 
@@ -4256,8 +4353,7 @@ void R_Shadow_DrawPrepass(void)
 
 	R_Shadow_RenderMode_Begin();
 
-	for (lnum = 0; lnum < r_shadow_scenenumlights; lnum++)
-		R_Shadow_DrawLight(r_shadow_scenelightlist[lnum]);
+	R_Shadow_DrawSceneLights();
 
 	R_Shadow_RenderMode_End();
 
@@ -4265,6 +4361,7 @@ void R_Shadow_DrawPrepass(void)
 		R_TimeReport("prepasslights");
 }
 
+#ifndef XRS_RUST
 #define MAX_SCENELIGHTS 65536
 static qbool R_Shadow_PrepareLights_AddSceneLight(rtlight_t *rtlight)
 {
@@ -4279,16 +4376,27 @@ static qbool R_Shadow_PrepareLights_AddSceneLight(rtlight_t *rtlight)
 	r_shadow_scenelightlist[r_shadow_scenenumlights++] = rtlight;
 	return true;
 }
+#else
+static rtlight_t **R_Shadow_ResizeSceneLights(rtlight_t **list, int max)
+{
+	return (rtlight_t **)Mem_Realloc(r_main_mempool, list, max * sizeof(rtlight_t *));
+}
+#endif
 
 void R_Shadow_DrawLightSprites(void);
 void R_Shadow_PrepareLights(void)
 {
+#ifndef XRS_RUST
 	int flag;
 	int lnum;
 	size_t lightindex;
 	dlight_t *light;
 	size_t range;
 	float f;
+#else
+	xrs_lightframe_t f;
+	xrs_scenelights_t s;
+#endif
 
 	int shadowmapborder = bound(1, r_shadow_shadowmapping_bordersize.integer, 16);
 	int shadowmaptexturesize = bound(256, r_shadow_shadowmapping_texturesize.integer, (int)vid.maxtexturesize_2d);
@@ -4361,6 +4469,7 @@ void R_Shadow_PrepareLights(void)
 
 	R_Shadow_EnlargeLeafSurfaceTrisBuffer(r_refdef.scene.worldmodel->brush.num_leafs, r_refdef.scene.worldmodel->num_surfaces, r_refdef.scene.worldmodel->surfmesh.num_triangles, r_refdef.scene.worldmodel->surfmesh.num_triangles);
 
+#ifndef XRS_RUST
 	r_shadow_scenenumlights = 0;
 	flag = r_refdef.scene.rtworld ? LIGHTFLAG_REALTIMEMODE : LIGHTFLAG_NORMALMODE;
 	range = Mem_ExpandableArray_IndexRange(&r_shadow_worldlightsarray); // checked
@@ -4403,6 +4512,21 @@ void R_Shadow_PrepareLights(void)
 			R_Shadow_PrepareLights_AddSceneLight(&light->rtlight);
 		}
 	}
+#else
+	R_Shadow_LightFrame(&f);
+	s.world = &r_shadow_worldlightsarray;
+	s.dynamic = r_refdef.scene.lights;
+	s.list = &r_shadow_scenelightlist;
+	s.num = &r_shadow_scenenumlights;
+	s.max = &r_shadow_scenemaxlights;
+	s.resize = R_Shadow_ResizeSceneLights;
+	s.numdynamic = r_refdef.scene.numlights;
+	s.lightflag = r_refdef.scene.rtworld ? LIGHTFLAG_REALTIMEMODE : LIGHTFLAG_NORMALMODE;
+	s.debuglight = r_shadow_debuglight.integer;
+	s.flashblend = gl_flashblend.integer;
+	s.rtdlight = r_refdef.scene.rtdlight;
+	xrs_shadow_preparelights(&f, &s);
+#endif
 
 	// if we're doing shadowmaps we need to prepare the atlas layout now
 	if (R_Shadow_ShadowMappingEnabled())
@@ -4473,8 +4597,15 @@ void R_Shadow_DrawShadowMaps(void)
 	if (R_Shadow_ShadowMappingEnabled())
 	{
 		int lnum;
+#ifndef XRS_RUST
 		for (lnum = 0; lnum < r_shadow_scenenumlights; lnum++)
 			R_Shadow_DrawLightShadowMaps(r_shadow_scenelightlist[lnum]);
+#else
+		xrs_lightdraw_t d;
+		R_Shadow_LightDraw(&d);
+		for (lnum = 0; lnum < r_shadow_scenenumlights; lnum++)
+			xrs_shadow_drawlightshadowmaps(&d, r_shadow_scenelightlist[lnum]);
+#endif
 	}
 
 	R_Shadow_RenderMode_End();
@@ -4482,12 +4613,9 @@ void R_Shadow_DrawShadowMaps(void)
 
 void R_Shadow_DrawLights(void)
 {
-	int lnum;
-
 	R_Shadow_RenderMode_Begin();
 
-	for (lnum = 0; lnum < r_shadow_scenenumlights; lnum++)
-		R_Shadow_DrawLight(r_shadow_scenelightlist[lnum]);
+	R_Shadow_DrawSceneLights();
 
 	R_Shadow_RenderMode_End();
 }
@@ -4705,6 +4833,7 @@ static void R_Shadow_DrawModelShadowMaps(void)
 	Matrix4x4_Concat(&r_shadow_shadowmapmatrix, &texmatrix, &invmvpmatrix);
 }
 
+#ifndef XRS_RUST
 static void R_BeginCoronaQuery(rtlight_t *rtlight, float scale, qbool usequery)
 {
 	float zdist;
@@ -4751,9 +4880,11 @@ static void R_BeginCoronaQuery(rtlight_t *rtlight, float scale, qbool usequery)
 	}
 	rtlight->corona_visibility = bound(0, (zdist - 32) / 32, 1);
 }
+#endif
 
 static float spritetexcoord2f[4*2] = {0, 1, 0, 0, 1, 0, 1, 1};
 
+#ifndef XRS_RUST
 static void R_DrawCorona(rtlight_t *rtlight, float cscale, float scale)
 {
 	vec3_t color;
@@ -4812,14 +4943,98 @@ static void R_DrawCorona(rtlight_t *rtlight, float cscale, float scale)
 			GL_BlendEquationSubtract(false);
 	}
 }
+#else
+// what crates/xrs/src/shadow/corona.rs leaves to the engine
+static qbool r_shadow_coronaqueries;
+static void R_Corona_Query(rtlight_t *rtlight, float zdist, float scale)
+{
+	vec3_t centerorigin;
+#ifndef USE_GLES2
+	float vertex3f[12];
+#endif
+	if (r_numqueries + 2 > r_maxqueries)
+		return;
+	rtlight->corona_queryindex_allpixels = r_queries[r_numqueries++];
+	rtlight->corona_queryindex_visiblepixels = r_queries[r_numqueries++];
+	// we count potential samples in the middle of the screen, we count actual samples at the light location, this allows counting potential samples of off-screen lights
+	VectorMA(r_refdef.view.origin, zdist, r_refdef.view.forward, centerorigin);
+	switch(vid.renderpath)
+	{
+	case RENDERPATH_GL32:
+	case RENDERPATH_GLES2:
+#ifndef USE_GLES2
+		CHECKGLERROR
+		// NOTE: GL_DEPTH_TEST must be enabled or ATI won't count samples, so use GL_DepthFunc instead
+		qglBeginQuery(GL_SAMPLES_PASSED, rtlight->corona_queryindex_allpixels);
+		GL_DepthFunc(GL_ALWAYS);
+		R_CalcSprite_Vertex3f(vertex3f, centerorigin, r_refdef.view.right, r_refdef.view.up, scale, -scale, -scale, scale);
+		R_Mesh_PrepareVertices_Vertex3f(4, vertex3f, NULL, 0);
+		R_Mesh_Draw(0, 4, 0, 2, polygonelement3i, NULL, 0, polygonelement3s, NULL, 0);
+		qglEndQuery(GL_SAMPLES_PASSED);
+		GL_DepthFunc(GL_LEQUAL);
+		qglBeginQuery(GL_SAMPLES_PASSED, rtlight->corona_queryindex_visiblepixels);
+		R_CalcSprite_Vertex3f(vertex3f, rtlight->shadoworigin, r_refdef.view.right, r_refdef.view.up, scale, -scale, -scale, scale);
+		R_Mesh_PrepareVertices_Vertex3f(4, vertex3f, NULL, 0);
+		R_Mesh_Draw(0, 4, 0, 2, polygonelement3i, NULL, 0, polygonelement3s, NULL, 0);
+		qglEndQuery(GL_SAMPLES_PASSED);
+		CHECKGLERROR
+#endif
+		break;
+	}
+}
+static void R_Corona_Queried(void)
+{
+	if (r_shadow_coronaqueries)
+		GL_ColorMask(r_refdef.view.colormask[0], r_refdef.view.colormask[1], r_refdef.view.colormask[2], 1);
+}
+static void R_Corona_Result(const rtlight_t *rtlight)
+{
+#ifndef USE_GLES2
+	// store the pixel counts into a uniform buffer for the shader to
+	// use - we'll never know the results on the cpu without
+	// synchronizing and we don't want that
+#define BUFFER_OFFSET(i)    ((GLint *)((unsigned char*)NULL + (i)))
+	if (!r_shadow_occlusion_buf) {
+		qglGenBuffers(1, &r_shadow_occlusion_buf);
+		qglBindBuffer(GL_QUERY_BUFFER, r_shadow_occlusion_buf);
+		qglBufferData(GL_QUERY_BUFFER, 8, NULL, GL_DYNAMIC_COPY);
+	} else {
+		qglBindBuffer(GL_QUERY_BUFFER, r_shadow_occlusion_buf);
+	}
+	qglGetQueryObjectiv(rtlight->corona_queryindex_visiblepixels, GL_QUERY_RESULT, BUFFER_OFFSET(0));
+	qglGetQueryObjectiv(rtlight->corona_queryindex_allpixels, GL_QUERY_RESULT, BUFFER_OFFSET(4));
+	qglBindBufferBase(GL_UNIFORM_BUFFER, 0, r_shadow_occlusion_buf);
+	CHECKGLERROR
+#endif
+}
+static bool R_Corona_Sees(const float *point)
+{
+	return !(CL_Cache_TraceLineSurfaces(r_refdef.view.origin, point, MOVE_NORMAL, SUPERCONTENTS_SOLID, 0, MATERIALFLAGMASK_TRANSLUCENT).fraction < 1);
+}
+static void R_Corona_Draw(const rtlight_t *rtlight, const float *color, float scale, bool negated, bool occluded)
+{
+	float vertex3f[12];
+	if(negated)
+		GL_BlendEquationSubtract(true);
+	R_CalcSprite_Vertex3f(vertex3f, rtlight->shadoworigin, r_refdef.view.right, r_refdef.view.up, scale, -scale, -scale, scale);
+	RSurf_ActiveCustomEntity(&identitymatrix, &identitymatrix, RENDER_NODEPTHTEST, 0, color[0], color[1], color[2], 1, 4, vertex3f, spritetexcoord2f, NULL, NULL, NULL, NULL, 2, polygonelement3i, polygonelement3s, false, false);
+	R_DrawCustomSurface(r_shadow_lightcorona, &identitymatrix, MATERIALFLAG_ADD | MATERIALFLAG_BLENDED | MATERIALFLAG_FULLBRIGHT | MATERIALFLAG_NOCULLFACE | MATERIALFLAG_NODEPTHTEST | (occluded ? MATERIALFLAG_OCCLUDE : 0), 0, 4, 0, 2, false, false, false);
+	if(negated)
+		GL_BlendEquationSubtract(false);
+}
+#endif
 
 void R_Shadow_DrawCoronas(void)
 {
 	int i, flag;
 	qbool usequery = false;
+#ifndef XRS_RUST
 	size_t lightindex;
 	dlight_t *light;
 	rtlight_t *rtlight;
+#else
+	xrs_coronas_t c;
+#endif
 	size_t range;
 	if (r_coronas.value < (1.0f / 256.0f) && !gl_flashblend.integer)
 		return;
@@ -4865,6 +5080,7 @@ void R_Shadow_DrawCoronas(void)
 #endif
 		break;
 	}
+#ifndef XRS_RUST
 	for (lightindex = 0;lightindex < range;lightindex++)
 	{
 		light = (dlight_t *) Mem_ExpandableArray_RecordAtIndex(&r_shadow_worldlightsarray, lightindex);
@@ -4915,6 +5131,24 @@ void R_Shadow_DrawCoronas(void)
 			continue;
 		R_DrawCorona(rtlight, rtlight->corona * r_coronas.value * 0.25f, rtlight->radius * rtlight->coronasizescale);
 	}
+#else
+	r_shadow_coronaqueries = usequery;
+	c.view = &r_refdef.view;
+	c.world = &r_shadow_worldlightsarray;
+	c.dynamic = r_refdef.scene.lights;
+	c.query = R_Corona_Query;
+	c.queried = R_Corona_Queried;
+	c.result = R_Corona_Result;
+	c.sees = R_Corona_Sees;
+	c.draw = R_Corona_Draw;
+	c.numdynamic = r_refdef.scene.numlights;
+	c.lightflag = flag;
+	c.debuglight = r_shadow_debuglight.integer;
+	c.intensity = r_coronas.value;
+	c.sizescale = r_coronas_occlusionsizescale.value;
+	c.usequery = usequery;
+	xrs_shadow_coronas(&c);
+#endif
 }
 
 
@@ -5114,6 +5348,7 @@ static void R_Shadow_SelectLightInView(void)
 	R_Shadow_SelectLight(best);
 }
 
+#ifndef XRS_RUST
 void R_Shadow_LoadWorldLights(void)
 {
 	int n, a, style, shadow, flags;
@@ -5216,7 +5451,40 @@ void R_Shadow_LoadWorldLights(void)
 		Mem_Free(lightsstring);
 	}
 }
+#else
+static void R_Shadow_AddWorldLight(const xrs_worldlight_t *l)
+{
+	xrs_worldlight_t w = *l;
+	R_Shadow_UpdateWorldLight(R_Shadow_NewWorldLight(), w.origin, w.angles, w.color, w.radius, w.corona, w.style, w.shadow, w.cubemapname, w.coronasizescale, w.ambientscale, w.diffusescale, w.specularscale, w.flags);
+}
+static int R_Shadow_ScanRTLight(const char *text, xrs_worldlight_t *l)
+{
+	return sscanf(text, "%f %f %f %f %f %f %f %d %127s %f %f %f %f %f %f %f %f %i", &l->origin[0], &l->origin[1], &l->origin[2], &l->radius, &l->color[0], &l->color[1], &l->color[2], &l->style, l->cubemapname, &l->corona, &l->angles[0], &l->angles[1], &l->angles[2], &l->coronasizescale, &l->ambientscale, &l->diffusescale, &l->specularscale, &l->flags);
+}
+void R_Shadow_LoadWorldLights(void)
+{
+	char *lightsstring, name[MAX_QPATH];
+	xrs_lightsend_t end;
+	if (cl.worldmodel == NULL)
+	{
+		Con_Print("No map loaded.\n");
+		return;
+	}
+	dpsnprintf(name, sizeof(name), "%s.rtlights", cl.worldnamenoextension);
+	lightsstring = (char *)FS_LoadFile(name, tempmempool, false, NULL);
+	if (lightsstring)
+	{
+		xrs_shadow_readrtlights(lightsstring, R_Shadow_ScanRTLight, R_Shadow_AddWorldLight, &end);
+		if (end.line)
+			Con_Printf("found %d parameters on line %i, should be 8 or more parameters (origin[0] origin[1] origin[2] radius color[0] color[1] color[2] style \"cubemapname\" corona angles[0] angles[1] angles[2] coronasizescale ambientscale diffusescale specularscale flags)\n", end.found, end.line);
+		if (end.trailing)
+			Con_Printf("invalid rtlights file \"%s\"\n", name);
+		Mem_Free(lightsstring);
+	}
+}
+#endif
 
+#ifndef XRS_RUST
 void R_Shadow_SaveWorldLights(void)
 {
 	size_t lightindex;
@@ -5271,7 +5539,49 @@ void R_Shadow_SaveWorldLights(void)
 	if (buf)
 		Mem_Free(buf);
 }
+#else
+static size_t R_Shadow_PrintRTLight(char *line, size_t size, const dlight_t *light, int detail)
+{
+	if (detail == 2)
+		dpsnprintf(line, size, "%s%f %f %f %f %f %f %f %d \"%s\" %f %f %f %f %f %f %f %f %i\n", light->shadow ? "" : "!", light->origin[0], light->origin[1], light->origin[2], light->radius, light->color[0], light->color[1], light->color[2], light->style, light->cubemapname, light->corona, light->angles[0], light->angles[1], light->angles[2], light->coronasizescale, light->ambientscale, light->diffusescale, light->specularscale, light->flags);
+	else if (detail == 1)
+		dpsnprintf(line, size, "%s%f %f %f %f %f %f %f %d \"%s\" %f %f %f %f\n", light->shadow ? "" : "!", light->origin[0], light->origin[1], light->origin[2], light->radius, light->color[0], light->color[1], light->color[2], light->style, light->cubemapname, light->corona, light->angles[0], light->angles[1], light->angles[2]);
+	else
+		dpsnprintf(line, size, "%s%f %f %f %f %f %f %f %d\n", light->shadow ? "" : "!", light->origin[0], light->origin[1], light->origin[2], light->radius, light->color[0], light->color[1], light->color[2], light->style);
+	return strlen(line);
+}
+static char *R_Shadow_GrowText(char *old, size_t used, size_t size)
+{
+	char *buf = (char *)Mem_Alloc(tempmempool, size);
+	if (old)
+	{
+		memcpy(buf, old, used);
+		Mem_Free(old);
+	}
+	return buf;
+}
+void R_Shadow_SaveWorldLights(void)
+{
+	size_t used;
+	char *buf = NULL;
+	char name[MAX_QPATH];
+	if (!Mem_ExpandableArray_IndexRange(&r_shadow_worldlightsarray))
+		return;
+	if (cl.worldmodel == NULL)
+	{
+		Con_Print("No map loaded.\n");
+		return;
+	}
+	dpsnprintf(name, sizeof(name), "%s.rtlights", cl.worldnamenoextension);
+	used = xrs_shadow_writertlights(&r_shadow_worldlightsarray, &buf, MAX_INPUTLINE, R_Shadow_PrintRTLight, R_Shadow_GrowText);
+	if (used)
+		FS_WriteFile(name, buf, (fs_offset_t)used);
+	if (buf)
+		Mem_Free(buf);
+}
+#endif
 
+#ifndef XRS_RUST
 void R_Shadow_LoadLightsFile(void)
 {
 	int n, a, style;
@@ -5319,7 +5629,35 @@ void R_Shadow_LoadLightsFile(void)
 		Mem_Free(lightsstring);
 	}
 }
+#else
+static int R_Shadow_ScanLight(const char *text, xrs_lightsline_t *l)
+{
+	return sscanf(text, "%f %f %f %f %f %f %f %f %f %f %f %f %f %d", &l->origin[0], &l->origin[1], &l->origin[2], &l->falloff, &l->color[0], &l->color[1], &l->color[2], &l->subtract, &l->spotdir[0], &l->spotdir[1], &l->spotdir[2], &l->spotcone, &l->distbias, &l->style);
+}
+void R_Shadow_LoadLightsFile(void)
+{
+	char *lightsstring, name[MAX_QPATH];
+	xrs_lightsend_t end;
+	if (cl.worldmodel == NULL)
+	{
+		Con_Print("No map loaded.\n");
+		return;
+	}
+	dpsnprintf(name, sizeof(name), "%s.lights", cl.worldnamenoextension);
+	lightsstring = (char *)FS_LoadFile(name, tempmempool, false, NULL);
+	if (lightsstring)
+	{
+		xrs_shadow_readlights(lightsstring, R_Shadow_ScanLight, R_Shadow_AddWorldLight, &end);
+		if (end.line)
+			Con_Printf("invalid lights file, found %d parameters on line %i, should be 14 parameters (origin[0] origin[1] origin[2] falloff light[0] light[1] light[2] subtract spotdir[0] spotdir[1] spotdir[2] spotcone distancebias style)\n", end.found, end.line);
+		if (end.trailing)
+			Con_Printf("invalid lights file \"%s\"\n", name);
+		Mem_Free(lightsstring);
+	}
+}
+#endif
 
+#ifndef XRS_RUST
 // tyrlite/hmap2 light types in the delay field
 typedef enum lighttype_e {LIGHTTYPE_MINUSX, LIGHTTYPE_RECIPX, LIGHTTYPE_RECIPXX, LIGHTTYPE_NONE, LIGHTTYPE_SUN, LIGHTTYPE_MINUSXX} lighttype_t;
 
@@ -5546,6 +5884,45 @@ void R_Shadow_LoadWorldLightsFromMap_LightArghliteTyrlite(void)
 	if (entfiledata)
 		Mem_Free(entfiledata);
 }
+#else
+static void R_Shadow_CopyKey(char *key, const char *token)
+{
+	dp_strlcpy(key, token, 256);
+}
+static int R_Shadow_ScanFloats(const char *text, float *v)
+{
+	return sscanf(text, "%f %f %f %f", &v[0], &v[1], &v[2], &v[3]);
+}
+void R_Shadow_LoadWorldLightsFromMap_LightArghliteTyrlite(void)
+{
+	char *entfiledata;
+	char name[256];
+	xrs_mapentities_t m;
+
+	if (cl.worldmodel == NULL)
+	{
+		Con_Print("No map loaded.\n");
+		return;
+	}
+	// try to load a .ent file first
+	dpsnprintf(name, sizeof(name), "%s.ent", cl.worldnamenoextension);
+	entfiledata = (char *)FS_LoadFile(name, tempmempool, true, NULL);
+	// and if that is not found, fall back to the bsp file entity string
+	m.data = entfiledata ? entfiledata : cl.worldmodel->brush.entities;
+	if (!m.data)
+		return;
+	m.token = com_token;
+	m.token_len = &com_token_len;
+	m.copykey = R_Shadow_CopyKey;
+	m.scan = R_Shadow_ScanFloats;
+	m.add = R_Shadow_AddWorldLight;
+	m.sizescale = r_editlights_quakelightsizescale.value;
+	m.q3 = cl.worldmodel->type == mod_brushq3;
+	xrs_shadow_readmaplights(&m);
+	if (entfiledata)
+		Mem_Free(entfiledata);
+}
+#endif
 
 
 static void R_Shadow_SetCursorLocationForView(void)
