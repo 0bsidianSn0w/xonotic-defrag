@@ -75,6 +75,29 @@ void World_End(world_t *world)
 
 //============================================================================
 
+#ifdef XRS_RUST
+// the area grid is in crates/xrs/src/world.rs, these are its structs World, List, Link and Area
+#define XRS_WORLD_AT(type, field, offset) _Static_assert(sizeof(void *) != 8 || offsetof(type, field) == (offset), #type "." #field " (xrs world.rs)")
+#define XRS_AREA_AT(field, offset) _Static_assert(offsetof(edict_engineprivate_t, field) - offsetof(edict_engineprivate_t, areamins) == (offset), "edict_engineprivate_t." #field " (xrs world.rs)")
+_Static_assert(AREA_GRID == 128 && ENTITYGRIDAREAS == 16 && sizeof(vec_t) == 4 && sizeof(qbool) == 1, "area grid constants (xrs world.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(llist_t) == 16 && sizeof(link_t) == 24 && sizeof(prvm_edict_t) == 32), "area grid sizes (xrs world.rs)");
+XRS_WORLD_AT(llist_t, prev, 0); XRS_WORLD_AT(llist_t, next, 8);
+XRS_WORLD_AT(link_t, list, 0); XRS_WORLD_AT(link_t, entitynumber, 16); XRS_WORLD_AT(link_t, areaofs, 20);
+XRS_WORLD_AT(prvm_edict_t, free, 0);
+XRS_WORLD_AT(world_t, mins, 128); XRS_WORLD_AT(world_t, maxs, 140); XRS_WORLD_AT(world_t, prog, 152);
+XRS_WORLD_AT(world_t, areagrid_stats_calls, 160); XRS_WORLD_AT(world_t, areagrid_stats_nodechecks, 164); XRS_WORLD_AT(world_t, areagrid_stats_entitychecks, 168);
+XRS_WORLD_AT(world_t, areagrid, 176); XRS_WORLD_AT(world_t, areagrid_used, 262320); XRS_WORLD_AT(world_t, areagrid_stale, 264368);
+XRS_WORLD_AT(world_t, areagrid_outside, 393392); XRS_WORLD_AT(world_t, areagrid_bias, 393416); XRS_WORLD_AT(world_t, areagrid_scale, 393428);
+XRS_WORLD_AT(world_t, areagrid_mins, 393440); XRS_WORLD_AT(world_t, areagrid_maxs, 393452); XRS_WORLD_AT(world_t, areagrid_size, 393464);
+XRS_WORLD_AT(world_t, areagrid_marknumber, 393476);
+XRS_AREA_AT(areamaxs, 16); XRS_AREA_AT(areagridmarknumber, 28); XRS_AREA_AT(areagrid, 32);
+
+void xrs_world_setsize(world_t *world, float mingridsize);
+void xrs_world_unlink(float *areamins);
+void xrs_world_unlinkall(world_t *world);
+void xrs_world_link(world_t *world, float *areamins, int entitynumber, const float *mins, const float *maxs);
+int xrs_world_entitiesinbox(world_t *world, const float *mins, const float *maxs, int maxlist, prvm_edict_t **list, prvm_edict_t *edicts, int max_edicts);
+#else
 /// World_ClearLink is used for new headnodes
 void World_ClearLink (link_t *l)
 {
@@ -92,6 +115,7 @@ void World_InsertLinkBefore (link_t *l, link_t *before, int entitynumber)
 	l->entitynumber = entitynumber;
 	List_Add_Tail(&l->list, &before->list);
 }
+#endif // XRS_RUST
 
 /*
 ===============================================================================
@@ -117,13 +141,18 @@ World_SetSize
 */
 void World_SetSize(world_t *world, const char *filename, const vec3_t mins, const vec3_t maxs, prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	int i;
+#endif
 
 	dp_strlcpy(world->filename, filename, sizeof(world->filename));
 	VectorCopy(mins, world->mins);
 	VectorCopy(maxs, world->maxs);
 	world->prog = prog;
 
+#ifdef XRS_RUST
+	xrs_world_setsize(world, sv_areagrid_mingridsize.value);
+#else
 	// the areagrid_marknumber is not allowed to be 0
 	if (world->areagrid_marknumber < 1)
 		world->areagrid_marknumber = 1;
@@ -146,10 +175,61 @@ void World_SetSize(world_t *world, const char *filename, const vec3_t mins, cons
 	World_ClearLink(&world->areagrid_outside);
 	for (i = 0;i < AREA_GRIDNODES;i++)
 		World_ClearLink(&world->areagrid[i]);
+#endif
 	if (developer_extra.integer)
 		Con_DPrintf("areagrid settings: divisions %ix%ix1 : box %f %f %f : %f %f %f size %f %f %f grid %f %f %f (mingrid %f)\n", AREA_GRID, AREA_GRID, world->areagrid_mins[0], world->areagrid_mins[1], world->areagrid_mins[2], world->areagrid_maxs[0], world->areagrid_maxs[1], world->areagrid_maxs[2], world->areagrid_size[0], world->areagrid_size[1], world->areagrid_size[2], 1.0f / world->areagrid_scale[0], 1.0f / world->areagrid_scale[1], 1.0f / world->areagrid_scale[2], sv_areagrid_mingridsize.value);
 }
 
+#ifdef XRS_RUST
+void World_UnlinkAll(world_t *world)
+{
+	xrs_world_unlinkall(world);
+}
+
+void World_UnlinkEdict(prvm_edict_t *ent)
+{
+	xrs_world_unlink(ent->priv.server->areamins);
+}
+
+int World_EntitiesInBox(world_t *world, const vec3_t requestmins, const vec3_t requestmaxs, int maxlist, prvm_edict_t **list)
+{
+	prvm_prog_t *prog = world->prog;
+	int numlist;
+
+	// avoid crash in showtex code on level change
+	if (prog == NULL || prog->num_edicts < 1)
+		return 0;
+
+	numlist = xrs_world_entitiesinbox(world, requestmins, requestmaxs, maxlist, list, prog->edicts, prog->max_edicts);
+	if (numlist < 0) // a damaged list
+		PRVM_EDICT_NUM_ERROR(prog, (unsigned int)numlist, __FILE__, __LINE__);
+	return numlist;
+}
+
+void World_LinkEdict(world_t *world, prvm_edict_t *ent, const vec3_t mins, const vec3_t maxs, qbool link_solid_not)
+{
+	prvm_prog_t *prog = world->prog;
+	int entitynumber;
+
+	// some games don't want SOLID_NOT entities linked; never the world, never free entities
+	if ((!link_solid_not && PRVM_serveredictfloat(ent, solid) == SOLID_NOT) || ent == prog->edicts || ent->free)
+	{
+		World_UnlinkEdict(ent);
+		return;
+	}
+
+	entitynumber = PRVM_NUM_FOR_EDICT(ent);
+	if (entitynumber <= 0 || entitynumber >= prog->max_edicts || PRVM_EDICT_NUM(entitynumber) != ent)
+	{
+		World_UnlinkEdict(ent);
+		VectorCopy(mins, ent->priv.server->areamins);
+		VectorCopy(maxs, ent->priv.server->areamaxs);
+		Con_Printf ("World_LinkEdict_AreaGrid: invalid edict %p (edicts is %p, edict compared to prog->edicts is %i)\n", (void *)ent, (void *)prog->edicts, entitynumber);
+		return;
+	}
+	xrs_world_link(world, ent->priv.server->areamins, entitynumber, mins, maxs);
+}
+#else
 /*
 ===============
 World_UnlinkAll
@@ -340,6 +420,7 @@ void World_LinkEdict(world_t *world, prvm_edict_t *ent, const vec3_t mins, const
 	VectorCopy(maxs, ent->priv.server->areamaxs);
 	World_LinkEdict_AreaGrid(world, ent);
 }
+#endif // XRS_RUST
 
 
 

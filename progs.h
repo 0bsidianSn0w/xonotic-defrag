@@ -95,6 +95,14 @@ typedef struct edict_engineprivate_s
 	int pvs_numclusters;
 	int pvs_clusterlist[MAX_ENTITYCLUSTERS];
 
+#ifdef XRS_RUST
+	// struct Area of crates/xrs/src/world.rs, same size as the C's: what a search compares is in front of the links
+	vec3_t areamins; // mins/maxs passed to World_LinkEdict
+	float areaunused;
+	vec3_t areamaxs;
+	int areagridmarknumber;
+	link_t areagrid[ENTITYGRIDAREAS];
+#else
 	// physics grid areas this edict is linked into
 	link_t areagrid[ENTITYGRIDAREAS];
 	// since the areagrid can have multiple references to one entity,
@@ -102,6 +110,7 @@ typedef struct edict_engineprivate_s
 	int areagridmarknumber;
 	// mins/maxs passed to World_LinkEdict
 	vec3_t areamins, areamaxs;
+#endif
 
 	// PROTOCOL_QUAKE, PROTOCOL_QUAKEDP, PROTOCOL_NEHAHRAMOVIE, PROTOCOL_QUAKEWORLD
 	// baseline values
