@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef XRS_RUST
 #include "xrs_shadow.h"
 #include "xrs_models.h"
+#include "xrs_lightgen.h"
 
 extern const xrs_models_env_t xrs_models_env;
 #endif
@@ -3975,6 +3976,7 @@ typedef struct lightmapvertex_s
 }
 lightmapvertex_t;
 
+#ifndef XRS_RUST
 typedef struct lightmaptriangle_s
 {
 	int triangleindex;
@@ -4209,6 +4211,9 @@ static qbool Mod_GenerateLightmaps_SamplePoint_SVBSP(const svbsp_t *svbsp, const
 	const svbsp_node_t *node;
 	const svbsp_node_t *nodes = svbsp->nodes;
 	int num = 0;
+	// no occluders, or too many of them for a tree
+	if (!nodes)
+		return true;
 	while (num >= 0)
 	{
 		node = nodes + num;
@@ -4841,7 +4846,47 @@ static void Mod_GenerateLightmaps_UpdateLightGrid(model_t *model)
 	}
 }
 
+#endif
+
 extern cvar_t mod_q3bsp_nolightmaps;
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/lightgen
+extern const xrs_lightgen_env_t xrs_lightgen_env;
+extern cvar_t r_shadow_lightattenuationdividebias;
+extern cvar_t r_shadow_lightattenuationlinearscale;
+
+static void Mod_GenerateLightmaps_LightPoint(model_t *model, const vec3_t pos, vec3_t ambient, vec3_t diffuse, vec3_t lightdir)
+{
+	xrs_lightgen_lightpoint(&xrs_lightgen_env, model, pos, ambient, diffuse, lightdir);
+}
+
+static void Mod_GenerateLightmaps(model_t *model)
+{
+	model_t *oldloadmodel = loadmodel;
+	loadmodel = model;
+	xrs_lightgen(&xrs_lightgen_env, model);
+	loadmodel = oldloadmodel;
+}
+
+static rtexture_t *xrs_lightgen_loadtexture(rtexturepool_t *pool, const char *name, int size, const unsigned char *pixels)
+{
+	return R_LoadTexture2D(pool, name, size, size, pixels, TEXTYPE_BGRA, TEXF_FORCELINEAR, -1, NULL);
+}
+
+static void *xrs_models_alloc(mempool_t *pool, size_t size);
+static void xrs_models_free(void *data);
+const xrs_lightgen_env_t xrs_lightgen_env =
+{
+	&tempmempool, &cl.worldmodel, &vid.maxtexturesize_2d,
+	{&mod_generatelightmaps_lightmapsamples.integer, &mod_generatelightmaps_vertexsamples.integer, &mod_generatelightmaps_gridsamples.integer},
+	{&mod_generatelightmaps_lightmapradius.value, &mod_generatelightmaps_vertexradius.value, &mod_generatelightmaps_gridradius.value},
+	&mod_generatelightmaps_borderpixels.integer, &mod_generatelightmaps_texturesize.integer, &mod_q3bsp_nolightmaps.integer, &mod_generatelightmaps_unitspersample.value,
+	&r_shadow_lightattenuationdividebias.value, &r_shadow_lightattenuationlinearscale.value,
+	xrs_models_alloc, xrs_models_free, dpsnprintf, R_Shadow_GetRTLightInfo, SVBSP_Init, SVBSP_AddPolygon,
+	Mod_AllocLightmap_Init, Mod_AllocLightmap_Free, Mod_AllocLightmap_Reset, Mod_AllocLightmap_Block,
+	R_AllocTexturePool, xrs_lightgen_loadtexture, R_FreeTexture, R_Mesh_DestroyMeshBuffer, Mod_GenerateLightmaps_LightPoint,
+};
+#else
 static void Mod_GenerateLightmaps(model_t *model)
 {
 	//lightmaptriangle_t *lightmaptriangles = Mem_Alloc(model->mempool, model->surfmesh.num_triangles * sizeof(lightmaptriangle_t));
@@ -4862,6 +4907,7 @@ static void Mod_GenerateLightmaps(model_t *model)
 
 	loadmodel = oldloadmodel;
 }
+#endif
 
 static void Mod_GenerateLightmaps_f(cmd_state_t *cmd)
 {
