@@ -315,6 +315,7 @@ void VM_RemoveEdictSkeleton(prvm_prog_t *prog, prvm_edict_t *ed)
 	#undef memccpy
 	#define memccpy _memccpy
 #endif
+#ifndef XRS_RUST
 size_t VM_VarString(prvm_prog_t *prog, int first, char *out, size_t outsize)
 {
 	int i;
@@ -346,6 +347,7 @@ size_t VM_VarString(prvm_prog_t *prog, int first, char *out, size_t outsize)
 
 	return outsize - ((outend + 1) - out);
 }
+#endif // XRS_RUST
 
 /*
 =================
@@ -721,12 +723,14 @@ void VM_localcmd(prvm_prog_t *prog)
 	Cbuf_AddText(cmd_local, string);
 }
 
+#ifndef XRS_RUST
 static qbool PRVM_Cvar_ReadOk(prvm_prog_t *prog, const char *string)
 {
 	cvar_t *cvar;
 	cvar = Cvar_FindVar(prog->console_cmd->cvars, string, prog->console_cmd->cvars_flagsmask);
 	return ((cvar) && ((cvar->flags & CF_PRIVATE) == 0));
 }
+#endif // XRS_RUST
 
 /*
 =================
@@ -735,6 +739,7 @@ VM_cvar
 float cvar (string)
 =================
 */
+#ifndef XRS_RUST
 void VM_cvar(prvm_prog_t *prog)
 {
 	char string[VM_TEMPSTRING_MAXSIZE];
@@ -743,6 +748,7 @@ void VM_cvar(prvm_prog_t *prog)
 	VM_CheckEmptyString(prog, string);
 	PRVM_G_FLOAT(OFS_RETURN) = PRVM_Cvar_ReadOk(prog, string) ? Cvar_VariableValue(prog->console_cmd->cvars, string, prog->console_cmd->cvars_flagsmask) : 0;
 }
+#endif // XRS_RUST
 
 /*
 =================
@@ -797,6 +803,7 @@ VM_cvar_string
 const string	VM_cvar_string (string, ...)
 =================
 */
+#ifndef XRS_RUST
 void VM_cvar_string(prvm_prog_t *prog)
 {
 	char cvar_name[VM_TEMPSTRING_MAXSIZE];
@@ -812,6 +819,7 @@ void VM_cvar_string(prvm_prog_t *prog)
 	else
 		PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, "", 0);
 }
+#endif // XRS_RUST
 
 
 /*
@@ -821,6 +829,7 @@ VM_cvar_defstring
 const string	VM_cvar_defstring (string, ...)
 ========================
 */
+#ifndef XRS_RUST
 void VM_cvar_defstring(prvm_prog_t *prog)
 {
 	char cvar_name[VM_TEMPSTRING_MAXSIZE];
@@ -832,6 +841,7 @@ void VM_cvar_defstring(prvm_prog_t *prog)
 	cvar_defstring = Cvar_VariableDefString(prog->console_cmd->cvars, cvar_name, prog->console_cmd->cvars_flagsmask);
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, cvar_defstring, strlen(cvar_defstring));
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -840,6 +850,7 @@ VM_cvar_defstring
 const string	VM_cvar_description (string, ...)
 ========================
 */
+#ifndef XRS_RUST
 void VM_cvar_description(prvm_prog_t *prog)
 {
 	char cvar_name[VM_TEMPSTRING_MAXSIZE];
@@ -851,6 +862,7 @@ void VM_cvar_description(prvm_prog_t *prog)
 	cvar_desc = Cvar_VariableDescription(prog->console_cmd->cvars, cvar_name, prog->console_cmd->cvars_flagsmask);
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, cvar_desc, strlen(cvar_desc));
 }
+#endif // XRS_RUST
 /*
 =================
 VM_cvar_set
@@ -1155,6 +1167,7 @@ entity	find(entity start, .string field, string match)
 =========
 */
 
+#ifndef XRS_RUST
 void VM_find(prvm_prog_t *prog)
 {
 	int		e;
@@ -1190,6 +1203,7 @@ void VM_find(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(prog->edicts);
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -1200,6 +1214,7 @@ VM_findfloat
 =========
 */
 // LadyHavoc: added this for searching float, int, and entity reference fields
+#ifndef XRS_RUST
 void VM_findfloat(prvm_prog_t *prog)
 {
 	int		e;
@@ -1228,6 +1243,7 @@ void VM_findfloat(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(prog->edicts);
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -1238,6 +1254,7 @@ entity	findchain(.string field, string match)
 */
 // chained search for strings in entity fields
 // entity(.string field, string match) findchain = #402;
+#ifndef XRS_RUST
 void VM_findchain(prvm_prog_t *prog)
 {
 	int		i;
@@ -1282,6 +1299,7 @@ void VM_findchain(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(chain);
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -1293,6 +1311,7 @@ entity	findchainentity(.string field, entity match)
 */
 // LadyHavoc: chained search for float, int, and entity reference fields
 // entity(.string field, float match) findchainfloat = #403;
+#ifndef XRS_RUST
 void VM_findchainfloat(prvm_prog_t *prog)
 {
 	int		i;
@@ -1330,6 +1349,7 @@ void VM_findchainfloat(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(chain);
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -1339,6 +1359,7 @@ entity	findflags(entity start, .float field, float match)
 ========================
 */
 // LadyHavoc: search for flags in float fields
+#ifndef XRS_RUST
 void VM_findflags(prvm_prog_t *prog)
 {
 	prvm_int_t	e;
@@ -1370,6 +1391,7 @@ void VM_findflags(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(prog->edicts);
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -1379,6 +1401,7 @@ entity	findchainflags(.float field, float match)
 ========================
 */
 // LadyHavoc: chained search for flags in float fields
+#ifndef XRS_RUST
 void VM_findchainflags(prvm_prog_t *prog)
 {
 	prvm_int_t		i;
@@ -1418,6 +1441,7 @@ void VM_findchainflags(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(chain);
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -1601,6 +1625,7 @@ VM_nextent
 entity	nextent(entity)
 =============
 */
+#ifndef XRS_RUST
 void VM_nextent(prvm_prog_t *prog)
 {
 	int		i;
@@ -1626,6 +1651,7 @@ void VM_nextent(prvm_prog_t *prog)
 		}
 	}
 }
+#endif // XRS_RUST
 
 //=============================================================================
 
@@ -2041,6 +2067,7 @@ string	fgets(float fhandle)
 =========
 */
 //string(float fhandle) fgets = #112; // reads a line of text from the file and returns as a tempstring
+#ifndef XRS_RUST
 void VM_fgets(prvm_prog_t *prog)
 {
 	int c, end;
@@ -2085,6 +2112,7 @@ void VM_fgets(prvm_prog_t *prog)
 	if (c >= 0 || end)
 		PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, end);
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -2310,6 +2338,7 @@ float	strlen(string s)
 =========
 */
 //float(string s) strlen = #114; // returns how many characters are in a string
+#ifndef XRS_RUST
 void VM_strlen(prvm_prog_t *prog)
 {
 	VM_SAFEPARMCOUNT(1,VM_strlen);
@@ -2317,6 +2346,7 @@ void VM_strlen(prvm_prog_t *prog)
 	//PRVM_G_FLOAT(OFS_RETURN) = strlen(PRVM_G_STRING(OFS_PARM0));
 	PRVM_G_FLOAT(OFS_RETURN) = u8_strlen(PRVM_G_STRING(OFS_PARM0));
 }
+#endif // XRS_RUST
 
 // DRESK - Decolorized String
 /*
@@ -2422,6 +2452,7 @@ string strcat(string s, string...)
 //string(string s, string...) strcat = #115;
 // concatenates strings (for example "abc", "def" would return "abcdef")
 // and returns as a tempstring
+#ifndef XRS_RUST
 void VM_strcat(prvm_prog_t *prog)
 {
 	char s[VM_TEMPSTRING_MAXSIZE];
@@ -2432,6 +2463,7 @@ void VM_strcat(prvm_prog_t *prog)
 	slen = VM_VarString(prog, 0, s, sizeof(s));
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, s, slen);
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -2745,6 +2777,7 @@ static int tokens[VM_TEMPSTRING_MAXSIZE / 2];
 static int tokens_startpos[VM_TEMPSTRING_MAXSIZE / 2];
 static int tokens_endpos[VM_TEMPSTRING_MAXSIZE / 2];
 static char tokenize_string[VM_TEMPSTRING_MAXSIZE];
+#ifndef XRS_RUST
 void VM_tokenize (prvm_prog_t *prog)
 {
 	const char *p;
@@ -2774,8 +2807,10 @@ void VM_tokenize (prvm_prog_t *prog)
 
 	PRVM_G_FLOAT(OFS_RETURN) = num_tokens;
 }
+#endif // XRS_RUST
 
 //float(string s) tokenize = #514; // takes apart a string into individal words (access them with argv), returns how many
+#ifndef XRS_RUST
 void VM_tokenize_console (prvm_prog_t *prog)
 {
 	const char *p;
@@ -2805,6 +2840,7 @@ void VM_tokenize_console (prvm_prog_t *prog)
 
 	PRVM_G_FLOAT(OFS_RETURN) = num_tokens;
 }
+#endif // XRS_RUST
 
 /*
 =========
@@ -4355,6 +4391,7 @@ get a string from buffer, returns tempstring, dont str_unzone it!
 string bufstr_get(float bufhandle, float string_index) = #465;
 ========================
 */
+#ifndef XRS_RUST
 void VM_bufstr_get (prvm_prog_t *prog)
 {
 	prvm_stringbuffer_t *stringbuffer;
@@ -4377,6 +4414,7 @@ void VM_bufstr_get (prvm_prog_t *prog)
 	if (strindex < stringbuffer->num_strings && stringbuffer->strings[strindex])
 		PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, stringbuffer->strings[strindex], strlen(stringbuffer->strings[strindex]));
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -4385,6 +4423,7 @@ copies a string into selected slot of buffer
 void bufstr_set(float bufhandle, float string_index, string str) = #466;
 ========================
 */
+#ifndef XRS_RUST
 void VM_bufstr_set (prvm_prog_t *prog)
 {
 	int				strindex;
@@ -4409,6 +4448,7 @@ void VM_bufstr_set (prvm_prog_t *prog)
 	news = PRVM_G_STRING(OFS_PARM2);
 	BufStr_Set(prog, stringbuffer, strindex, news);
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -4418,6 +4458,7 @@ adds string to buffer in first free slot and returns its index
 float bufstr_add(float bufhandle, string str, float order) = #467;
 ========================
 */
+#ifndef XRS_RUST
 void VM_bufstr_add (prvm_prog_t *prog)
 {
 	int				order, strindex;
@@ -4457,6 +4498,7 @@ void VM_bufstr_add (prvm_prog_t *prog)
 
 	PRVM_G_FLOAT(OFS_RETURN) = strindex;
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -4465,6 +4507,7 @@ delete string from buffer
 void bufstr_free(float bufhandle, float string_index) = #468;
 ========================
 */
+#ifndef XRS_RUST
 void VM_bufstr_free (prvm_prog_t *prog)
 {
 	int				i;
@@ -4493,6 +4536,7 @@ void VM_bufstr_free (prvm_prog_t *prog)
 
 	BufStr_Shrink(prog, stringbuffer);
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -4501,6 +4545,7 @@ load a file into string buffer, return 0 or 1
 float buf_loadfile(string filename, float bufhandle) = #535;
 ========================
 */
+#ifndef XRS_RUST
 void VM_buf_loadfile(prvm_prog_t *prog)
 {
 	size_t alloclen;
@@ -4575,6 +4620,7 @@ void VM_buf_loadfile(prvm_prog_t *prog)
 	FS_Close(file);
 	PRVM_G_FLOAT(OFS_RETURN) = 1;
 }
+#endif // XRS_RUST
 
 /*
 ========================
@@ -4871,6 +4917,7 @@ VM_buf_cvarlist
 ========================
 */
 
+#ifndef XRS_RUST
 void VM_buf_cvarlist(prvm_prog_t *prog)
 {
 	cvar_t *cvar;
@@ -4946,6 +4993,7 @@ void VM_buf_cvarlist(prvm_prog_t *prog)
 		++n;
 	}
 }
+#endif // XRS_RUST
 
 
 
@@ -6387,6 +6435,7 @@ finished:
 
 // surface querying
 
+#ifndef XRS_RUST
 static model_t *getmodel(prvm_prog_t *prog, prvm_edict_t *ed)
 {
 	if (prog == SVVM_prog)
@@ -6396,6 +6445,7 @@ static model_t *getmodel(prvm_prog_t *prog, prvm_edict_t *ed)
 	else
 		return NULL;
 }
+#endif // XRS_RUST
 
 struct animatemodel_cache
 {
@@ -6425,6 +6475,7 @@ static void animatemodel_reset(prvm_prog_t *prog)
 	Mem_Free(prog->animatemodel_cache);
 }
 
+#ifndef XRS_RUST
 static void animatemodel(prvm_prog_t *prog, model_t *model, prvm_edict_t *ed)
 {
 	skeleton_t *skeleton;
@@ -6566,9 +6617,11 @@ static msurface_t *getsurface(model_t *model, int surfacenum)
 		return NULL;
 	return model->data_surfaces + surfacenum + model->submodelsurfaces_start;
 }
+#endif // XRS_RUST
 
 
 //PF_getsurfacenumpoints, // #434 float(entity e, float s) getsurfacenumpoints = #434;
+#ifndef XRS_RUST
 void VM_getsurfacenumpoints(prvm_prog_t *prog)
 {
 	model_t *model;
@@ -6817,6 +6870,53 @@ void VM_getsurfacetriangle(prvm_prog_t *prog)
        // FIXME: implement rotation/scaling
        VectorMA(&(model->surfmesh.data_element3i + 3 * surface->num_firsttriangle)[trinum * 3], surface->num_firstvertex, d, PRVM_G_VECTOR(OFS_RETURN));
 }
+#endif // XRS_RUST
+
+#ifdef XRS_RUST
+// xonotic-rs: the builtins that are missing above are crates/xrs/src/vmcmds/. This is what they use of the engine.
+static qfile_t *VM_OpenDataFile(const char *filename)
+{
+	char vabuf[1024];
+	qfile_t *file = FS_OpenVirtualFile(va(vabuf, sizeof(vabuf), "data/%s", filename), false);
+	if (file == NULL)
+		file = FS_OpenVirtualFile(va(vabuf, sizeof(vabuf), "%s", filename), false);
+	return file;
+}
+
+const xrs_vmcmds_env_t xrs_vmcmds_env =
+{
+	SVVM_prog, CLVM_prog,
+	&num_tokens, tokens, tokens_startpos, tokens_endpos, tokenize_string, com_token, &com_token_len,
+	&developer_extra,
+	VM_Warning, Con_DPrintf, xrs_vmstr_truncated, PRVM_EDICT_NUM_ERROR, _Mem_Alloc, _Mem_Free,
+	Cvar_FindVar, VM_OpenDataFile, FS_Close,
+	SV_GetModelFromEdict, CL_GetModelFromEdict, SV_GetEntityMatrix, CL_GetEntityMatrix,
+	VM_GenerateFrameGroupBlend, VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton,
+};
+
+_Static_assert(sizeof(xrs_vmcmds_env_t) == 26 * sizeof(void *), "layout crates/xrs/src/vmcmds relies on (Env)");
+_Static_assert(sizeof(tokens) == 8192 * sizeof(int) && VM_TEMPSTRING_MAXSIZE == 16384 && CF_PRIVATE == 1 << 11 && MAX_EDICTS == 32768 && PRVM_MAX_OPENFILES == 256, "constants of crates/xrs/src/vmcmds");
+#if defined(__x86_64__) || defined(__aarch64__)
+_Static_assert(sizeof(struct animatemodel_cache) == 176 && offsetof(struct animatemodel_cache, frameblend) == 8 && offsetof(struct animatemodel_cache, skeleton_p) == 72 && offsetof(struct animatemodel_cache, skeleton) == 80
+	&& offsetof(struct animatemodel_cache, data_vertex3f) == 96 && offsetof(struct animatemodel_cache, data_normal3f) == 120 && offsetof(struct animatemodel_cache, max_vertices) == 128 && offsetof(struct animatemodel_cache, buf_vertex3f) == 136, "layout crates/xrs/src/vmcmds/surface.rs relies on");
+_Static_assert(sizeof(prvm_stringbuffer_t) == 32 && offsetof(prvm_stringbuffer_t, num_strings) == 4 && offsetof(prvm_stringbuffer_t, strings) == 8 && offsetof(prvm_stringbuffer_t, flags) == 24, "layout crates/xrs/src/vmcmds/buffers.rs relies on");
+#define XRS_VMCMDS_AT(type, field, at) _Static_assert(offsetof(type, field) == (at), "layout crates/xrs/src/vmcmds relies on (sys.rs)")
+_Static_assert(sizeof(prvm_prog_t) == 377208 && sizeof(model_t) == 3272 && sizeof(msurface_t) == 96 && sizeof(cvar_t) == 128 && sizeof(texture_t) == 1096, "layout crates/xrs/src/vmcmds relies on (sys.rs)");
+XRS_VMCMDS_AT(prvm_prog_t, stringbuffersarray, 256);
+XRS_VMCMDS_AT(prvm_prog_t, openfiles, 107008);
+XRS_VMCMDS_AT(prvm_prog_t, console_cmd, 375296);
+XRS_VMCMDS_AT(prvm_prog_t, tempstringsbuf, 375304);
+XRS_VMCMDS_AT(prvm_prog_t, animatemodel_cache, 377112);
+XRS_VMCMDS_AT(prvm_prog_t, xfunction, 440);
+XRS_VMCMDS_AT(mfunction_t, builtinsprofile, 40);
+XRS_VMCMDS_AT(cmd_state_t, cvars, 712);
+XRS_VMCMDS_AT(cmd_state_t, cvars_flagsmask, 720);
+XRS_VMCMDS_AT(model_t, submodelsurfaces_start, 272);
+XRS_VMCMDS_AT(model_t, num_surfaces, 580);
+XRS_VMCMDS_AT(model_t, data_surfaces, 592);
+XRS_VMCMDS_AT(model_t, AnimateVertices, 1016);
+#endif
+#endif // XRS_RUST
 
 //
 // physics builtins

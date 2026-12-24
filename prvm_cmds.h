@@ -488,4 +488,8 @@ void VM_nudgeoutofsolid(prvm_prog_t *prog);
 
 void VM_coverage(prvm_prog_t *prog);
 
+#ifdef XRS_RUST
+#include "xrs_vmcmds.h"
+#endif
+
 #endif
