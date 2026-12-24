@@ -355,9 +355,11 @@ qbool EntityFrame_WriteFrame(sizebuf_t *msg, int maxsize, entityframe_database_t
 }
 #endif
 
-#ifndef XRS_RUST
 void SV_WriteEntitiesToClient(client_t *client, prvm_edict_t *clent, sizebuf_t *msg, int maxsize)
 {
+#ifdef XRS_RUST
+	xrs_svsend_writeentities(client, clent, msg, maxsize);
+#else
 	prvm_prog_t *prog = SVVM_prog;
 	qbool need_empty = false;
 	int i, numsendstates, numcsqcsendstates;
@@ -487,10 +489,5 @@ void SV_WriteEntitiesToClient(client_t *client, prvm_edict_t *clent, sizebuf_t *
 		client->num_skippedentityframes = 0;
 	else
 		++client->num_skippedentityframes;
-}
-#else
-void SV_WriteEntitiesToClient(client_t *client, prvm_edict_t *clent, sizebuf_t *msg, int maxsize)
-{
-	xrs_svsend_writeentities(client, clent, msg, maxsize);
-}
 #endif
+}
