@@ -21,6 +21,49 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "sv_demo.h"
+#ifdef XRS_RUST
+#include "xrs_svsend.h"
+
+int sv_numreadmoves = 0;
+usercmd_t sv_readmoves[CL_MAX_USERCMDS];
+
+// crates/xrs/src/svsend
+
+void SV_PreSpawn_f(cmd_state_t *cmd)
+{
+	xrs_svsend_prespawn();
+}
+
+void SV_Spawn_f(cmd_state_t *cmd)
+{
+	xrs_svsend_spawn();
+}
+
+void SV_Begin_f(cmd_state_t *cmd)
+{
+	xrs_svsend_begin();
+}
+
+void SV_SetIdealPitch (void)
+{
+	xrs_svsend_setidealpitch();
+}
+
+void SV_PlayerPhysics (void)
+{
+	xrs_svsend_playerphysics();
+}
+
+void SV_ApplyClientMove (void)
+{
+	xrs_svsend_applymove();
+}
+
+void SV_ReadClientMessage(void)
+{
+	xrs_svsend_readmessage();
+}
+#else
 #define DEBUGMOVES 0
 
 static usercmd_t usercmd;
@@ -1161,4 +1204,4 @@ clc_stringcmd_invalid:
 		}
 	}
 }
-
+#endif

@@ -21,6 +21,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "prvm_cmds.h"
 #include "sys.h"
+#ifdef XRS_RUST
+#include "xrs_svsend.h"
+#endif
 
 /*
 ===============================================================================
@@ -466,6 +469,9 @@ void SV_Loadgame_f(cmd_state_t *cmd)
 			memset(sv.lightstyles[0], 0, sizeof(sv.lightstyles));
 			memset(sv.model_precache[0], 0, sizeof(sv.model_precache));
 			memset(sv.sound_precache[0], 0, sizeof(sv.sound_precache));
+#ifdef XRS_RUST
+			xrs_svsend_forgetnames();
+#endif
 			BufStr_Flush(prog);
 
 			while (COM_ParseToken_Simple(&t, false, false, true))
@@ -551,6 +557,9 @@ void SV_Loadgame_f(cmd_state_t *cmd)
 				while (COM_ParseToken_Simple(&t, true, false, true) && strcmp(com_token, "\n"))
 					;
 			}
+#ifdef XRS_RUST
+			xrs_svsend_forgetnames();
+#endif
 		}
 	}
 	Mem_Free(text);
