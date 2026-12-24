@@ -2277,7 +2277,10 @@ static const xrs_clinput_env_t xrs_clinput_env =
 	&cls.netcon,
 	cls.dp_downloadack,
 	&cls.servermovesequence,
-	&cls.proquake_servermod
+	&cls.proquake_servermod,
+	CL_TraceBox,
+	CL_TraceLine,
+	CL_TracePoint
 };
 
 void xrs_clinput_devices(void)
@@ -2298,33 +2301,6 @@ void xrs_clinput_csqc_event(int type, float x, float y)
 void xrs_clinput_trace_cursor(void)
 {
 	cl.cmd.cursor_fraction = CL_SelectTraceLine(cl.cmd.cursor_start, cl.cmd.cursor_end, cl.cmd.cursor_impact, cl.cmd.cursor_normal, &cl.cmd.cursor_entitynumber, (chase_active.integer || cl.intermission) ? &cl.entities[cl.playerentity].render : NULL);
-}
-
-static void xrs_clinput_result(xrs_clinput_trace_t *out, const trace_t *trace)
-{
-	out->fraction = trace->fraction;
-	VectorCopy(trace->endpos, out->endpos);
-	VectorCopy(trace->plane.normal, out->normal);
-	out->startsolid = trace->startsolid;
-}
-
-void xrs_clinput_trace_box(xrs_clinput_trace_t *out, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, prvm_edict_t *self, int hitsupercontentsmask)
-{
-	trace_t trace = CL_TraceBox(start, mins, maxs, end, MOVE_NORMAL, self, hitsupercontentsmask, 0, 0, collision_extendmovelength.value, true, true, NULL, true);
-	xrs_clinput_result(out, &trace);
-}
-
-void xrs_clinput_trace_line(xrs_clinput_trace_t *out, const vec3_t start, const vec3_t end, prvm_edict_t *self, int hitsupercontentsmask)
-{
-	trace_t trace = CL_TraceLine(start, end, MOVE_NORMAL, self, hitsupercontentsmask, 0, 0, collision_extendmovelength.value, true, true, NULL, true, false);
-	xrs_clinput_result(out, &trace);
-}
-
-int xrs_clinput_point(const vec3_t point, prvm_edict_t *self, qbool *startsolid)
-{
-	trace_t trace = CL_TracePoint(point, MOVE_NOMONSTERS, self, 0, 0, 0, true, false, NULL, false);
-	*startsolid = trace.startsolid;
-	return trace.startsupercontents;
 }
 
 qbool xrs_clinput_can_send(void)
