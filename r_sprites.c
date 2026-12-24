@@ -16,7 +16,6 @@ extern cvar_t r_overheadsprites_scaley;
 #define TSF_ROTATE 1
 #define TSF_ROTATE_CONTINOUSLY 2
 
-// use same epsilon as in sv_phys.c, it's not in any header, that's why i redefine it
 #ifdef XRS_RUST
 #include "xrs_screen.h" // where sprites are is in crates/xrs/src/screen/sprite.rs
 _Static_assert(TSF_ROTATE == 1 && TSF_ROTATE_CONTINOUSLY == 2, "constants crates/xrs/src/screen relies on");
@@ -27,6 +26,7 @@ static const xrs_sprite_env_t sprite_env =
 	&r_overheadsprites_perspective, &r_overheadsprites_pushback, &r_overheadsprites_scalex, &r_overheadsprites_scaley
 };
 #else
+// use same epsilon as in sv_phys.c, it's not in any header, that's why i redefine it
 // MIN_EPSILON is for accurateness' sake :)
 #ifndef EPSILON
 # define EPSILON (1.0f / 32.0f)
