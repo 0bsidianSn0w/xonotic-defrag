@@ -114,6 +114,11 @@ cvar_t cl_areagrid_link_SOLID_NOT = {CF_CLIENT, "cl_areagrid_link_SOLID_NOT", "1
 cvar_t cl_gameplayfix_nudgeoutofsolid_separation = {CF_CLIENT, "cl_gameplayfix_nudgeoutofsolid_separation", "0.03125", "keep objects this distance apart to prevent collision issues on seams"};
 
 
+#ifdef XRS_RUST
+// xonotic-rs: what the client does to its world each frame is crates/xrs/src/clmain
+#include "xrs_clmain.h"
+#endif
+
 client_static_t	cls;
 client_state_t	cl;
 
@@ -125,7 +130,9 @@ CL_ClearState
 */
 void CL_ClearState(void)
 {
+#ifndef XRS_RUST
 	int i;
+#endif
 	entity_t *ent;
 
 	CL_VM_ShutDown();
@@ -136,6 +143,9 @@ void CL_ClearState(void)
 
 	S_StopAllSounds();
 
+#ifdef XRS_RUST
+	xrs_cl_reset(&cl, r_drawworld.integer != 0, IS_NEXUIZ_DERIVED(gamemode));
+#else
 	// reset the view zoom interpolation
 	cl.mviewzoom[0] = cl.mviewzoom[1] = 1;
 	cl.sensitivityscale = 1.0f;
@@ -170,6 +180,7 @@ void CL_ClearState(void)
 
 	cl.csqcrenderentities = NULL;
 	cl.csqcrenderentities_drawn = NULL;
+#endif
 	cl.entities = (entity_t *)Mem_Alloc(cls.levelmempool, cl.max_entities * sizeof(entity_t));
 	cl.entities_active = (unsigned char *)Mem_Alloc(cls.levelmempool, cl.max_brushmodel_entities * sizeof(unsigned char));
 	cl.static_entities = (entity_t *)Mem_Alloc(cls.levelmempool, cl.max_static_entities * sizeof(entity_t));
@@ -181,6 +192,9 @@ void CL_ClearState(void)
 	cl.particles = (particle_t *) Mem_Alloc(cls.levelmempool, cl.max_particles * sizeof(particle_t));
 	cl.showlmps = NULL;
 
+#ifdef XRS_RUST
+	xrs_cl_default_states(cl.entities, 0, cl.max_entities);
+#else
 	// LadyHavoc: have to set up the baseline info for alpha and other stuff
 	for (i = 0;i < cl.max_entities;i++)
 	{
@@ -203,6 +217,7 @@ void CL_ClearState(void)
 		VectorSet(cl.playercrouchmins, -16, -16, -24);
 		VectorSet(cl.playercrouchmaxs, 16, 16, 24);
 	}
+#endif
 
 	// disable until we get textures for it
 	R_ResetSkyBox();
@@ -220,8 +235,10 @@ void CL_ClearState(void)
 	// noclip is turned off at start
 	noclip_anglehack = false;
 
+#ifndef XRS_RUST
 	// mark all frames invalid for delta
 	memset(cl.qw_deltasequence, -1, sizeof(cl.qw_deltasequence));
+#endif
 
 	// set bestweapon data back to Quake data
 	IN_BestWeapon_ResetData();
@@ -340,7 +357,9 @@ qbool xrs_ents_tagmatrix(const model_t *model, const frameblend_t *frameblend, c
 
 void CL_ExpandCSQCRenderEntities(int num)
 {
+#ifndef XRS_RUST
 	int i;
+#endif
 	int oldmaxcsqcrenderentities;
 	entity_render_t *oldcsqcrenderentities;
 	if (num >= cl.max_csqcrenderentities)
@@ -363,9 +382,13 @@ void CL_ExpandCSQCRenderEntities(int num)
 		if (oldcsqcrenderentities)
 		{
 			memcpy(cl.csqcrenderentities, oldcsqcrenderentities, oldmaxcsqcrenderentities * sizeof(entity_render_t));
+#ifndef XRS_RUST
 			for (i = 0;i < r_refdef.scene.numentities;i++)
 				if(r_refdef.scene.entities[i] >= oldcsqcrenderentities && r_refdef.scene.entities[i] < (oldcsqcrenderentities + oldmaxcsqcrenderentities))
 					r_refdef.scene.entities[i] = cl.csqcrenderentities + (r_refdef.scene.entities[i] - oldcsqcrenderentities);
+#else
+			xrs_cl_moved_csqc(&r_refdef.scene, oldcsqcrenderentities, oldmaxcsqcrenderentities, cl.csqcrenderentities);
+#endif
 			Mem_Free(oldcsqcrenderentities);
 		}
 	}
@@ -830,6 +853,7 @@ void CL_ClearTempEntities (void)
 	}
 }
 
+#ifndef XRS_RUST
 entity_render_t *CL_NewTempEntity(double shadertime)
 {
 	entity_render_t *render;
@@ -851,11 +875,19 @@ entity_render_t *CL_NewTempEntity(double shadertime)
 	VectorSet(render->glowmod, 1, 1, 1);
 	return render;
 }
+#else
+entity_render_t *CL_NewTempEntity(double shadertime)
+{
+	return xrs_cl_new_tempentity(&r_refdef.scene, shadertime);
+}
+#endif
 
 void CL_Effect(vec3_t org, model_t *model, int startframe, int framecount, float framerate)
 {
+#ifndef XRS_RUST
 	int i;
 	cl_effect_t *e;
+#endif
 	if (!model) // sanity check
 		return;
 	if (framerate < 1)
@@ -868,6 +900,9 @@ void CL_Effect(vec3_t org, model_t *model, int startframe, int framecount, float
 		Con_Printf("CL_Effect: framecount %i is < 1\n", framecount);
 		return;
 	}
+#ifdef XRS_RUST
+	xrs_cl_effect(&cl, org, model, startframe, framecount, framerate);
+#else
 	for (i = 0, e = cl.effects;i < cl.max_effects;i++, e++)
 	{
 		if (e->active)
@@ -886,8 +921,10 @@ void CL_Effect(vec3_t org, model_t *model, int startframe, int framecount, float
 		cl.num_effects = max(cl.num_effects, i + 1);
 		break;
 	}
+#endif
 }
 
+#ifndef XRS_RUST
 void CL_AllocLightFlash(entity_render_t *ent, matrix4x4_t *matrix, float radius, float red, float green, float blue, float decay, float lifetime, char *cubemapname, int style, int shadowenable, vec_t corona, vec_t coronasizescale, vec_t ambientscale, vec_t diffusescale, vec_t specularscale, int flags)
 {
 	int i;
@@ -937,7 +974,16 @@ void CL_AllocLightFlash(entity_render_t *ent, matrix4x4_t *matrix, float radius,
 	dl->diffusescale = diffusescale;
 	dl->specularscale = specularscale;
 }
+#else
+void CL_AllocLightFlash(entity_render_t *ent, matrix4x4_t *matrix, float radius, float red, float green, float blue, float decay, float lifetime, char *cubemapname, int style, int shadowenable, vec_t corona, vec_t coronasizescale, vec_t ambientscale, vec_t diffusescale, vec_t specularscale, int flags)
+{
+	const float color[3] = {red, green, blue};
+	const float scales[4] = {coronasizescale, ambientscale, diffusescale, specularscale};
+	xrs_cl_alloc_lightflash(&cl, ent, matrix, radius, color, decay, lifetime, cubemapname, style, shadowenable, corona, scales, flags);
+}
+#endif
 
+#ifndef XRS_RUST
 static void CL_DecayLightFlashes(void)
 {
 	int i, oldmax;
@@ -969,7 +1015,14 @@ static void CL_DecayLightFlashes(void)
 		}
 	}
 }
+#else
+static void CL_DecayLightFlashes(void)
+{
+	xrs_cl_decay_lightflashes(&cl, cl_dlights_decayradius.integer != 0, cl_dlights_decaybrightness.integer != 0);
+}
+#endif
 
+#ifndef XRS_RUST
 // called before entity relinking
 void CL_RelinkLightFlashes(void)
 {
@@ -1091,11 +1144,14 @@ static void CL_AddQWCTFFlagModel(entity_t *player, int skin)
 	Matrix4x4_Concat(&flagrender->matrix, &player->render.matrix, &flagmatrix);
 	CL_UpdateRenderEntity(flagrender);
 }
+#endif
 
 matrix4x4_t viewmodelmatrix_withbob;
 matrix4x4_t viewmodelmatrix_nobob;
 
+#ifndef XRS_RUST
 static const vec3_t muzzleflashorigin = {18, 0, 0};
+#endif
 
 void CL_SetEntityColormapColors(entity_render_t *ent, int colormap)
 {
@@ -1375,41 +1431,41 @@ static void CL_UpdateNetworkEntity(entity_t *e, int recursionlimit, qbool interp
 	CL_UpdateRenderEntity(&e->render);
 }
 #else
+static void CL_EntRender_Setup(xrs_entrender_t *r)
+{
+	r->client = &cl;
+	r->viewmodel_nobob = &viewmodelmatrix_nobob;
+	r->viewmodel_withbob = &viewmodelmatrix_withbob;
+	r->pantscolormap = palette_rgb_pantscolormap[0];
+	r->shirtcolormap = palette_rgb_shirtcolormap[0];
+	r->lerpexcess = cl_lerpexcess.value;
+	r->itembobheight = cl_itembobheight.value;
+	r->itembobspeed = cl_itembobspeed.value;
+	r->maxdelta_server = cl_lerpanim_maxdelta_server.value;
+	r->maxdelta_framegroups = cl_lerpanim_maxdelta_framegroups.value;
+	r->blendflags = XRS_BLEND_FLAGS();
+	r->nolerp = cl_nolerp.integer || cls.timedemo;
+	r->fullbright = r_fullbright.integer != 0;
+	r->noplayershadow = cl_noplayershadow.integer != 0;
+	r->nehahramovie = cls.protocol == PROTOCOL_NEHAHRAMOVIE;
+	r->tenebrae = gamemode == GAME_TENEBRAE;
+}
+
 static void CL_UpdateNetworkEntity(entity_t *e, int recursionlimit, qbool interpolate)
 {
 	xrs_entrender_t r;
-	r.client = &cl;
-	r.viewmodel_nobob = &viewmodelmatrix_nobob;
-	r.viewmodel_withbob = &viewmodelmatrix_withbob;
-	r.pantscolormap = palette_rgb_pantscolormap[0];
-	r.shirtcolormap = palette_rgb_shirtcolormap[0];
-	r.lerpexcess = cl_lerpexcess.value;
-	r.itembobheight = cl_itembobheight.value;
-	r.itembobspeed = cl_itembobspeed.value;
-	r.maxdelta_server = cl_lerpanim_maxdelta_server.value;
-	r.maxdelta_framegroups = cl_lerpanim_maxdelta_framegroups.value;
-	r.blendflags = XRS_BLEND_FLAGS();
-	r.nolerp = cl_nolerp.integer || cls.timedemo;
-	r.fullbright = r_fullbright.integer != 0;
-	r.noplayershadow = cl_noplayershadow.integer != 0;
-	r.nehahramovie = cls.protocol == PROTOCOL_NEHAHRAMOVIE;
-	r.tenebrae = gamemode == GAME_TENEBRAE;
+	CL_EntRender_Setup(&r);
 	xrs_ent_update_network(&r, e, recursionlimit, interpolate);
 }
 #endif
 
+#ifndef XRS_RUST
 // creates light and trails from an entity
 static void CL_UpdateNetworkEntityTrail(entity_t *e)
 {
 	effectnameindex_t trailtype;
 	vec3_t origin;
 
-#ifdef XRS_RUST
-	xrs_enttrail_t t;
-	xrs_ent_trail(e, IS_NEXUIZ_DERIVED(gamemode), &t);
-	VectorCopy(t.origin, origin);
-	trailtype = (effectnameindex_t)t.trailtype;
-#else
 	// bmodels are treated specially since their origin is usually '0 0 0' and
 	// their actual geometry is far from '0 0 0'
 	if (e->render.model && e->render.model->soundfromcenter)
@@ -1424,19 +1480,14 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 	// handle particle trails and such effects now that we know where this
 	// entity is in the world...
 	trailtype = EFFECT_NONE;
-#endif
 	// LadyHavoc: if the entity has no effects, don't check each
 	if (e->render.effects & (EF_BRIGHTFIELD | EF_FLAME | EF_STARDUST))
 	{
 		if (e->render.effects & EF_BRIGHTFIELD)
 		{
-#ifndef XRS_RUST
 			if (IS_NEXUIZ_DERIVED(gamemode))
 				trailtype = EFFECT_TR_NEXUIZPLASMA;
 			else
-#else
-			if (!IS_NEXUIZ_DERIVED(gamemode))
-#endif
 				CL_EntityParticles(e);
 		}
 		if (e->render.effects & EF_FLAME)
@@ -1452,7 +1503,6 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 	// muzzleflash fades over time
 	if (e->persistent.muzzleflash > 0)
 		e->persistent.muzzleflash -= bound(0, cl.time - cl.oldtime, 0.1) * 20;
-#ifndef XRS_RUST
 	// LadyHavoc: if the entity has no effects, don't check each
 	if (e->render.effects && !(e->render.flags & RENDER_VIEWMODEL))
 	{
@@ -1479,11 +1529,9 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 		trailtype = EFFECT_TR_GLOWTRAIL;
 	if (e->state_current.traileffectnum)
 		trailtype = (effectnameindex_t)e->state_current.traileffectnum;
-#endif
 	// check if a trail is allowed (it is not after a teleport for example)
 	if (trailtype && e->persistent.trail_allowed)
 	{
-#ifndef XRS_RUST
 		float len;
 		vec3_t vel;
 		VectorSubtract(e->state_current.origin, e->state_previous.origin, vel);
@@ -1491,9 +1539,6 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 		if (len > 0)
 			len = 1.0f / len;
 		VectorScale(vel, len, vel);
-#else
-		const vec_t *vel = t.velocity;
-#endif
 		// pass time as count so that trails that are time based (such as an emitter) will emit properly as long as they don't use trailspacing
 		CL_ParticleTrail(trailtype, bound(0, cl.time - cl.oldtime, 0.1), e->persistent.trail_origin, origin, vel, vel, e, e->state_current.glowcolor, false, true, NULL, NULL, 1);
 	}
@@ -1502,6 +1547,7 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 	e->persistent.trail_allowed = true;
 	VectorCopy(origin, e->persistent.trail_origin);
 }
+#endif
 
 
 /*
@@ -1509,6 +1555,7 @@ static void CL_UpdateNetworkEntityTrail(entity_t *e)
 CL_UpdateViewEntities
 ===============
 */
+#ifndef XRS_RUST
 void CL_UpdateViewEntities(void)
 {
 	int i;
@@ -1525,12 +1572,21 @@ void CL_UpdateViewEntities(void)
 	// and of course the engine viewmodel needs updating as well
 	CL_UpdateNetworkEntity(&cl.viewent, 32, true);
 }
+#else
+void CL_UpdateViewEntities(void)
+{
+	xrs_entrender_t r;
+	CL_EntRender_Setup(&r);
+	xrs_cl_update_view_entities(&r);
+}
+#endif
 
 /*
 ===============
 CL_UpdateNetworkCollisionEntities
 ===============
 */
+#ifndef XRS_RUST
 static void CL_UpdateNetworkCollisionEntities(void)
 {
 	entity_t *ent;
@@ -1552,12 +1608,21 @@ static void CL_UpdateNetworkCollisionEntities(void)
 		}
 	}
 }
+#else
+static void CL_UpdateNetworkCollisionEntities(void)
+{
+	xrs_entrender_t r;
+	CL_EntRender_Setup(&r);
+	xrs_cl_update_collision_entities(&r);
+}
+#endif
 
 /*
 ===============
 CL_UpdateNetworkEntities
 ===============
 */
+#ifndef XRS_RUST
 static void CL_UpdateNetworkEntities(void)
 {
 	entity_t *ent;
@@ -1584,6 +1649,74 @@ static void CL_UpdateNetworkEntities(void)
 		}
 	}
 }
+#else
+static void CL_Frame_Setup(xrs_clframe_t *f)
+{
+	CL_EntRender_Setup(&f->ent);
+	f->scene = &r_refdef.scene;
+	f->view = &r_refdef.view.matrix;
+	f->palette_rgb = palette_rgb[0];
+	f->scenemesh = &cl_meshentities[MESH_SCENE].render;
+	f->flags = (IS_NEXUIZ_DERIVED(gamemode) ? XRS_CLFRAME_NEXUIZ : 0)
+		| (cl_beams_quakepositionhack.integer && !chase_active.integer ? XRS_CLFRAME_BEAM_POSITIONHACK : 0)
+		| (cl_beams_instantaimhack.integer ? XRS_CLFRAME_BEAM_AIMHACK : 0)
+		| (cl_beams_lightatend.integer ? XRS_CLFRAME_BEAM_LIGHTATEND : 0)
+		| (cl_beams_polygons.integer ? XRS_CLFRAME_BEAM_POLYGONS : 0)
+		| (r_dynamic.integer ? XRS_CLFRAME_DYNAMICLIGHTS : 0)
+		| (r_lerplightstyles.integer ? XRS_CLFRAME_LERPSTYLES : 0)
+		| (r_draweffects.integer ? XRS_CLFRAME_DRAWEFFECTS : 0);
+}
+
+static void CL_UpdateNetworkEntities(void)
+{
+	xrs_clframe_t f;
+	CL_Frame_Setup(&f);
+	xrs_cl_update_entities(&f);
+}
+
+// what the Rust calls
+void xrs_clmain_rtlight(rtlight_t *light, const matrix4x4_t *matrix, const float *color, int style, const char *cubemap, int cubenum, int shadow, float corona, const float *scales, int flags)
+{
+	char vabuf[1024];
+	matrix4x4_t m = *matrix;
+	vec3_t c;
+	VectorCopy(color, c);
+	if (!cubemap && cubenum > 0)
+		cubemap = va(vabuf, sizeof(vabuf), "cubemaps/%i", cubenum);
+	R_RTLight_Update(light, false, &m, c, style, cubemap, shadow, corona, scales[0], scales[1], scales[2], scales[3], flags);
+}
+
+void xrs_clmain_trail(int effect, float count, const float *from, const float *to, const float *velocity, entity_t *ent, int color, qbool light, qbool particles)
+{
+	CL_ParticleTrail((effectnameindex_t)effect, count, from, to, velocity, velocity, ent, color, light, particles, NULL, NULL, 1);
+}
+
+void xrs_clmain_entityparticles(const entity_t *e)
+{
+	CL_EntityParticles(e);
+}
+
+void xrs_clmain_resetdecals(decalsystem_t *d)
+{
+	R_DecalSystem_Reset(d);
+}
+
+void xrs_clmain_beampolygons(const beam_t *b)
+{
+	CL_Beam_AddPolygons(b);
+}
+
+void xrs_clmain_nonsolid(float *origin)
+{
+	CL_FindNonSolidLocation(origin, origin, 6);
+}
+
+void xrs_clmain_muzzletrace(const float *start, const float *end, double *endpos)
+{
+	trace_t trace = CL_TraceLine(start, end, MOVE_NOMONSTERS, NULL, SUPERCONTENTS_SOLID | SUPERCONTENTS_SKY, 0, 0, collision_extendmovelength.value, true, false, NULL, false, false);
+	VectorCopy(trace.endpos, endpos);
+}
+#endif
 
 static void CL_UpdateViewModel(void)
 {
@@ -1623,6 +1756,7 @@ static void CL_UpdateViewModel(void)
 	CL_UpdateNetworkEntity(ent, 32, true);
 }
 
+#ifndef XRS_RUST
 // note this is a recursive function, but it can never get in a runaway loop (because of the delayedlink flags)
 static void CL_LinkNetworkEntity(entity_t *e)
 {
@@ -1631,9 +1765,6 @@ static void CL_LinkNetworkEntity(entity_t *e)
 	vec3_t dlightcolor;
 	vec_t dlightradius;
 	char vabuf[1024];
-#ifdef XRS_RUST
-	xrs_entlink_t l;
-#endif
 
 	// skip inactive entities and world
 	if (!e->state_current.active || e == cl.entities)
@@ -1654,7 +1785,6 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		}
 	}
 
-#ifndef XRS_RUST
 	// create entity dlights associated with this entity
 	if (e->render.model && e->render.model->soundfromcenter)
 	{
@@ -1707,16 +1837,6 @@ static void CL_LinkNetworkEntity(entity_t *e)
 			dlightcolor[1] += 0.15f;
 			dlightcolor[2] += 1.50f;
 		}
-#else
-	// create entity dlights associated with this entity
-	xrs_ent_link(e, palette_rgb[0], IS_NEXUIZ_DERIVED(gamemode), &l);
-	VectorCopy(l.origin, origin);
-	trailtype = (effectnameindex_t)l.trailtype;
-	dlightradius = l.dlightradius;
-	VectorCopy(l.dlightcolor, dlightcolor);
-	if (e->render.effects & (EF_FLAME | EF_STARDUST))
-	{
-#endif
 		if (e->render.effects & EF_FLAME)
 			CL_ParticleTrail(EFFECT_EF_FLAME, 1, origin, origin, vec3_origin, vec3_origin, NULL, 0, true, false, NULL, NULL, 1);
 		if (e->render.effects & EF_STARDUST)
@@ -1738,7 +1858,6 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &tempmatrix, color, -1, NULL, true, 0, 0.25, 0, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 		r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
 	}
-#ifndef XRS_RUST
 	// LadyHavoc: if the model has no flags, don't check each
 	if (e->render.model && e->render.effects && !(e->render.flags & RENDER_VIEWMODEL))
 	{
@@ -1768,13 +1887,11 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		dlightradius = max(dlightradius, e->state_current.glowsize * 4);
 		VectorMA(dlightcolor, (1.0f / 255.0f), palette_rgb[e->state_current.glowcolor], dlightcolor);
 	}
-#endif
 	// custom rtlight
 	if ((e->state_current.lightpflags & PFLAGS_FULLDYNAMIC) && r_refdef.scene.numlights < MAX_DLIGHTS)
 	{
 		matrix4x4_t dlightmatrix;
 		vec4_t light;
-#ifndef XRS_RUST
 		VectorScale(e->state_current.light, (1.0f / 256.0f), light);
 		light[3] = e->state_current.light[3];
 		if (light[0] == 0 && light[1] == 0 && light[2] == 0)
@@ -1784,10 +1901,6 @@ static void CL_LinkNetworkEntity(entity_t *e)
 		// FIXME: add ambient/diffuse/specular scales as an extension ontop of TENEBRAE_GFX_DLIGHTS?
 		Matrix4x4_Normalize(&dlightmatrix, &e->render.matrix);
 		Matrix4x4_Scale(&dlightmatrix, light[3], 1);
-#else
-		Vector4Copy(l.light, light);
-		xrs_ent_light_matrix(&dlightmatrix, &e->render.matrix, light[3]);
-#endif
 		R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &dlightmatrix, light, e->state_current.lightstyle, e->state_current.skin > 0 ? va(vabuf, sizeof(vabuf), "cubemaps/%i", e->state_current.skin) : NULL, !(e->state_current.lightpflags & PFLAGS_NOSHADOW), (e->state_current.lightpflags & PFLAGS_CORONA) != 0, 0.25, 0, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 		r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
 	}
@@ -1795,25 +1908,19 @@ static void CL_LinkNetworkEntity(entity_t *e)
 	else if (dlightradius > 0 && (dlightcolor[0] || dlightcolor[1] || dlightcolor[2]) && !(e->render.flags & RENDER_VIEWMODEL) && r_refdef.scene.numlights < MAX_DLIGHTS)
 	{
 		matrix4x4_t dlightmatrix;
-#ifndef XRS_RUST
 		Matrix4x4_Normalize(&dlightmatrix, &e->render.matrix);
 		// hack to make glowing player light shine on their gun
 		//if (e->state_current.number == cl.viewentity/* && !chase_active.integer*/)
 		//	Matrix4x4_AdjustOrigin(&dlightmatrix, 0, 0, 30);
 		Matrix4x4_Scale(&dlightmatrix, dlightradius, 1);
-#else
-		xrs_ent_light_matrix(&dlightmatrix, &e->render.matrix, dlightradius);
-#endif
 		R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &dlightmatrix, dlightcolor, -1, NULL, true, 1, 0.25, 0, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 		r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
 	}
 	// do trail light
-#ifndef XRS_RUST
 	if (e->render.flags & RENDER_GLOWTRAIL)
 		trailtype = EFFECT_TR_GLOWTRAIL;
 	if (e->state_current.traileffectnum)
 		trailtype = (effectnameindex_t)e->state_current.traileffectnum;
-#endif
 	if (trailtype)
 		CL_ParticleTrail(trailtype, 1, origin, origin, vec3_origin, vec3_origin, NULL, e->state_current.glowcolor, true, false, NULL, NULL, 1);
 
@@ -1958,7 +2065,9 @@ static void CL_RelinkEffects(void)
 		}
 	}
 }
+#endif
 
+#ifndef XRS_RUST
 void CL_Beam_CalculatePositions(const beam_t *b, vec3_t start, vec3_t end)
 {
 	VectorCopy(b->start, start);
@@ -2101,6 +2210,12 @@ static void CL_RelinkQWNails(void)
 		CL_UpdateRenderEntity(entrender);
 	}
 }
+#else
+void CL_Beam_CalculatePositions(const beam_t *b, vec3_t start, vec3_t end)
+{
+	xrs_cl_beam_positions(&cl, &r_refdef.view.matrix, cl_beams_quakepositionhack.integer && !chase_active.integer, cl_beams_instantaimhack.integer != 0, b, start, end);
+}
+#endif
 
 #ifndef XRS_RUST
 static void CL_LerpPlayer(float frac)
@@ -2138,6 +2253,11 @@ static void CL_LerpPlayer(float frac)
 
 void CSQC_RelinkAllEntities (int drawmask)
 {
+#ifdef XRS_RUST
+	xrs_clframe_t f;
+	CL_Frame_Setup(&f);
+	xrs_cl_relink(&f, drawmask);
+#else
 	// link stuff
 	CL_RelinkWorld();
 	// the scene mesh is added first for easier debugging (consistent spot in render entities list)
@@ -2155,6 +2275,7 @@ void CSQC_RelinkAllEntities (int drawmask)
 			CL_LinkNetworkEntity(&cl.viewent); // link gun model
 		CL_RelinkQWNails();
 	}
+#endif
 
 	// update view blend
 	V_CalcViewBlend();
@@ -2736,6 +2857,7 @@ extern cvar_t r_fullbright_directed_diffuse;
 extern cvar_t r_fullbright_directed;
 extern cvar_t r_hdr_glowintensity;
 
+#ifndef XRS_RUST
 static void CL_UpdateEntityShading_GetDirectedFullbright(vec3_t ambient, vec3_t diffuse, vec3_t worldspacenormal)
 {
 	vec3_t angles;
@@ -2899,6 +3021,32 @@ void CL_UpdateEntityShading(void)
 	for (i = 0; i < r_refdef.scene.numentities; i++)
 		CL_UpdateEntityShading_Entity(r_refdef.scene.entities[i]);
 }
+#else
+static void CL_UpdateEntityShading_LightPoint(float *ambient, float *diffuse, float *lightdir, const float *p, int flags)
+{
+	R_CompleteLightPoint(ambient, diffuse, lightdir, p, flags, r_refdef.scene.lightmapintensity, r_refdef.scene.ambientintensity);
+}
+
+void CL_UpdateEntityShading(void)
+{
+	xrs_shading_t s;
+	s.client = &cl;
+	s.scene = &r_refdef.scene;
+	s.lightpoint = CL_UpdateEntityShading_LightPoint;
+	s.glowintensity = r_hdr_glowintensity.value;
+	s.sprite_pushback = r_overheadsprites_pushback.value;
+	s.directed_ambient = r_fullbright_directed_ambient.value;
+	s.directed_diffuse = r_fullbright_directed_diffuse.value;
+	s.directed_pitch = r_fullbright_directed_pitch.value;
+	s.fullbright = r_fullbright.integer != 0;
+	s.directed = r_fullbright_directed.integer != 0;
+	s.directed_pitch_relative = r_fullbright_directed_pitch_relative.integer != 0;
+	s.lightgrid = mod_q3bsp_lightgrid_texture.integer != 0;
+	s.lightgrid_world = mod_q3bsp_lightgrid_world_surfaces.integer != 0;
+	s.lightgrid_bsp = mod_q3bsp_lightgrid_bsp_surfaces.integer != 0;
+	xrs_cl_shading(&s);
+}
+#endif
 
 qbool vid_opened = false;
 void CL_StartVideo(void)

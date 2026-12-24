@@ -22,6 +22,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "cl_collision.h"
 #include "image.h"
+#ifdef XRS_RUST
+#include "xrs_clmain.h" // the view and its flashes are crates/xrs/src/clmain
+#endif
 
 /*
 
@@ -186,6 +189,7 @@ Drifting is enabled when the center view key is hit, mlook is released and
 lookspring is non 0, or when
 ===============
 */
+#ifndef XRS_RUST
 void V_DriftPitch (void)
 {
 	float		delta, move;
@@ -242,6 +246,12 @@ void V_DriftPitch (void)
 		cl.viewangles[PITCH] -= move;
 	}
 }
+#else
+void V_DriftPitch (void)
+{
+	xrs_v_drift_pitch(&cl, noclip_anglehack || cls.demoplayback, cl_forwardspeed.value, v_centermove.value, v_centerspeed.value);
+}
+#endif
 
 
 /*
@@ -275,6 +285,9 @@ void V_ParseDamage (void)
 	// Send the Dmg Globals to CSQC
 	CL_VM_UpdateDmgGlobals(blood, armor, from);
 
+#ifdef XRS_RUST
+	count = xrs_v_damage(&cl, armor, blood);
+#else
 	count = blood*0.5 + armor*0.5;
 	if (count < 10)
 		count = 10;
@@ -306,6 +319,7 @@ void V_ParseDamage (void)
 		cl.cshifts[CSHIFT_DAMAGE].destcolor[1] = 0;
 		cl.cshifts[CSHIFT_DAMAGE].destcolor[2] = 0;
 	}
+#endif
 
 	// calculate view angle kicks
 	if (cl.entities[cl.viewentity].state_current.active)
@@ -395,6 +409,7 @@ static vec3_t eyeboxmins = {-16, -16, -24};
 static vec3_t eyeboxmaxs = { 16,  16,  32};
 #endif
 
+#ifndef XRS_RUST
 static vec_t lowpass(vec_t value, vec_t frac, vec_t *store)
 {
 	frac = bound(0, frac, 1);
@@ -437,6 +452,7 @@ static void highpass3_limited(vec3_t value, vec_t fracx, vec_t limitx, vec_t fra
 	out[1] = highpass_limited(value[1], fracy, limity, &store[1]);
 	out[2] = highpass_limited(value[2], fracz, limitz, &store[2]);
 }
+#endif
 
 /*
  * State:
@@ -484,6 +500,7 @@ V_CalcIntermissionRefdef
 
 ==================
 */
+#ifndef XRS_RUST
 static void V_CalcIntermissionRefdef (vec3_t vieworg, vec3_t viewangles, const matrix4x4_t *entrendermatrix, float clstatsviewheight)
 {
 	matrix4x4_t tmpmatrix;
@@ -940,6 +957,56 @@ void V_CalcRefdefUsing (const matrix4x4_t *entrendermatrix, const vec3_t clviewa
 
 	cl.calcrefdef_prevtime = cl.time;
 }
+#else
+// what the Rust calls
+void xrs_view_trace(const float *start, const float *end, qbool liquids, double *end_and_fraction, float *normal)
+{
+	trace_t trace = CL_TraceLine(start, end, MOVE_NOMONSTERS, NULL, SUPERCONTENTS_SOLID | SUPERCONTENTS_SKY | (liquids ? SUPERCONTENTS_LIQUIDSMASK : 0), 0, MATERIALFLAGMASK_TRANSLUCENT, collision_extendmovelength.value, true, false, NULL, false, true);
+	VectorCopy(trace.endpos, end_and_fraction);
+	end_and_fraction[3] = trace.fraction;
+	VectorCopy(trace.plane.normal, normal);
+}
+
+void xrs_view_shear(matrix4x4_t *m, float maxangle)
+{
+	Matrix4x4_QuakeToDuke3D(m, m, maxangle);
+}
+
+// in the order of xrs_viewcvars_t
+static const xrs_viewcvars_t v_cvars =
+{
+	&cl_viewmodel_scale, &v_yshearing, &cl_stairsmoothspeed, &cl_smoothviewheight, &chase_active, &chase_back,
+	&chase_up, &chase_pitchangle, &chase_overhead, &chase_stevie, &v_deathtilt, &v_deathtiltangle,
+	&cl_followmodel, &cl_followmodel_side_speed, &cl_followmodel_side_limit, &cl_followmodel_side_highpass1, &cl_followmodel_side_highpass, &cl_followmodel_side_lowpass,
+	&cl_followmodel_up_speed, &cl_followmodel_up_limit, &cl_followmodel_up_highpass1, &cl_followmodel_up_highpass, &cl_followmodel_up_lowpass, &cl_leanmodel,
+	&cl_leanmodel_side_speed, &cl_leanmodel_side_limit, &cl_leanmodel_side_highpass1, &cl_leanmodel_side_highpass, &cl_leanmodel_side_lowpass, &cl_leanmodel_up_speed,
+	&cl_leanmodel_up_limit, &cl_leanmodel_up_highpass1, &cl_leanmodel_up_highpass, &cl_leanmodel_up_lowpass, &cl_bob, &cl_bobcycle,
+	&cl_bobup, &cl_bob2, &cl_bob2cycle, &cl_bob2smooth, &cl_bobfall, &cl_bobfallcycle,
+	&cl_bobfallminspeed, &cl_bob_limit, &cl_bob_limit_heightcheck, &cl_bob_limit_heightcheck_dontcrosswatersurface, &cl_bob_velocity_limit, &cl_bobmodel,
+	&cl_bobmodel_side, &cl_bobmodel_up, &cl_bobmodel_classic, &cl_bobmodel_speed, &r_viewmodel_quake, &scr_viewsize,
+	&cl_rollangle, &cl_rollspeed, &v_kicktime, &v_idlescale, &v_ipitch_cycle, &v_iyaw_cycle,
+	&v_iroll_cycle, &v_ipitch_level, &v_iyaw_level, &v_iroll_level,
+};
+
+void V_CalcRefdefUsing (const matrix4x4_t *entrendermatrix, const vec3_t clviewangles, qbool teleported, qbool clonground, qbool clcmdjump, float clstatsviewheight, qbool cldead, const vec3_t clvelocity)
+{
+	static float viewheightavg;
+	xrs_view_t v;
+	v.client = &cl;
+	v.cvars = &v_cvars;
+	v.matrix = &r_refdef.view.matrix;
+	v.gun_nobob = &viewmodelmatrix_nobob;
+	v.gun_withbob = &viewmodelmatrix_withbob;
+	v.viewheight = &viewheightavg;
+	v.damage_time = &v_dmg_time;
+	v.punchangle_applied = &cl_punchangle_applied;
+	v.damage_roll = v_dmg_roll;
+	v.damage_pitch = v_dmg_pitch;
+	v.quakeworld = cls.protocol == PROTOCOL_QUAKEWORLD;
+	v.goodvsbad2 = gamemode == GAME_GOODVSBAD2;
+	xrs_v_calcrefdef(&v, entrendermatrix, clviewangles, teleported, clonground, clcmdjump, clstatsviewheight, cldead, clvelocity);
+}
+#endif
 
 void V_CalcRefdef (void)
 {
@@ -1025,6 +1092,7 @@ void V_MakeViewIsometric(void)
 }
 
 
+#ifndef XRS_RUST
 void V_FadeViewFlashs(void)
 {
 	// don't flash if time steps backwards
@@ -1039,11 +1107,19 @@ void V_FadeViewFlashs(void)
 	if (cl.cshifts[CSHIFT_BONUS].percent <= 0)
 		cl.cshifts[CSHIFT_BONUS].percent = 0;
 }
+#else
+void V_FadeViewFlashs(void)
+{
+	xrs_v_fade_flashes(&cl);
+}
+#endif
 
 void V_CalcViewBlend(void)
 {
+#ifndef XRS_RUST
 	float a2;
 	int j;
+#endif
 	r_refdef.viewblend[0] = 0;
 	r_refdef.viewblend[1] = 0;
 	r_refdef.viewblend[2] = 0;
@@ -1057,6 +1133,22 @@ void V_CalcViewBlend(void)
 		vec3_t vieworigin;
 		Matrix4x4_OriginFromMatrix(&r_refdef.view.matrix, vieworigin);
 		supercontents = CL_PointSuperContents(vieworigin);
+#ifdef XRS_RUST
+		{
+			xrs_viewblend_t b;
+			b.client = &cl;
+			b.viewblend = r_refdef.viewblend;
+			b.frustumscale = &r_refdef.frustumscale_x;
+			b.vcshift = v_cshift.destcolor; // and percent
+			b.supercontents = supercontents;
+			b.waterwarp = r_waterwarp.value;
+			b.polyblend = gl_polyblend.value;
+			b.deathfade = cl_deathfade.value;
+			b.transfusion = gamemode == GAME_TRANSFUSION;
+			b.srgb = vid.sRGB3D;
+			xrs_v_blend(&b);
+		}
+#else
 		if (supercontents & SUPERCONTENTS_LIQUIDSMASK)
 		{
 			cl.view_underwater = true;
@@ -1183,6 +1275,7 @@ void V_CalcViewBlend(void)
 				VectorMAM(r_refdef.viewblend[3] * (1 - cl.deathfade) / a, r_refdef.viewblend, cl.deathfade / a, deathfadevec, r_refdef.viewblend);
 			r_refdef.viewblend[3] = a;
 		}
+#endif
 	}
 }
 
