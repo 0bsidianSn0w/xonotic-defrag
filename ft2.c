@@ -8,6 +8,7 @@
 #include "ft2_fontdefs.h"
 #include "image.h"
 
+#ifndef XRS_RUST
 static int img_fontmap[256] = {
 	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 	1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -45,6 +46,7 @@ static const Uchar unicode_bigblocks[] = {
 	0xE000, 0xF8FF, 	//   6400  Private Use Area
 	0x10000, 0x10FFFF   //         Everything above
 };
+#endif
 
 /*
 ================================================================================
@@ -243,6 +245,24 @@ static mempool_t *font_mempool= NULL;
 /// FreeType library handle
 static FT_Library font_ft2lib = NULL;
 
+#ifdef XRS_RUST
+// xonotic-rs: fonts are in Rust (crates/xrs/src/font/), which exports the functions of ft2.h under their own names. Here
+// stay the cvars, the FreeType library and the memory pool; the end of this file has what the Rust gets from the engine.
+/// functions of the FreeType library (FreeType in font/types.rs), set by Font_OpenLibrary
+typedef struct xrs_freetype_s
+{
+	FT_Error (*new_memory_face)(FT_Library library, const FT_Byte *file_base, FT_Long file_size, FT_Long face_index, FT_Face *aface);
+	FT_Error (*done_face)(FT_Face face);
+	FT_Error (*set_char_size)(FT_Face face, FT_F26Dot6 char_width, FT_F26Dot6 char_height, FT_UInt horz_resolution, FT_UInt vert_resolution);
+	FT_Error (*load_glyph)(FT_Face face, FT_UInt glyph_index, FT_Int32 load_flags);
+	FT_UInt (*get_char_index)(FT_Face face, FT_ULong charcode);
+	FT_Error (*get_kerning)(FT_Face face, FT_UInt left_glyph, FT_UInt right_glyph, FT_UInt kern_mode, FT_Vector *akerning);
+	FT_Error (*attach_stream)(FT_Face face, FT_Open_Args *parameters);
+}
+xrs_freetype_t;
+static xrs_freetype_t xrs_freetype;
+void xrs_font_close(void);
+#else
 #define POSTPROCESS_MAXRADIUS 8
 typedef struct
 {
@@ -328,6 +348,7 @@ static void fontfilecache_FreeAll(void)
 		fontfiles[i].refcount = 0;
 	}
 }
+#endif
 
 /*
 ====================
@@ -338,7 +359,11 @@ Unload the FreeType2 DLL
 */
 void Font_CloseLibrary (void)
 {
+#ifdef XRS_RUST
+	xrs_font_close();
+#else
 	fontfilecache_FreeAll();
+#endif
 	if (font_mempool)
 		Mem_FreePool(&font_mempool);
 	if (font_ft2lib && qFT_Done_FreeType)
@@ -349,7 +374,9 @@ void Font_CloseLibrary (void)
 #ifndef DP_FREETYPE_STATIC
 	Sys_FreeLibrary (&ft2_dll);
 #endif
+#ifndef XRS_RUST
 	pp.buf = NULL;
+#endif
 }
 
 /*
@@ -389,6 +416,15 @@ qbool Font_OpenLibrary (void)
 	// Load the DLL
 	if (!Sys_LoadDependency (dllnames, &ft2_dll, ft2funcs))
 		return false;
+#endif
+#ifdef XRS_RUST
+	xrs_freetype.new_memory_face = qFT_New_Memory_Face;
+	xrs_freetype.done_face = qFT_Done_Face;
+	xrs_freetype.set_char_size = qFT_Set_Char_Size;
+	xrs_freetype.load_glyph = qFT_Load_Glyph;
+	xrs_freetype.get_char_index = qFT_Get_Char_Index;
+	xrs_freetype.get_kerning = qFT_Get_Kerning;
+	xrs_freetype.attach_stream = qFT_Attach_Stream;
 #endif
 	return true;
 }
@@ -464,6 +500,73 @@ Implementation of a more or less lazy font loading and rendering code.
 
 #include "ft2_fontdefs.h"
 
+#ifdef XRS_RUST
+_Static_assert(MAX_FONT_SIZES == 16 && MAX_FONT_FALLBACKS == 3 && MAX_QPATH == 128 && FONT_CHARS_PER_LINE == 16 && FONT_CHAR_LINES == 16 && INCMAP_START == 0x110000, "constants (xrs font/types.rs)");
+_Static_assert(sizeof(ft2_kerning_t) == 532480 && sizeof(Uchar) == 4 && sizeof(fs_offset_t) == 8, "ft2_kerning_t layout (xrs font/types.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(ft2_font_map_t) == 12360 && offsetof(ft2_font_map_t, intSize) == 8 && offsetof(ft2_font_map_t, next) == 16 && offsetof(ft2_font_map_t, pic) == 24 && offsetof(ft2_font_map_t, glyphs) == 36 && offsetof(ft2_font_map_t, glyphchars) == 11300 && offsetof(ft2_font_map_t, sfx) == 12328 && offsetof(ft2_font_map_t, kerning) == 12344 && offsetof(ft2_font_map_t, incmap) == 12352), "ft2_font_map_t layout (xrs font/types.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(font_incmap_t) == 280 && offsetof(font_incmap_t, data_tier1) == 16 && offsetof(font_incmap_t, tier1_merged) == 272), "font_incmap_t layout (xrs font/types.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(ft2_font_t) == 272 && offsetof(ft2_font_t, currentw) == 68 && offsetof(ft2_font_t, image_font) == 84 && offsetof(ft2_font_t, data) == 88 && offsetof(ft2_font_t, face) == 96 && offsetof(ft2_font_t, font_maps) == 104 && offsetof(ft2_font_t, attachmentcount) == 240 && offsetof(ft2_font_t, attachments) == 248 && offsetof(ft2_font_t, settings) == 256 && offsetof(ft2_font_t, next) == 264), "ft2_font_t layout (xrs font/types.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(ft2_attachment_t) == 16 && offsetof(ft2_attachment_t, size) == 8), "ft2_attachment_t layout (xrs font/types.rs)");
+_Static_assert(FT_PIXEL_MODE_MONO == 1 && FT_PIXEL_MODE_GRAY == 2 && FT_PIXEL_MODE_GRAY2 == 3 && FT_PIXEL_MODE_GRAY4 == 4, "FT_Pixel_Mode (xrs font/glyph.rs)");
+// 64-bit Windows has 32-bit longs, and FreeType's structs have many of them
+_Static_assert(sizeof(long) != 8 || (sizeof(FT_Bitmap) == 40 && offsetof(FT_Bitmap, buffer) == 16 && offsetof(FT_Bitmap, pixel_mode) == 26), "FT_Bitmap layout (xrs font/types.rs)");
+_Static_assert(sizeof(long) != 8 || (offsetof(FT_GlyphSlotRec, metrics) == 48 && offsetof(FT_GlyphSlotRec, advance) == 128 && offsetof(FT_GlyphSlotRec, bitmap) == 152 && offsetof(FT_GlyphSlotRec, bitmap_left) == 192 && offsetof(FT_GlyphSlotRec, bitmap_top) == 196), "FT_GlyphSlotRec layout (xrs font/types.rs)");
+_Static_assert(sizeof(long) != 8 || offsetof(FT_SizeRec, metrics.height) == 64, "FT_SizeRec layout (xrs font/types.rs)");
+_Static_assert(sizeof(long) != 8 || (offsetof(FT_FaceRec, face_flags) == 16 && offsetof(FT_FaceRec, glyph) == 152 && offsetof(FT_FaceRec, size) == 160), "FT_FaceRec layout (xrs font/types.rs)");
+_Static_assert(sizeof(long) != 8 || (sizeof(FT_Open_Args) == 64 && offsetof(FT_Open_Args, memory_base) == 8 && offsetof(FT_Open_Args, memory_size) == 16), "FT_Open_Args layout (xrs font/types.rs)");
+
+static qbool xrs_font_available(void)
+{
+#ifndef DP_FREETYPE_STATIC
+	return ft2_dll != NULL;
+#else
+	return !r_font_disable_freetype.integer;
+#endif
+}
+
+static cachepic_t *xrs_font_newpic(const char *identifier, int width, int height, unsigned char *data)
+{
+	return Draw_NewPic(identifier, width, height, data, TEXTYPE_RGBA,
+		TEXF_ALPHA | TEXF_CLAMP | (r_font_compress.integer > 0 ? TEXF_COMPRESS : 0));
+}
+
+/// state and functions of the engine that the Rust uses (Env in font/types.rs)
+typedef struct xrs_font_env_s
+{
+	const xrs_freetype_t *ft;
+	const FT_Library *library;
+	mempool_t *const *pool;
+	const int *vid_width, *vid_height;
+	const float *cvar_height, *conwidth, *conheight, *size_snapping;
+	const int *kerning, *disable_freetype, *disable_incmaps, *nonpoweroftwo, *developer_font;
+	qbool (*available)(void);
+	qbool (*open_library)(void);
+	void (*con_printf)(const char *fmt, ...);
+	void (*con_dprintf)(const char *fmt, ...);
+	int (*print)(char *buffer, size_t buffersize, const char *format, ...);
+	size_t (*copy)(char *dst, const char *src, size_t dsize, const char *func, unsigned line);
+	void *(*mem_alloc)(mempool_t *pool, void *data, size_t size, size_t alignment, const char *filename, int fileline);
+	void (*mem_free)(void *data, const char *filename, int fileline);
+	unsigned char *(*load_file)(const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer);
+	const char *(*file_exists)(const char *filename);
+	cachepic_t *(*new_pic)(const char *identifier, int width, int height, unsigned char *data);
+	qbool (*pic_loaded)(cachepic_t *pic);
+	const char *(*pic_name)(cachepic_t *pic);
+}
+xrs_font_env_t;
+extern const xrs_font_env_t xrs_font_env;
+const xrs_font_env_t xrs_font_env =
+{
+	&xrs_freetype, &font_ft2lib, &font_mempool,
+	&vid.mode.width, &vid.mode.height,
+	&vid_height.value, &vid_conwidth.value, &vid_conheight.value, &r_font_size_snapping.value,
+	&r_font_kerning.integer, &r_font_disable_freetype.integer, &r_font_disable_incmaps.integer, &r_font_nonpoweroftwo.integer, &developer_font.integer,
+	xrs_font_available, Font_OpenLibrary,
+	Con_Printf, Con_DPrintf, dpsnprintf, dp__strlcpy,
+	_Mem_Alloc, _Mem_Free, FS_LoadFile, FS_FileExists,
+	xrs_font_newpic, Draw_IsPicLoaded, Draw_GetPicName
+};
+#else
 ft2_font_t *Font_Alloc(void)
 {
 #ifndef DP_FREETYPE_STATIC
@@ -2026,3 +2129,4 @@ qbool Font_GetMapForChar(ft2_font_t *font, int map_index, Uchar ch, ft2_font_map
 		return false;
 	return Font_LoadMap(font, font->font_maps[map_index], ch, outmap, outmapch, use_incmap);
 }
+#endif // XRS_RUST
