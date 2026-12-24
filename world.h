@@ -38,6 +38,9 @@ typedef struct link_s
 {
 	llist_t list;
 	int entitynumber;
+#ifdef XRS_RUST
+	int areaofs; ///< bytes from the edict's areamins to this link
+#endif
 } link_t;
 
 typedef struct world_physics_s
@@ -76,7 +79,15 @@ typedef struct world_s
 	int areagrid_stats_nodechecks;
 	int areagrid_stats_entitychecks;
 
+#ifdef XRS_RUST
+	// only world.c and crates/xrs/src/world.rs know these. The size is that of the C's array of link_t.
+	llist_t areagrid[AREA_GRIDNODES];
+	uint64_t areagrid_used[AREA_GRID][AREA_GRID / 64]; ///< a bit per cell that may have links
+	int areagrid_stale; ///< the size was set while entities were linked
+	unsigned char areagrid_fill[AREA_GRIDNODES * (sizeof(link_t) - sizeof(llist_t)) - AREA_GRIDNODES / 8 - sizeof(int)];
+#else
 	link_t areagrid[AREA_GRIDNODES];
+#endif
 	link_t areagrid_outside;
 	vec3_t areagrid_bias;
 	vec3_t areagrid_scale;
