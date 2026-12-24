@@ -49,9 +49,7 @@ typedef struct xrs_vmcmds_env_s
 	cvar_t *(*find_cvar)(cvar_state_t *cvars, const char *var_name, unsigned neededflags);
 	qfile_t *(*open_data)(const char *filename);
 	int (*close)(qfile_t *file);
-	model_t *(*server_model)(prvm_edict_t *ed);
 	model_t *(*client_model)(prvm_edict_t *ed);
-	void (*server_matrix)(prvm_prog_t *prog, prvm_edict_t *ent, matrix4x4_t *out, qbool viewmatrix);
 	void (*client_matrix)(prvm_prog_t *prog, prvm_edict_t *ent, matrix4x4_t *out, qbool viewmatrix);
 	void (*frameblend)(frameblend_t *frameblend, const framegroupblend_t *framegroupblend, const model_t *model, double curtime);
 	void (*update_skeleton)(prvm_prog_t *prog, prvm_edict_t *ed, const model_t *edmodel, const frameblend_t *frameblend);
