@@ -30,8 +30,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifdef XRS_RUST
 #include "xrs_shadow.h"
 #include "xrs_material.h"
+#include "xrs_rmain.h"
 // xonotic-rs: defined at the end of the file
 extern const xrs_material_env_t xrs_material_env;
+extern const xrs_rmain_env_t xrs_rmain_env;
 #endif
 
 #ifdef WIN32
@@ -2239,7 +2241,7 @@ void R_SetupShader_DeferredLight(const rtlight_t *rtlight)
 
 #define SKINFRAME_HASH 1024
 
-typedef struct
+typedef struct r_skinframe_s
 {
 	unsigned int loadsequence; // incremented each level change
 	memexpandablearray_t array;
@@ -2247,6 +2249,9 @@ typedef struct
 }
 r_skinframe_t;
 r_skinframe_t r_skinframe;
+#ifdef XRS_RUST
+XRS_RMAIN_LAYOUT(offsetof(r_skinframe_t, array) == 8 && offsetof(r_skinframe_t, hash) == 56 && SKINFRAME_HASH == 1024);
+#endif
 
 void R_SkinFrame_PrepareForPurge(void)
 {
@@ -2322,6 +2327,9 @@ skinframe_t *R_SkinFrame_FindNextByName( skinframe_t *last, const char *name ) {
 
 skinframe_t *R_SkinFrame_Find(const char *name, int textureflags, int comparewidth, int compareheight, int comparecrc, qbool add)
 {
+#ifdef XRS_RUST
+	return xrs_rmain_skinframe_find(&xrs_rmain_env, name, textureflags, comparewidth, compareheight, comparecrc, add);
+#else
 	skinframe_t *item;
 	int compareflags = textureflags & TEXF_IMPORTANTBITS;
 	int hashindex;
@@ -2357,8 +2365,10 @@ skinframe_t *R_SkinFrame_Find(const char *name, int textureflags, int comparewid
 
 	R_SkinFrame_MarkUsed(item);
 	return item;
+#endif
 }
 
+#ifndef XRS_RUST
 #define R_SKINFRAME_LOAD_AVERAGE_COLORS(cnt, getpixel) \
 	{ \
 		unsigned long long avgcolor[5], wsum; \
@@ -2393,6 +2403,7 @@ skinframe_t *R_SkinFrame_Find(const char *name, int textureflags, int comparewid
 		skinframe->avgcolor[2] = avgcolor[0] / (255.0 * avgcolor[3]); \
 		skinframe->avgcolor[3] = avgcolor[4] / (255.0 * cnt); \
 	}
+#endif
 
 skinframe_t *R_SkinFrame_LoadExternal(const char *name, int textureflags, qbool complain, qbool fallbacknotexture)
 {
@@ -2493,6 +2504,9 @@ skinframe_t *R_SkinFrame_LoadExternal_SkinFrame(skinframe_t *skinframe, const ch
 			{
 				// has transparent pixels
 				pixels = (unsigned char *)Mem_Alloc(tempmempool, image_width * image_height * 4);
+#ifdef XRS_RUST
+				xrs_rmain_fogmask(basepixels, pixels, image_width * image_height);
+#else
 				for (j = 0;j < image_width * image_height * 4;j += 4)
 				{
 					pixels[j+0] = 255;
@@ -2500,11 +2514,16 @@ skinframe_t *R_SkinFrame_LoadExternal_SkinFrame(skinframe_t *skinframe, const ch
 					pixels[j+2] = 255;
 					pixels[j+3] = basepixels[j+3];
 				}
+#endif
 				skinframe->fog = R_LoadTexture2D (r_main_texturepool, va(vabuf, sizeof(vabuf), "%s_mask", skinframe->basename), image_width, image_height, pixels, TEXTYPE_BGRA, textureflags & (gl_texturecompression_color.integer && gl_texturecompression.integer ? ~0 : ~TEXF_COMPRESS), miplevel, NULL);
 				Mem_Free(pixels);
 			}
 		}
+#ifdef XRS_RUST
+		xrs_rmain_averagecolor(basepixels, basepixels_width * basepixels_height, NULL, skinframe->avgcolor);
+#else
 		R_SKINFRAME_LOAD_AVERAGE_COLORS(basepixels_width * basepixels_height, basepixels[4 * pix + comp]);
+#endif
 #ifndef USE_GLES2
 		//Con_Printf("Texture %s has average colors %f %f %f alpha %f\n", name, skinframe->avgcolor[0], skinframe->avgcolor[1], skinframe->avgcolor[2], skinframe->avgcolor[3]);
 		if (r_savedds && skinframe->base)
@@ -2690,7 +2709,11 @@ skinframe_t *R_SkinFrame_LoadInternalBGRA(const char *name, int textureflags, co
 		}
 	}
 
+#ifdef XRS_RUST
+	xrs_rmain_averagecolor(skindata, width * height, NULL, skinframe->avgcolor);
+#else
 	R_SKINFRAME_LOAD_AVERAGE_COLORS(width * height, skindata[4 * pix + comp]);
+#endif
 	//Con_Printf("Texture %s has average colors %f %f %f alpha %f\n", name, skinframe->avgcolor[0], skinframe->avgcolor[1], skinframe->avgcolor[2], skinframe->avgcolor[3]);
 
 	return skinframe;
@@ -2750,7 +2773,11 @@ skinframe_t *R_SkinFrame_LoadInternalQuake(const char *name, int textureflags, i
 	skinframe->qgeneratebase = skinframe->qhascolormapping;
 	skinframe->qgenerateglow = loadglowtexture && (featuresmask & PALETTEFEATURE_GLOW);
 
+#ifdef XRS_RUST
+	xrs_rmain_averagecolor(skindata, width * height, palette_bgra_complete, skinframe->avgcolor);
+#else
 	R_SKINFRAME_LOAD_AVERAGE_COLORS(width * height, ((unsigned char *)palette_bgra_complete)[skindata[pix]*4 + comp]);
+#endif
 	//Con_Printf("Texture %s has average colors %f %f %f alpha %f\n", name, skinframe->avgcolor[0], skinframe->avgcolor[1], skinframe->avgcolor[2], skinframe->avgcolor[3]);
 
 	return skinframe;
@@ -2878,7 +2905,11 @@ skinframe_t *R_SkinFrame_LoadInternal8bit(const char *name, int textureflags, co
 			skinframe->fog = R_LoadTexture2D(r_main_texturepool, va(vabuf, sizeof(vabuf), "%s_fog", skinframe->basename), width, height, skindata, TEXTYPE_PALETTE, textureflags, -1, alphapalette);
 	}
 
+#ifdef XRS_RUST
+	xrs_rmain_averagecolor(skindata, width * height, palette, skinframe->avgcolor);
+#else
 	R_SKINFRAME_LOAD_AVERAGE_COLORS(width * height, ((unsigned char *)palette)[skindata[pix]*4 + comp]);
+#endif
 	//Con_Printf("Texture %s has average colors %f %f %f alpha %f\n", name, skinframe->avgcolor[0], skinframe->avgcolor[1], skinframe->avgcolor[2], skinframe->avgcolor[3]);
 
 	return skinframe;
@@ -3561,6 +3592,7 @@ qbool R_CullBox(const vec3_t mins, const vec3_t maxs, int numplanes, const mplan
 
 // LadyHavoc: this stores temporary data used within the same frame
 
+#ifndef XRS_RUST
 typedef struct r_framedata_mem_s
 {
 	struct r_framedata_mem_s *purge; // older mem block to free on next frame
@@ -3654,6 +3686,33 @@ void *R_FrameData_Alloc(size_t size)
 	return (void *)data;
 }
 
+#else
+static void *R_Main_Alloc(size_t size)
+{
+	return Mem_Alloc(r_main_mempool, size);
+}
+
+static void R_Main_Free(void *data)
+{
+	Mem_Free(data);
+}
+
+void R_FrameData_Reset(void)
+{
+	xrs_rmain_framedata_reset(&xrs_rmain_env);
+}
+
+void R_FrameData_NewFrame(void)
+{
+	xrs_rmain_framedata_newframe(&xrs_rmain_env);
+}
+
+void *R_FrameData_Alloc(size_t size)
+{
+	return xrs_rmain_framedata_alloc(&xrs_rmain_env, size);
+}
+#endif
+
 void *R_FrameData_Store(size_t size, void *data)
 {
 	void *d = R_FrameData_Alloc(size);
@@ -3662,6 +3721,7 @@ void *R_FrameData_Store(size_t size, void *data)
 	return d;
 }
 
+#ifndef XRS_RUST
 void R_FrameData_SetMark(void)
 {
 	if (!r_framedata_mem)
@@ -3675,9 +3735,21 @@ void R_FrameData_ReturnToMark(void)
 		return;
 	r_framedata_mem->current = r_framedata_mem->mark;
 }
+#else
+void R_FrameData_SetMark(void)
+{
+	xrs_rmain_framedata_setmark();
+}
+
+void R_FrameData_ReturnToMark(void)
+{
+	xrs_rmain_framedata_returntomark();
+}
+#endif
 
 //==================================================================================
 
+#ifndef XRS_RUST
 // avoid reusing the same buffer objects on consecutive frames
 #define R_BUFFERDATA_CYCLE 3
 
@@ -3978,6 +4050,23 @@ r_meshbuffer_t *R_BufferData_Store(size_t datasize, const void *data, r_bufferda
 
 	return mem->buffer;
 }
+#else
+/// frees all dynamic buffers
+void R_BufferData_Reset(void)
+{
+	xrs_rmain_bufferdata_reset(&xrs_rmain_env);
+}
+
+void R_BufferData_NewFrame(void)
+{
+	xrs_rmain_bufferdata_newframe(&xrs_rmain_env);
+}
+
+r_meshbuffer_t *R_BufferData_Store(size_t datasize, const void *data, r_bufferdata_type_t type, int *returnbufferoffset)
+{
+	return xrs_rmain_bufferdata_store(&xrs_rmain_env, datasize, data, type, returnbufferoffset);
+}
+#endif
 
 //==================================================================================
 
@@ -3994,6 +4083,9 @@ void R_AnimCache_Free(void)
 
 void R_AnimCache_ClearCache(void)
 {
+#ifdef XRS_RUST
+	xrs_rmain_animcache_clear(&xrs_rmain_env);
+#else
 	int i;
 	entity_render_t *ent;
 
@@ -4017,6 +4109,7 @@ void R_AnimCache_ClearCache(void)
 		ent->animcache_skeletaltransform3x4offset = 0;
 		ent->animcache_skeletaltransform3x4size = 0;
 	}
+#endif
 }
 
 #ifndef XRS_RUST
@@ -4117,6 +4210,9 @@ static r_meshbuffer_t *R_StoreUniformData(size_t size, const void *data, int *re
 
 void R_AnimCache_CacheVisibleEntities(void)
 {
+#ifdef XRS_RUST
+	xrs_rmain_animcache_visible(&xrs_rmain_env);
+#else
 	int i;
 
 	// TODO: thread this
@@ -4125,6 +4221,7 @@ void R_AnimCache_CacheVisibleEntities(void)
 	for (i = 0;i < r_refdef.scene.numentities;i++)
 		if (r_refdef.viewcache.entityvisible[i])
 			R_AnimCache_GetEntity(r_refdef.scene.entities[i], true, true);
+#endif
 }
 
 //==================================================================================
@@ -4723,6 +4820,7 @@ void R_SetupView(qbool allowwaterclippingplane, int viewfbo, rtexture_t *viewdep
 	R_SetViewport(&r_refdef.view.viewport);
 }
 
+#ifndef XRS_RUST
 void R_EntityMatrix(const matrix4x4_t *matrix)
 {
 	if (gl_modelmatrixchanged || memcmp(matrix, &gl_modelmatrix, sizeof(matrix4x4_t)))
@@ -4744,6 +4842,13 @@ void R_EntityMatrix(const matrix4x4_t *matrix)
 		}
 	}
 }
+#else
+void R_EntityMatrix(const matrix4x4_t *matrix)
+{
+	if (gl_modelmatrixchanged || memcmp(matrix, &gl_modelmatrix, sizeof(matrix4x4_t)))
+		xrs_rmain_entitymatrix(&xrs_rmain_env, matrix);
+}
+#endif
 
 void R_ResetViewRendering2D_Common(int viewfbo, rtexture_t *viewdepthtexture, rtexture_t *viewcolortexture, int viewx, int viewy, int viewwidth, int viewheight, float x2, float y2)
 {
@@ -7865,6 +7970,9 @@ float RSurf_FogVertex(const float *v)
 
 void RSurf_UploadBuffersForBatch(void)
 {
+#ifdef XRS_RUST
+	xrs_rmain_uploadbuffers(&xrs_rmain_env);
+#else
 	// upload buffer data for generated vertex data (dynamicvertex case) or index data (copytriangles case) and models that lack it to begin with (e.g. DrawQ_FlushUI)
 	// note that if rsurface.batchvertex3f_vertexbuffer is NULL, dynamicvertex is forced as we don't account for the proper base vertex here.
 	if (rsurface.batchvertex3f && !rsurface.batchvertex3f_vertexbuffer)
@@ -7901,6 +8009,7 @@ void RSurf_UploadBuffersForBatch(void)
 	R_Mesh_TexCoordPointer(5, 2, GL_FLOAT, sizeof(float[2]), NULL, NULL, 0);
 	R_Mesh_TexCoordPointer(6, 4, GL_UNSIGNED_BYTE | 0x80000000, sizeof(unsigned char[4]), rsurface.batchskeletalindex4ub, rsurface.batchskeletalindex4ub_vertexbuffer, rsurface.batchskeletalindex4ub_bufferoffset);
 	R_Mesh_TexCoordPointer(7, 4, GL_UNSIGNED_BYTE, sizeof(unsigned char[4]), rsurface.batchskeletalweight4ub, rsurface.batchskeletalweight4ub_vertexbuffer, rsurface.batchskeletalweight4ub_bufferoffset);
+#endif
 }
 
 #ifndef XRS_RUST
@@ -9009,6 +9118,9 @@ void RSurf_PrepareVerticesForBatch(int batchneed, int texturenumsurfaces, const 
 
 void RSurf_DrawBatch(void)
 {
+#ifdef XRS_RUST
+	xrs_rmain_drawbatch(&xrs_rmain_env);
+#else
 	// sometimes a zero triangle surface (usually a degenerate patch) makes it
 	// through the pipeline, killing it earlier in the pipeline would have
 	// per-surface overhead rather than per-batch overhead, so it's best to
@@ -9064,6 +9176,7 @@ void RSurf_DrawBatch(void)
 		// there is only one consecutive run of index data (may have been combined)
 		R_Mesh_Draw(rsurface.batchfirstvertex, rsurface.batchnumvertices, rsurface.batchfirsttriangle, rsurface.batchnumtriangles, rsurface.batchelement3i, rsurface.batchelement3i_indexbuffer, rsurface.batchelement3i_bufferoffset, rsurface.batchelement3s, rsurface.batchelement3s_indexbuffer, rsurface.batchelement3s_bufferoffset);
 	}
+#endif
 }
 
 #ifndef XRS_RUST
@@ -9126,9 +9239,12 @@ void RSurf_SetupDepthAndCulling(bool ui)
 
 static void R_DrawTextureSurfaceList_Sky(int texturenumsurfaces, const msurface_t **texturesurfacelist)
 {
+#ifndef XRS_RUST
 	int j;
 	const float *v;
-	float p[3], mins[3], maxs[3];
+	float p[3];
+#endif
+	float mins[3], maxs[3];
 	int scissor[4];
 	// transparent sky would be ridiculous
 	if (rsurface.texture->currentmaterialflags & MATERIALFLAGMASK_DEPTHSORTED)
@@ -9142,6 +9258,9 @@ static void R_DrawTextureSurfaceList_Sky(int texturenumsurfaces, const msurface_
 	if (r_sky_scissor.integer)
 	{
 		RSurf_PrepareVerticesForBatch(BATCHNEED_ARRAY_VERTEX | BATCHNEED_NOGAPS, texturenumsurfaces, texturesurfacelist);
+#ifdef XRS_RUST
+		if (xrs_rmain_bounds(&rsurface.matrix, rsurface.batchvertex3f + 3 * rsurface.batchfirstvertex, rsurface.batchnumvertices, mins, maxs))
+#else
 		for (j = 0, v = rsurface.batchvertex3f + 3 * rsurface.batchfirstvertex; j < rsurface.batchnumvertices; j++, v += 3)
 		{
 			Matrix4x4_Transform(&rsurface.matrix, v, p);
@@ -9160,6 +9279,7 @@ static void R_DrawTextureSurfaceList_Sky(int texturenumsurfaces, const msurface_
 				VectorCopy(p, maxs);
 			}
 		}
+#endif
 		if (!R_ScissorForBBox(mins, maxs, scissor))
 		{
 			if (skyscissor[2])
@@ -9397,8 +9517,24 @@ static void R_DrawModelTextureSurfaceList(int texturenumsurfaces, const msurface
 }
 #endif
 
+#ifdef XRS_RUST
+/// what rmain/transparent.rs needs besides xrs_material_env
+typedef struct xrs_transparent_s
+{
+	void (*colormask)(int r, int g, int b, int a);
+	void (*color)(float cr, float cg, float cb, float ca);
+	const int *viewcolormask;
+}
+xrs_transparent_t;
+extern void xrs_rmain_transparent(const xrs_material_env_t *env, const xrs_transparent_t *t, const entity_render_t *ent, int numsurfaces, const int *surfacelist);
+_Static_assert(MESHQUEUE_TRANSPARENT_BATCHSIZE == 256 && MATERIALFLAG_TRANSDEPTH == 0x1000000, "numbers crates/xrs/src/rmain relies on");
+#endif
 static void R_DrawSurface_TransparentCallback(const entity_render_t *ent, const rtlight_t *rtlight, int numsurfaces, int *surfacelist)
 {
+#ifdef XRS_RUST
+	const xrs_transparent_t t = {GL_ColorMask, GL_Color, r_refdef.view.colormask};
+	xrs_rmain_transparent(&xrs_material_env, &t, ent, numsurfaces, surfacelist);
+#else
 	int i, j;
 	int texturenumsurfaces, endsurface;
 	texture_t *texture;
@@ -9477,6 +9613,7 @@ static void R_DrawSurface_TransparentCallback(const entity_render_t *ent, const 
 		R_DrawModelTextureSurfaceList(texturenumsurfaces, texturesurfacelist, false, false, false);
 	}
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
+#endif
 }
 
 #ifndef XRS_RUST
@@ -10320,6 +10457,9 @@ static void R_DrawModelDecals_Entity(entity_render_t *ent)
 
 static void R_DrawModelDecals(void)
 {
+#ifdef XRS_RUST
+	xrs_rmain_decals(&xrs_rmain_env);
+#else
 	int i, numdecals;
 
 	// fade faster when there are too many decals
@@ -10352,6 +10492,7 @@ static void R_DrawModelDecals(void)
 		if (r_refdef.scene.entities[i]->decalsystem.numdecals)
 			R_DrawModelDecals_Entity(r_refdef.scene.entities[i]);
 	}
+#endif
 }
 
 static void R_DrawDebugModel(void)
@@ -10880,6 +11021,63 @@ void R_DebugLine(vec3_t start, vec3_t end)
 
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: what crates/xrs/src/rmain uses
+const xrs_rmain_env_t xrs_rmain_env =
+{
+	&xrs_material_env,
+	&rsurface,
+	r_refdef.stats,
+	// the scene
+	&r_refdef.scene.entities,
+	&r_refdef.scene.numentities,
+	&r_refdef.viewcache.entityvisible,
+	&r_refdef.scene.worldentity,
+	// matrices
+	&gl_modelmatrixchanged,
+	&gl_modelmatrix,
+	&gl_viewmatrix,
+	&gl_projectionmatrix,
+	&gl_modelviewmatrix,
+	&gl_modelviewprojectionmatrix,
+	gl_modelview16f,
+	gl_modelviewprojection16f,
+	// memory and buffers
+	R_Main_Alloc,
+	R_Main_Free,
+	Cvar_SetValueQuick,
+	Sys_Error,
+	&r_framedatasize,
+	r_buffermegs,
+	&r_bufferdata_persistent.integer,
+	&vid.support.arb_buffer_storage,
+	&r_uniformbufferalignment,
+	R_Mesh_CreateMeshBuffer,
+	R_Mesh_CreateStreamBuffer,
+	R_Mesh_UpdateMeshBuffer,
+	R_Mesh_DestroyMeshBuffer,
+	&qglFenceSync,
+	&qglClientWaitSync,
+	&qglDeleteSync,
+	// drawing
+	&xrs_gl_state,
+	&gl_paranoid.integer,
+	R_Mesh_VertexPointer,
+	R_Mesh_Draw,
+	// entities
+	R_AnimCache_GetEntity,
+	R_DrawModelDecals_FadeEntity,
+	R_DecalSystem_ApplySplatEntitiesQueue,
+	R_DrawModelDecals_Entity,
+	&r_decalsystem_numqueued,
+	&r_showsurfaces.integer,
+	&r_drawdecals.integer,
+	// textures
+	&r_skinframe,
+	Mem_ExpandableArray_AllocRecord,
+	R_SkinFrame_PurgeSkinFrame,
+};
+#endif
 
 void R_DrawCustomSurface(skinframe_t *skinframe, const matrix4x4_t *texmatrix, int materialflags, int firstvertex, int numvertices, int firsttriangle, int numtriangles, qbool writedepth, qbool prepass, qbool ui)
 {
