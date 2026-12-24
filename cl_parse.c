@@ -31,6 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_video.h"
 #include "float.h"
 
+#ifndef XRS_RUST
 const char *svc_strings[128] =
 {
 	"svc_bad",
@@ -162,6 +163,7 @@ const char *qw_svc_strings[128] =
 	"qw_svc_serverinfo",			// 52		// serverinfo
 	"qw_svc_updatepl",				// 53		// [byte] [byte]
 };
+#endif
 
 //=============================================================================
 
@@ -193,11 +195,82 @@ cvar_t cl_nettimesyncboundmode = {CF_CLIENT | CF_ARCHIVE, "cl_nettimesyncboundmo
 cvar_t cl_nettimesyncboundtolerance = {CF_CLIENT | CF_ARCHIVE, "cl_nettimesyncboundtolerance", "0.25", "how much error is tolerated by bounding check, as a fraction of frametime, 0.25 = up to 25% margin of error tolerated, 1 = use only new time, 0 = use only old time (same effect as setting cl_nettimesyncfactor to 1) (only affects bound modes 2 and 3)"};
 cvar_t cl_iplog_name = {CF_CLIENT | CF_ARCHIVE, "cl_iplog_name", "darkplaces_iplog.txt", "name of iplog file containing player addresses for iplog_list command and automatic ip logging when parsing status command"};
 
+#ifndef XRS_RUST
 static qbool QW_CL_CheckOrDownloadFile(const char *filename);
+#endif
 static void QW_CL_RequestNextDownload(void);
 static void QW_CL_NextUpload_f(cmd_state_t *cmd);
 //static qbool QW_CL_IsUploading(void);
 static void QW_CL_StopUpload_f(cmd_state_t *cmd);
+
+#ifdef XRS_RUST
+// xonotic-rs: parsing the messages is in crates/xrs/src/clparse/. Loading models and sounds, sending the player's
+// settings and the IP log stay here; the Rust calls them through the xrs_clcb_* functions.
+extern cvar_t cl_shownet, cl_lerpexcess;
+// Env in clparse/env.rs
+typedef struct xrs_clenv_s
+{
+	client_state_t *cl;
+	sizebuf_t *message;
+	char *text;
+	const double *realtime;
+	const entity_state_t *defaultstate;
+	const unsigned char (*palette)[3];
+	int *parsingerror;
+	const qbool *vid_activewindow;
+	const gamemode_t *gamemode;
+	protocolversion_t *protocol;
+	const int *signon;
+	netconn_t *const *netcon;
+	unsigned int *servermovesequence;
+	const int *demonum, *forcetrack;
+	const qbool *demoplayback, *demorecording, *timedemo;
+	cl_downloadack_t *acks;
+	char *download; // cls.qw_downloadname and what follows it
+	unsigned char **csprogsdata;
+	fs_offset_t *csprogsdatasize;
+	const cvar_t *cl_shownet, *cl_lerpexcess, *cl_nettimesyncfactor;
+	cvar_t *cl_nettimesyncboundmode;
+	const cvar_t *cl_nettimesyncboundtolerance, *cl_sound_ric_gunshot, *csqc_progname, *developer_extra, *snd_cdautopause, *snd_initialized, *bgmvolume;
+	int rand_max;
+} xrs_clenv_t;
+int parsingerror = false;
+static const xrs_clenv_t xrs_clenv =
+{
+	&cl, &cl_message, cl_readstring, &host.realtime, &defaultstate, (const unsigned char (*)[3])palette_rgb, &parsingerror, &vid_activewindow, &gamemode,
+	&cls.protocol, &cls.signon, &cls.netcon, &cls.servermovesequence, &cls.demonum, &cls.forcetrack, &cls.demoplayback, &cls.demorecording, &cls.timedemo,
+	cls.dp_downloadack, cls.qw_downloadname, &cls.caughtcsprogsdata, &cls.caughtcsprogsdatasize,
+	&cl_shownet, &cl_lerpexcess, &cl_nettimesyncfactor, &cl_nettimesyncboundmode, &cl_nettimesyncboundtolerance, &cl_sound_ric_gunshot, &csqc_progname, &developer_extra, &snd_cdautopause, &snd_initialized, &bgmvolume,
+	RAND_MAX
+};
+// (the layouts of cl, entities, scores and cvars are checked in the generated crates/xrs/src/sys.rs)
+#define XRS_DL(field) (offsetof(client_static_t, field) - offsetof(client_static_t, qw_downloadname))
+_Static_assert(sizeof(void *) != 8 || (XRS_DL(qw_downloadmemory) == 128 && XRS_DL(qw_downloadmemorycursize) == 136 && XRS_DL(qw_downloadmemorymaxsize) == 140 && XRS_DL(qw_downloadnumber) == 144 && XRS_DL(qw_downloadpercent) == 148 && XRS_DL(qw_downloadtype) == 152 && XRS_DL(qw_downloadspeedtime) == 160 && XRS_DL(qw_downloadspeedcount) == 168 && XRS_DL(qw_downloadspeedrate) == 172 && XRS_DL(qw_download_deflate) == 176), "client_static_t's download (xrs clparse/env.rs)");
+#undef XRS_DL
+_Static_assert(sizeof(cl_downloadack_t) == 8 && CL_MAX_DOWNLOADACKS == 4 && sizeof(qw_downloadtype_t) == 4 && dl_single == 1 && dl_skin == 2 && dl_model == 3 && dl_sound == 4, "downloads (xrs clparse)");
+_Static_assert(sizeof(gamemode_t) == 4 && sizeof(protocolversion_t) == 4 && PROTOCOL_UNKNOWN == 0 && PROTOCOL_DARKPLACES8 == 1 && PROTOCOL_DARKPLACES7 == 2 && PROTOCOL_DARKPLACES5 == 4 && PROTOCOL_DARKPLACES4 == 5 && PROTOCOL_DARKPLACES3 == 6 && PROTOCOL_DARKPLACES2 == 7 && PROTOCOL_DARKPLACES1 == 8 && PROTOCOL_QUAKEDP == 9 && PROTOCOL_NEHAHRAMOVIE == 10 && PROTOCOL_QUAKE == 11 && PROTOCOL_QUAKEWORLD == 12 && PROTOCOL_NEHAHRABJP == 13 && PROTOCOL_NEHAHRABJP2 == 14 && PROTOCOL_NEHAHRABJP3 == 15, "protocols (xrs clparse/env.rs)");
+_Static_assert(SIGNONS == 4 && MAX_QPATH == 128 && MAX_INPUTLINE == 16384 && MAX_EDICTS == 32768 && MAX_MODELS == 8192 && MAX_SOUNDS == 4096 && MAX_CL_STATS == 256 && MAX_SCOREBOARD == 255 && clc_stringcmd == 4 && qw_clc_stringcmd == 4 && GAME_COOP == 0 && GAME_DEATHMATCH == 1 && DEFAULT_VIEWHEIGHT == 22 && CHANNELFLAG_NONE == 0 && LIGHTFLAG_NORMALMODE + LIGHTFLAG_REALTIMEMODE == 3, "limits (xrs clparse)");
+_Static_assert(STAT_HEALTH == 0 && STAT_WEAPON == 2 && STAT_AMMO == 3 && STAT_ARMOR == 4 && STAT_WEAPONFRAME == 5 && STAT_SHELLS == 6 && STAT_NAILS == 7 && STAT_ROCKETS == 8 && STAT_CELLS == 9 && STAT_ACTIVEWEAPON == 10 && STAT_SECRETS == 13 && STAT_MONSTERS == 14 && STAT_ITEMS == 15 && STAT_VIEWHEIGHT == 16 && STAT_VIEWZOOM == 21, "stats (xrs clparse/clientdata.rs)");
+_Static_assert(EFFECT_TE_GUNSHOT == 1 && EFFECT_TE_GUNSHOTQUAD == 2 && EFFECT_TE_SPIKE == 3 && EFFECT_TE_SPIKEQUAD == 4 && EFFECT_TE_SUPERSPIKE == 5 && EFFECT_TE_SUPERSPIKEQUAD == 6 && EFFECT_TE_WIZSPIKE == 7 && EFFECT_TE_KNIGHTSPIKE == 8 && EFFECT_TE_EXPLOSION == 9 && EFFECT_TE_EXPLOSIONQUAD == 10 && EFFECT_TE_TAREXPLOSION == 11 && EFFECT_TE_TELEPORT == 12 && EFFECT_TE_LAVASPLASH == 13 && EFFECT_TE_SMALLFLASH == 14 && EFFECT_TE_FLAMEJET == 15 && EFFECT_TE_BLOOD == 17 && EFFECT_TE_SPARK == 18 && EFFECT_TE_PLASMABURN == 19 && EFFECT_TE_TEI_G3 == 20 && EFFECT_TE_TEI_SMOKE == 21 && EFFECT_TE_TEI_BIGEXPLOSION == 22 && EFFECT_TE_TEI_PLASMAHIT == 23, "effects (xrs clparse/tempent.rs)");
+void xrs_cl_parse_message(const xrs_clenv_t *env);
+void xrs_cl_parse_serverinfo(const xrs_clenv_t *env, int *nummodels, int *numsounds);
+void xrs_cl_stop_download(const xrs_clenv_t *env, int size, int crc, qbool only_dlcache);
+void xrs_cl_qw_request_next(const xrs_clenv_t *env);
+void xrs_cl_new_beam(const xrs_clenv_t *env, int ent, const float *start, const float *end, model_t *m, int lightning);
+
+void *xrs_clcb_alloc(qbool level, size_t size);
+void xrs_clcb_free(void *p);
+unsigned char *xrs_clcb_inflate(const unsigned char *data, size_t size, size_t *inflated_size);
+void xrs_clcb_begin_downloads(qbool aborteddownload);
+void xrs_clcb_signon_stage(int signon_stage);
+void xrs_clcb_signon_reply(int signon_stage);
+void xrs_clcb_serverinfo(void);
+void xrs_clcb_qw_models_checked(void);
+void xrs_clcb_qw_sounds_checked(void);
+void xrs_clcb_iplog_add(const char *address, const char *name);
+void xrs_clcb_world_physics(void);
+void xrs_clcb_sellscreen(void);
+#endif
 
 static inline void CL_SetSignonStage_WithMsg(int signon_stage)
 {
@@ -211,6 +284,7 @@ static inline void CL_SetSignonStage_WithMsg(int signon_stage)
 CL_ParseStartSoundPacket
 ==================
 */
+#ifndef XRS_RUST
 static void CL_ParseStartSoundPacket(int largesoundindex)
 {
 	vec3_t  pos;
@@ -300,6 +374,7 @@ static void CL_ParseStartSoundPacket(int largesoundindex)
 	if( !CL_VM_Event_Sound(sound_num, nvolume / 255.0f, channel, attenuation, ent, pos, fflags, speed) )
 		S_StartSound_StartPosition_Flags (ent, channel, cl.sound_precache[sound_num], pos, nvolume/255.0f, attenuation, 0, fflags, speed);
 }
+#endif
 
 /*
 ==================
@@ -537,6 +612,7 @@ static void CL_SetupWorldModel(void)
 	}
 }
 
+#ifndef XRS_RUST
 static qbool QW_CL_CheckOrDownloadFile(const char *filename)
 {
 	qfile_t *file;
@@ -580,7 +656,104 @@ static qbool QW_CL_CheckOrDownloadFile(const char *filename)
 
 	return false;
 }
+#endif
 
+// all models are there, or can't be had: loads them
+static void QW_CL_ModelsChecked(void)
+{
+	int i;
+	char vabuf[1024];
+
+	cls.qw_downloadtype = dl_none;
+
+	// touch all of the precached models that are still loaded so we can free
+	// anything that isn't needed
+	if (!sv.active)
+		Mod_ClearUsed();
+	for (i = 1;i < MAX_MODELS && cl.model_name[i][0];i++)
+		Mod_FindName(cl.model_name[i], cl.model_name[i][0] == '*' ? cl.model_name[1] : NULL);
+	// precache any models used by the client (this also marks them used)
+	cl.model_bolt = Mod_ForName("progs/bolt.mdl", false, false, NULL);
+	cl.model_bolt2 = Mod_ForName("progs/bolt2.mdl", false, false, NULL);
+	cl.model_bolt3 = Mod_ForName("progs/bolt3.mdl", false, false, NULL);
+	cl.model_beam = Mod_ForName("progs/beam.mdl", false, false, NULL);
+
+	// we purge the models and sounds later in CL_SignonReply
+	//Mod_PurgeUnused();
+
+	// now we try to load everything that is new
+
+	// world model
+	cl.model_precache[1] = Mod_ForName(cl.model_name[1], false, false, NULL);
+	if (cl.model_precache[1]->Draw == NULL)
+		Con_Printf("Map %s could not be found or downloaded\n", cl.model_name[1]);
+
+	// normal models
+	for (i = 2;i < MAX_MODELS && cl.model_name[i][0];i++)
+		if ((cl.model_precache[i] = Mod_ForName(cl.model_name[i], false, false, cl.model_name[i][0] == '*' ? cl.model_name[1] : NULL))->Draw == NULL)
+			Con_Printf("Model %s could not be found or downloaded\n", cl.model_name[i]);
+
+	// check memory integrity
+	Mem_CheckSentinelsGlobal();
+
+	// now that we have a world model, set up the world entity, renderer
+	// modules and csqc
+	CL_SetupWorldModel();
+
+	// add pmodel/emodel CRCs to userinfo
+	CL_SetInfo("pmodel", va(vabuf, sizeof(vabuf), "%i", FS_CRCFile("progs/player.mdl", NULL)), true, true, true, true);
+	CL_SetInfo("emodel", va(vabuf, sizeof(vabuf), "%i", FS_CRCFile("progs/eyes.mdl", NULL)), true, true, true, true);
+
+	// done checking sounds and models, send a prespawn command now
+	MSG_WriteByte(&cls.netcon->message, qw_clc_stringcmd);
+	MSG_WriteString(&cls.netcon->message, va(vabuf, sizeof(vabuf), "prespawn %i 0 %i", cl.qw_servercount, cl.model_precache[1]->brush.qw_md4sum2));
+
+	if (cls.qw_downloadmemory)
+	{
+		Mem_Free(cls.qw_downloadmemory);
+		cls.qw_downloadmemory = NULL;
+	}
+
+	// done loading
+	cl.loadfinished = true;
+}
+
+// all sounds are there, or can't be had: loads them
+static void QW_CL_SoundsChecked(void)
+{
+	int i;
+	char vabuf[1024];
+
+	cls.qw_downloadtype = dl_none;
+
+	// clear sound usage flags for purging of unused sounds
+	S_ClearUsed();
+
+	// precache any sounds used by the client
+	cl.sfx_wizhit = S_PrecacheSound(cl_sound_wizardhit.string, false, true);
+	cl.sfx_knighthit = S_PrecacheSound(cl_sound_hknighthit.string, false, true);
+	cl.sfx_tink1 = S_PrecacheSound(cl_sound_tink1.string, false, true);
+	cl.sfx_ric1 = S_PrecacheSound(cl_sound_ric1.string, false, true);
+	cl.sfx_ric2 = S_PrecacheSound(cl_sound_ric2.string, false, true);
+	cl.sfx_ric3 = S_PrecacheSound(cl_sound_ric3.string, false, true);
+	cl.sfx_r_exp3 = S_PrecacheSound(cl_sound_r_exp3.string, false, true);
+
+	// sounds used by the game
+	for (i = 1;i < MAX_SOUNDS && cl.sound_name[i][0];i++)
+		cl.sound_precache[i] = S_PrecacheSound(cl.sound_name[i], true, true);
+
+	// we purge the models and sounds later in CL_SignonReply
+	//S_PurgeUnused();
+
+	// check memory integrity
+	Mem_CheckSentinelsGlobal();
+
+	// done with sound downloads, next we check models
+	MSG_WriteByte(&cls.netcon->message, qw_clc_stringcmd);
+	MSG_WriteString(&cls.netcon->message, va(vabuf, sizeof(vabuf), "modellist %i %i", cl.qw_servercount, 0));
+}
+
+#ifndef XRS_RUST
 static void QW_CL_ProcessUserInfo(int slot);
 static void QW_CL_RequestNextDownload(void)
 {
@@ -652,58 +825,7 @@ static void QW_CL_RequestNextDownload(void)
 				return;
 		}
 
-		cls.qw_downloadtype = dl_none;
-
-		// touch all of the precached models that are still loaded so we can free
-		// anything that isn't needed
-		if (!sv.active)
-			Mod_ClearUsed();
-		for (i = 1;i < MAX_MODELS && cl.model_name[i][0];i++)
-			Mod_FindName(cl.model_name[i], cl.model_name[i][0] == '*' ? cl.model_name[1] : NULL);
-		// precache any models used by the client (this also marks them used)
-		cl.model_bolt = Mod_ForName("progs/bolt.mdl", false, false, NULL);
-		cl.model_bolt2 = Mod_ForName("progs/bolt2.mdl", false, false, NULL);
-		cl.model_bolt3 = Mod_ForName("progs/bolt3.mdl", false, false, NULL);
-		cl.model_beam = Mod_ForName("progs/beam.mdl", false, false, NULL);
-
-		// we purge the models and sounds later in CL_SignonReply
-		//Mod_PurgeUnused();
-
-		// now we try to load everything that is new
-
-		// world model
-		cl.model_precache[1] = Mod_ForName(cl.model_name[1], false, false, NULL);
-		if (cl.model_precache[1]->Draw == NULL)
-			Con_Printf("Map %s could not be found or downloaded\n", cl.model_name[1]);
-
-		// normal models
-		for (i = 2;i < MAX_MODELS && cl.model_name[i][0];i++)
-			if ((cl.model_precache[i] = Mod_ForName(cl.model_name[i], false, false, cl.model_name[i][0] == '*' ? cl.model_name[1] : NULL))->Draw == NULL)
-				Con_Printf("Model %s could not be found or downloaded\n", cl.model_name[i]);
-
-		// check memory integrity
-		Mem_CheckSentinelsGlobal();
-
-		// now that we have a world model, set up the world entity, renderer
-		// modules and csqc
-		CL_SetupWorldModel();
-
-		// add pmodel/emodel CRCs to userinfo
-		CL_SetInfo("pmodel", va(vabuf, sizeof(vabuf), "%i", FS_CRCFile("progs/player.mdl", NULL)), true, true, true, true);
-		CL_SetInfo("emodel", va(vabuf, sizeof(vabuf), "%i", FS_CRCFile("progs/eyes.mdl", NULL)), true, true, true, true);
-
-		// done checking sounds and models, send a prespawn command now
-		MSG_WriteByte(&cls.netcon->message, qw_clc_stringcmd);
-		MSG_WriteString(&cls.netcon->message, va(vabuf, sizeof(vabuf), "prespawn %i 0 %i", cl.qw_servercount, cl.model_precache[1]->brush.qw_md4sum2));
-
-		if (cls.qw_downloadmemory)
-		{
-			Mem_Free(cls.qw_downloadmemory);
-			cls.qw_downloadmemory = NULL;
-		}
-
-		// done loading
-		cl.loadfinished = true;
+		QW_CL_ModelsChecked();
 		break;
 	case dl_sound:
 		if (cls.qw_downloadnumber == 0)
@@ -719,40 +841,31 @@ static void QW_CL_RequestNextDownload(void)
 				return;
 		}
 
-		cls.qw_downloadtype = dl_none;
-
-		// clear sound usage flags for purging of unused sounds
-		S_ClearUsed();
-
-		// precache any sounds used by the client
-		cl.sfx_wizhit = S_PrecacheSound(cl_sound_wizardhit.string, false, true);
-		cl.sfx_knighthit = S_PrecacheSound(cl_sound_hknighthit.string, false, true);
-		cl.sfx_tink1 = S_PrecacheSound(cl_sound_tink1.string, false, true);
-		cl.sfx_ric1 = S_PrecacheSound(cl_sound_ric1.string, false, true);
-		cl.sfx_ric2 = S_PrecacheSound(cl_sound_ric2.string, false, true);
-		cl.sfx_ric3 = S_PrecacheSound(cl_sound_ric3.string, false, true);
-		cl.sfx_r_exp3 = S_PrecacheSound(cl_sound_r_exp3.string, false, true);
-
-		// sounds used by the game
-		for (i = 1;i < MAX_SOUNDS && cl.sound_name[i][0];i++)
-			cl.sound_precache[i] = S_PrecacheSound(cl.sound_name[i], true, true);
-
-		// we purge the models and sounds later in CL_SignonReply
-		//S_PurgeUnused();
-
-		// check memory integrity
-		Mem_CheckSentinelsGlobal();
-
-		// done with sound downloads, next we check models
-		MSG_WriteByte(&cls.netcon->message, qw_clc_stringcmd);
-		MSG_WriteString(&cls.netcon->message, va(vabuf, sizeof(vabuf), "modellist %i %i", cl.qw_servercount, 0));
+		QW_CL_SoundsChecked();
 		break;
 	case dl_none:
 	default:
 		Con_Printf("Unknown download type.\n");
 	}
 }
+#else
+static void QW_CL_RequestNextDownload(void)
+{
+	xrs_cl_qw_request_next(&xrs_clenv);
+}
 
+void xrs_clcb_qw_models_checked(void)
+{
+	QW_CL_ModelsChecked();
+}
+
+void xrs_clcb_qw_sounds_checked(void)
+{
+	QW_CL_SoundsChecked();
+}
+#endif
+
+#ifndef XRS_RUST
 static void QW_CL_ParseDownload(void)
 {
 	int size = (signed short)MSG_ReadShort(&cl_message);
@@ -890,6 +1003,7 @@ static void QW_CL_ParseSoundList(void)
 	cls.qw_downloadtype = dl_sound;
 	QW_CL_RequestNextDownload();
 }
+#endif
 
 static void QW_CL_Skins_f(cmd_state_t *cmd)
 {
@@ -974,6 +1088,7 @@ void QW_CL_StopUpload_f(cmd_state_t *cmd)
 	cls.qw_uploadpos = 0;
 }
 
+#ifndef XRS_RUST
 static void QW_CL_ProcessUserInfo(int slot)
 {
 	int topcolor, bottomcolor;
@@ -1079,6 +1194,7 @@ static void CL_UpdateItemsAndWeapon(void)
 		cl.weapontime = cl.time;
 	cl.activeweapon = cl.stats[STAT_ACTIVEWEAPON];
 }
+#endif
 
 #define LOADPROGRESSWEIGHT_SOUND            1.0
 #define LOADPROGRESSWEIGHT_MODEL            4.0
@@ -1381,6 +1497,7 @@ static void CL_BeginDownloads_f(cmd_state_t *cmd)
 		CL_BeginDownloads(false);
 }
 
+#ifndef XRS_RUST
 static void CL_StopDownload(int size, int crc)
 {
 	if (cls.qw_downloadmemory && cls.qw_downloadmemorycursize == size && CRC_Block(cls.qw_downloadmemory, cls.qw_downloadmemorycursize) == crc)
@@ -1514,6 +1631,32 @@ static void CL_ParseDownload(void)
 	cls.qw_downloadpercent = bound(0, cls.qw_downloadpercent, 100);
 	cls.qw_downloadspeedcount += size;
 }
+#else
+static void CL_StopDownload(int size, int crc)
+{
+	xrs_cl_stop_download(&xrs_clenv, size, crc, IS_NEXUIZ_DERIVED(gamemode));
+}
+
+void *xrs_clcb_alloc(qbool level, size_t size)
+{
+	return Mem_Alloc(level ? cls.levelmempool : cls.permanentmempool, size);
+}
+
+void xrs_clcb_free(void *p)
+{
+	Mem_Free(p);
+}
+
+unsigned char *xrs_clcb_inflate(const unsigned char *data, size_t size, size_t *inflated_size)
+{
+	return FS_Inflate(data, size, inflated_size, tempmempool);
+}
+
+void xrs_clcb_begin_downloads(qbool aborteddownload)
+{
+	CL_BeginDownloads(aborteddownload);
+}
+#endif
 
 static void CL_DownloadBegin_f(cmd_state_t *cmd)
 {
@@ -1678,9 +1821,11 @@ CL_ParseServerInfo
 */
 static void CL_ParseServerInfo (void)
 {
+#ifndef XRS_RUST
 	const char *str;
-	int i;
 	protocolversion_t protocol;
+#endif
+	int i;
 	int nummodels, numsounds;
 	char vabuf[1024];
 
@@ -1713,6 +1858,11 @@ static void CL_ParseServerInfo (void)
 //
 	CL_ClearState ();
 
+#ifdef XRS_RUST
+	xrs_cl_parse_serverinfo(&xrs_clenv, &nummodels, &numsounds);
+	if (cls.protocol == PROTOCOL_QUAKEWORLD)
+	{
+#else
 // parse protocol version number
 	i = MSG_ReadLong(&cl_message);
 	protocol = Protocol_EnumForNumber(i);
@@ -1778,6 +1928,7 @@ static void CL_ParseServerInfo (void)
 
 		// seperate the printfs so the server message can have a color
 		Con_Printf("\n\n<===================================>\n\n\2%s\n", str);
+#endif
 
 		// check memory integrity
 		Mem_CheckSentinelsGlobal();
@@ -1811,6 +1962,7 @@ static void CL_ParseServerInfo (void)
 	}
 	else
 	{
+#ifndef XRS_RUST
 	// parse maxclients
 		cl.maxclients = MSG_ReadByte(&cl_message);
 		if (cl.maxclients < 1 || cl.maxclients > MAX_SCOREBOARD)
@@ -1862,6 +2014,7 @@ static void CL_ParseServerInfo (void)
 				Host_Error("Server sent a precache name of %i characters (max %i)", (int)strlen(str), MAX_QPATH - 1);
 			dp_strlcpy (cl.sound_name[numsounds], str, sizeof (cl.sound_name[numsounds]));
 		}
+#endif
 
 		// set the base name for level-specific things...  this gets updated again by CL_SetupWorldModel later
 		dp_strlcpy(cl.worldname, cl.model_name[1], sizeof(cl.worldname));
@@ -2104,6 +2257,7 @@ void CL_MoveLerpEntityStates(entity_t *ent)
 CL_ParseBaseline
 ==================
 */
+#ifndef XRS_RUST
 static void CL_ParseBaseline (entity_t *ent, int large)
 {
 	int i;
@@ -2980,6 +3134,12 @@ static void CL_ParsePointParticles1(void)
 	MSG_ReadVector(&cl_message, origin, cls.protocol);
 	CL_ParticleEffect(effectindex, 1, origin, origin, vec3_origin, vec3_origin, NULL, 0);
 }
+#else
+void CL_NewBeam (int ent, vec3_t start, vec3_t end, model_t *m, int lightning)
+{
+	xrs_cl_new_beam(&xrs_clenv, ent, start, end, m, lightning);
+}
+#endif
 
 typedef struct cl_iplog_item_s
 {
@@ -3142,6 +3302,7 @@ static void CL_IPLog_List_f(cmd_state_t *cmd)
 }
 
 // look for anything interesting like player IP addresses or ping reports
+#ifndef XRS_RUST
 static qbool CL_ExaminePrintString(const char *text)
 {
 	int len;
@@ -3432,12 +3593,47 @@ selectmode:
 }
 
 #define SHOWNET(x) if(cl_shownet.integer==2)Con_Printf("%3i:%s(%i)\n", cl_message.readcount-1, x, cmd);
+#else
+void xrs_clcb_signon_stage(int signon_stage)
+{
+	CL_SetSignonStage_WithMsg(signon_stage);
+}
+
+void xrs_clcb_signon_reply(int signon_stage)
+{
+	CL_SignonReply(signon_stage);
+}
+
+void xrs_clcb_serverinfo(void)
+{
+	CL_ParseServerInfo();
+}
+
+void xrs_clcb_iplog_add(const char *address, const char *name)
+{
+	CL_IPLog_Add(address, name, true, true);
+}
+
+void xrs_clcb_world_physics(void)
+{
+#ifdef USEODE
+	if (cl.mtime[0] > cl.mtime[1])
+		World_Physics_Frame(&cl.world, cl.mtime[0] - cl.mtime[1], cl.movevars_gravity);
+#endif
+}
+
+void xrs_clcb_sellscreen(void)
+{
+	Cmd_ExecuteString(cmd_local, "help", 4, src_local, true);
+}
+#endif
 
 /*
 =====================
 CL_ParseServerMessage
 =====================
 */
+#ifndef XRS_RUST
 int parsingerror = false;
 void CL_ParseServerMessage(void)
 {
@@ -4314,6 +4510,12 @@ void CL_ParseServerMessage(void)
 //		R_TimeReport("WriteDemo");
 	}
 }
+#else
+void CL_ParseServerMessage(void)
+{
+	xrs_cl_parse_message(&xrs_clenv);
+}
+#endif
 
 void CL_Parse_DumpPacket(void)
 {
