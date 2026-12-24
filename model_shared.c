@@ -28,6 +28,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "polygon.h"
 #ifdef XRS_RUST
 #include "xrs_shadow.h"
+#include "xrs_models.h"
+
+extern const xrs_models_env_t xrs_models_env;
 #endif
 
 cvar_t r_mipskins = {CF_CLIENT | CF_ARCHIVE, "r_mipskins", "0", "mipmaps model skins so they render faster in the distance and do not display noise artifacts, can cause discoloration of skins if they contain undesirable border colors"};
@@ -205,6 +208,9 @@ static q3shader_data_t* q3shader_data;
 
 static void mod_start(void)
 {
+#ifdef XRS_RUST
+	xrs_models_reload(&xrs_models_env, "Loading models", false);
+#else
 	int i, count;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
 	model_t *mod;
@@ -224,10 +230,14 @@ static void mod_start(void)
 				SCR_PopLoadingScreen(false);
 			}
 	SCR_PopLoadingScreen(false);
+#endif
 }
 
 static void mod_shutdown(void)
 {
+#ifdef XRS_RUST
+	xrs_models_unloadall(&xrs_models_env);
+#else
 	int i;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
 	model_t *mod;
@@ -235,6 +245,7 @@ static void mod_shutdown(void)
 	for (i = 0;i < nummodels;i++)
 		if ((mod = (model_t*) Mem_ExpandableArray_RecordAtIndex(&models, i)) && (mod->loaded || mod->mempool))
 			Mod_UnloadModel(mod);
+#endif
 
 	Mod_FreeQ3Shaders();
 	Mod_Skeletal_FreeBuffers();
@@ -242,6 +253,9 @@ static void mod_shutdown(void)
 
 static void mod_newmap(void)
 {
+#ifdef XRS_RUST
+	xrs_models_newmap(&xrs_models_env);
+#else
 	msurface_t *surface;
 	int i, j, k, l, surfacenum, ssize, tsize;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
@@ -285,6 +299,7 @@ static void mod_newmap(void)
 			}
 		}
 	}
+#endif
 }
 
 /*
@@ -331,6 +346,9 @@ void Mod_RenderInit(void)
 
 void Mod_UnloadModel (model_t *mod)
 {
+#ifdef XRS_RUST
+	xrs_models_unload(&xrs_models_env, mod);
+#else
 	char name[MAX_QPATH];
 	qbool used;
 	model_t *parentmodel;
@@ -371,6 +389,7 @@ void Mod_UnloadModel (model_t *mod)
 	mod->brush.parentmodel = parentmodel;
 	mod->used = used;
 	mod->loaded = false;
+#endif
 }
 
 static void R_Model_Null_Draw(entity_render_t *ent)
@@ -494,6 +513,7 @@ static void Mod_FrameGroupify(model_t *mod, const char *buf)
 	Mod_FrameGroupify_ParseGroups(buf, Mod_FrameGroupify_ParseGroups_Store, mod);
 }
 
+#ifndef XRS_RUST
 static void Mod_FindPotentialDeforms(model_t *mod)
 {
 	int i, j;
@@ -520,6 +540,7 @@ static void Mod_FindPotentialDeforms(model_t *mod)
 		}
 	}
 }
+#endif
 
 /*
 ==================
@@ -530,6 +551,10 @@ Loads a model
 */
 model_t *Mod_LoadModel(model_t *mod, qbool crash, qbool checkdisk)
 {
+#ifdef XRS_RUST
+	xrs_models_load(&xrs_models_env, mod, crash, checkdisk);
+	return mod;
+#else
 	unsigned int crc;
 	void *buf;
 	fs_offset_t filesize = 0;
@@ -684,20 +709,28 @@ model_t *Mod_LoadModel(model_t *mod, qbool crash, qbool checkdisk)
 	SCR_PopLoadingScreen(false);
 
 	return mod;
+#endif
 }
 
 void Mod_ClearUsed(void)
 {
+#ifdef XRS_RUST
+	xrs_models_clearused(&xrs_models_env);
+#else
 	int i;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
 	model_t *mod;
 	for (i = 0;i < nummodels;i++)
 		if ((mod = (model_t*) Mem_ExpandableArray_RecordAtIndex(&models, i)) && mod->name[0])
 			mod->used = false;
+#endif
 }
 
 void Mod_PurgeUnused(void)
 {
+#ifdef XRS_RUST
+	xrs_models_purgeunused(&xrs_models_env);
+#else
 	int i;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
 	model_t *mod;
@@ -709,6 +742,7 @@ void Mod_PurgeUnused(void)
 			Mem_ExpandableArray_FreeRecord(&models, mod);
 		}
 	}
+#endif
 }
 
 /*
@@ -719,6 +753,9 @@ Mod_FindName
 */
 model_t *Mod_FindName(const char *name, const char *parentname)
 {
+#ifdef XRS_RUST
+	return xrs_models_find(&xrs_models_env, name, parentname);
+#else
 	int i;
 	int nummodels;
 	model_t *mod;
@@ -751,6 +788,7 @@ model_t *Mod_FindName(const char *name, const char *parentname)
 	mod->loaded = false;
 	mod->used = true;
 	return mod;
+#endif
 }
 
 extern qbool vid_opened;
@@ -785,6 +823,9 @@ Reloads all models if they have changed
 */
 void Mod_Reload(void)
 {
+#ifdef XRS_RUST
+	xrs_models_reload(&xrs_models_env, "Reloading models", true);
+#else
 	int i, count;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
 	model_t *mod;
@@ -802,6 +843,7 @@ void Mod_Reload(void)
 			SCR_PopLoadingScreen(false);
 		}
 	SCR_PopLoadingScreen(false);
+#endif
 }
 
 unsigned char *mod_base;
@@ -816,6 +858,9 @@ Mod_Print
 */
 static void Mod_Print_f(cmd_state_t *cmd)
 {
+#ifdef XRS_RUST
+	xrs_models_print(&xrs_models_env);
+#else
 	int i;
 	int nummodels = (int)Mem_ExpandableArray_IndexRange(&models);
 	model_t *mod;
@@ -831,6 +876,7 @@ static void Mod_Print_f(cmd_state_t *cmd)
 				Con_Printf("%4iK %s\n", mod->mempool ? (int)((mod->mempool->totalsize + 1023) / 1024) : 0, mod->name);
 		}
 	}
+#endif
 }
 
 /*
@@ -1215,6 +1261,9 @@ shadowmesh_t *Mod_ShadowMesh_Alloc(mempool_t *mempool, int maxverts, int maxtria
 
 int Mod_ShadowMesh_AddVertex(shadowmesh_t *mesh, const float *vertex3f)
 {
+#ifdef XRS_RUST
+	return xrs_models_shadowmesh_addvertex(mesh, vertex3f);
+#else
 	int hashindex, vnum;
 	shadowmeshvertexhash_t *hash;
 	// this uses prime numbers intentionally
@@ -1233,10 +1282,14 @@ int Mod_ShadowMesh_AddVertex(shadowmesh_t *mesh, const float *vertex3f)
 	mesh->vertex3f[vnum * 3 + 1] = vertex3f[1];
 	mesh->vertex3f[vnum * 3 + 2] = vertex3f[2];
 	return vnum;
+#endif
 }
 
 void Mod_ShadowMesh_AddMesh(shadowmesh_t *mesh, const float *vertex3f, int numtris, const int *element3i)
 {
+#ifdef XRS_RUST
+	xrs_models_shadowmesh_addmesh(&xrs_models_env, mesh, vertex3f, numtris, element3i);
+#else
 	int i;
 
 	for (i = 0;i < numtris;i++)
@@ -1255,6 +1308,7 @@ void Mod_ShadowMesh_AddMesh(shadowmesh_t *mesh, const float *vertex3f, int numtr
 
 	// the triangle calculation can take a while, so let's do a keepalive here
 	CL_KeepaliveMessage(false);
+#endif
 }
 
 shadowmesh_t *Mod_ShadowMesh_Begin(mempool_t *mempool, int maxverts, int maxtriangles)
@@ -1332,6 +1386,9 @@ shadowmesh_t *Mod_ShadowMesh_Finish(shadowmesh_t *mesh, qbool createvbo)
 
 void Mod_ShadowMesh_CalcBBox(shadowmesh_t *mesh, vec3_t mins, vec3_t maxs, vec3_t center, float *radius)
 {
+#ifdef XRS_RUST
+	xrs_models_shadowmesh_bounds(mesh, mins, maxs, center, radius);
+#else
 	int i;
 	vec3_t nmins, nmaxs, ncenter, temp;
 	float nradius2, dist2, *v;
@@ -1367,6 +1424,7 @@ void Mod_ShadowMesh_CalcBBox(shadowmesh_t *mesh, vec3_t mins, vec3_t maxs, vec3_
 		VectorCopy(ncenter, center);
 	if (radius)
 		*radius = sqrt(nradius2);
+#endif
 }
 
 void Mod_ShadowMesh_Free(shadowmesh_t *mesh)
@@ -1392,6 +1450,9 @@ void Mod_ShadowMesh_Free(shadowmesh_t *mesh)
 
 void Mod_CreateCollisionMesh(model_t *mod)
 {
+#ifdef XRS_RUST
+	xrs_models_collisionmesh(&xrs_models_env, mod);
+#else
 	int k, numcollisionmeshtriangles;
 	qbool usesinglecollisionmesh = false;
 	const msurface_t *surface = NULL;
@@ -1429,6 +1490,7 @@ void Mod_CreateCollisionMesh(model_t *mod)
 		}
 	}
 	mod->brush.collisionmesh = Mod_ShadowMesh_Finish(mod->brush.collisionmesh, false);
+#endif
 }
 
 #if 0
@@ -2947,6 +3009,9 @@ nothing                GL_ZERO GL_ONE
 
 void Mod_LoadCustomMaterial(mempool_t *mempool, texture_t *texture, const char *name, int supercontents, int materialflags, skinframe_t *skinframe)
 {
+#ifdef XRS_RUST
+	xrs_models_loadmaterial(&xrs_models_env, mempool, texture, name, supercontents, materialflags, skinframe);
+#else
 	if (!(materialflags & (MATERIALFLAG_WALL | MATERIALFLAG_SKY)))
 		Con_DPrintf("^1Custom texture ^3\"%s\" does not have MATERIALFLAG_WALL set\n", texture->name);
 
@@ -2975,10 +3040,14 @@ void Mod_LoadCustomMaterial(mempool_t *mempool, texture_t *texture, const char *
 	texture->currentframe = texture;
 	texture->currentskinframe = skinframe;
 	texture->backgroundcurrentskinframe = NULL;
+#endif
 }
 
 void Mod_UnloadCustomMaterial(texture_t *texture, qbool purgeskins)
 {
+#ifdef XRS_RUST
+	xrs_models_unloadmaterial(&xrs_models_env, texture, purgeskins);
+#else
 	long unsigned int i, j;
 	for (i = 0; i < sizeof(texture->shaderpasses) / sizeof(texture->shaderpasses[0]); i++)
 	{
@@ -2995,6 +3064,7 @@ void Mod_UnloadCustomMaterial(texture_t *texture, qbool purgeskins)
 	texture->materialshaderpass = NULL;
 	texture->currentskinframe = NULL;
 	texture->backgroundcurrentskinframe = NULL;
+#endif
 }
 
 skinfile_t *Mod_LoadSkinFiles(void)
@@ -3146,10 +3216,14 @@ int Mod_CountSkinFiles(skinfile_t *skinfile)
 
 void Mod_SnapVertices(int numcomponents, int numvertices, float *vertices, float snap)
 {
+#ifdef XRS_RUST
+	xrs_models_snapvertices(numvertices*numcomponents, vertices, snap);
+#else
 	int i;
 	double isnap = 1.0 / snap;
 	for (i = 0;i < numvertices*numcomponents;i++)
 		vertices[i] = floor(vertices[i]*isnap)*snap;
+#endif
 }
 
 int Mod_RemoveDegenerateTriangles(int numtriangles, const int *inelement3i, int *outelement3i, const float *vertex3f)
@@ -3204,6 +3278,9 @@ void Mod_VertexRangeFromElements(int numelements, const int *elements, int *firs
 
 void Mod_SetDrawSkyAndWater(model_t* mod)
 {
+#ifdef XRS_RUST
+	xrs_models_setdrawskyandwater(&xrs_models_env, mod);
+#else
 	int j;
 	uint64_t basematerialflags = 0;
 	// by default assume there is no sky or water used in this model
@@ -3217,8 +3294,10 @@ void Mod_SetDrawSkyAndWater(model_t* mod)
 		mod->DrawSky = R_Mod_DrawSky;
 	if (basematerialflags & (MATERIALFLAG_WATERSHADER | MATERIALFLAG_REFRACTION | MATERIALFLAG_REFLECTION | MATERIALFLAG_CAMERA))
 		mod->DrawAddWaterPlanes = R_Mod_DrawAddWaterPlanes;
+#endif
 }
 
+#ifndef XRS_RUST
 typedef struct Mod_MakeSortedSurfaces_qsortsurface_s
 {
 	int surfaceindex;
@@ -3250,9 +3329,13 @@ static int Mod_MakeSortedSurfaces_qsortfunc(const void *a, const void *b)
 		return 1;
 	return 0;
 }
+#endif
 
 void Mod_MakeSortedSurfaces(model_t *mod)
 {
+#ifdef XRS_RUST
+	xrs_models_sortsurfaces(&xrs_models_env, mod);
+#else
 	// make an optimal set of texture-sorted batches to draw...
 	int j, k;
 	Mod_MakeSortedSurfaces_qsortsurface_t *info;
@@ -3277,10 +3360,14 @@ void Mod_MakeSortedSurfaces(model_t *mod)
 	for (j = 0; j < mod->num_surfaces; j++)
 		mod->modelsurfaces_sorted[j] = info[j].surfaceindex;
 	Mem_Free(info);
+#endif
 }
 
 void Mod_BuildVBOs(void)
 {
+#ifdef XRS_RUST
+	xrs_models_buildvbos(&xrs_models_env);
+#else
 	if(cls.state == ca_dedicated)
 		return;
 
@@ -3345,6 +3432,7 @@ void Mod_BuildVBOs(void)
 		loadmodel->surfmesh.data_skeletalweight4ub_vertexbuffer = loadmodel->surfmesh.data_skeletalweight4ub ? loadmodel->surfmesh.data_vertex3f_vertexbuffer : NULL;
 		Mem_Free(mem);
 	}
+#endif
 }
 
 extern cvar_t mod_obj_orientation;
@@ -3645,9 +3733,10 @@ decompiles a model to editable files
 */
 static void Mod_Decompile_f(cmd_state_t *cmd)
 {
-	int i, j, k, l, first, count;
 	model_t *mod;
 	char inname[MAX_QPATH];
+#ifndef XRS_RUST
+	int i, j, k, l, first, count;
 	char outname[MAX_QPATH];
 	char mtlname[MAX_QPATH];
 	char basename[MAX_QPATH];
@@ -3660,6 +3749,7 @@ static void Mod_Decompile_f(cmd_state_t *cmd)
 	int dpmtextsize = 0;
 	int framegroupstextsize = 0;
 	char vabuf[1024];
+#endif
 
 	if (Cmd_Argc(cmd) != 2)
 	{
@@ -3668,7 +3758,9 @@ static void Mod_Decompile_f(cmd_state_t *cmd)
 	}
 
 	dp_strlcpy(inname, Cmd_Argv(cmd, 1), sizeof(inname));
+#ifndef XRS_RUST
 	FS_StripExtension(inname, basename, sizeof(basename));
+#endif
 
 	mod = Mod_ForName(inname, false, true, inname[0] == '*' ? cl.model_name[1] : NULL);
 	if (!mod)
@@ -3676,6 +3768,9 @@ static void Mod_Decompile_f(cmd_state_t *cmd)
 		Con_Print("No such model\n");
 		return;
 	}
+#ifdef XRS_RUST
+	xrs_models_decompile(&xrs_models_env, mod, inname);
+#else
 	if (mod->brush.submodel)
 	{
 		// if we're decompiling a submodel, be sure to give it a proper name based on its parent
@@ -3772,6 +3867,7 @@ static void Mod_Decompile_f(cmd_state_t *cmd)
 		if (framegroupstextsize)
 			FS_WriteFile(va(vabuf, sizeof(vabuf), "%s_decompiled.framegroups", basename), framegroupstextbuffer, (fs_offset_t)framegroupstextsize);
 	}
+#endif
 }
 
 void Mod_AllocLightmap_Init(mod_alloclightmap_state_t *state, mempool_t *mempool, int width, int height)
@@ -4806,6 +4902,9 @@ void Mod_Mesh_Destroy(model_t *mod)
 // the mesh will be prepared for rendering later using Mod_Mesh_Finalize
 void Mod_Mesh_Reset(model_t *mod)
 {
+#ifdef XRS_RUST
+	xrs_models_mesh_reset(mod);
+#else
 	int i;
 	if (mod->surfmesh.data_vertexhash)
 	{
@@ -4820,10 +4919,14 @@ void Mod_Mesh_Reset(model_t *mod)
 	mod->surfmesh.num_triangles = 0;
 	mod->DrawSky = NULL; // will be set if a texture needs it
 	mod->DrawAddWaterPlanes = NULL; // will be set if a texture needs it
+#endif
 }
 
 texture_t *Mod_Mesh_GetTexture(model_t *mod, const char *name, int defaultdrawflags, int defaulttexflags, int defaultmaterialflags)
 {
+#ifdef XRS_RUST
+	return xrs_models_mesh_gettexture(&xrs_models_env, mod, name, defaultdrawflags, defaulttexflags, defaultmaterialflags);
+#else
 	int i;
 	texture_t *t;
 	int drawflag = defaultdrawflags & DRAWFLAG_MASK;
@@ -4872,10 +4975,14 @@ texture_t *Mod_Mesh_GetTexture(model_t *mod, const char *name, int defaultdrawfl
 		break;
 	}
 	return t;
+#endif
 }
 
 msurface_t *Mod_Mesh_AddSurface(model_t *mod, texture_t *tex, qbool batchwithprevioussurface)
 {
+#ifdef XRS_RUST
+	return xrs_models_mesh_addsurface(&xrs_models_env, mod, tex, batchwithprevioussurface);
+#else
 	msurface_t *surf;
 	// batch if possible; primarily useful for UI rendering where bounding boxes don't matter
 	if (batchwithprevioussurface && mod->num_surfaces > 0 && mod->data_surfaces[mod->num_surfaces - 1].texture == tex)
@@ -4898,6 +5005,7 @@ msurface_t *Mod_Mesh_AddSurface(model_t *mod, texture_t *tex, qbool batchwithpre
 	if (tex->basematerialflags & (MATERIALFLAG_WATERSHADER | MATERIALFLAG_REFRACTION | MATERIALFLAG_REFLECTION | MATERIALFLAG_CAMERA))
 		mod->DrawAddWaterPlanes = R_Mod_DrawAddWaterPlanes;
 	return surf;
+#endif
 }
 
 #ifdef XRS_RUST
@@ -5165,3 +5273,26 @@ void Mod_Mesh_Finalize(model_t *mod)
 		Mod_BuildTextureVectorsFromNormals(0, mod->surfmesh.num_vertices, mod->surfmesh.num_triangles, mod->surfmesh.data_vertex3f, mod->surfmesh.data_texcoordtexture2f, mod->surfmesh.data_normal3f, mod->surfmesh.data_element3i, mod->surfmesh.data_svector3f, mod->surfmesh.data_tvector3f, true);
 	Mod_Mesh_UploadDynamicBuffers(mod);
 }
+
+#ifdef XRS_RUST
+static void *xrs_models_alloc(mempool_t *pool, size_t size) { return Mem_Alloc(pool, size); }
+static void *xrs_models_realloc(mempool_t *pool, void *data, size_t size) { return Mem_Realloc(pool, data, size); }
+static void xrs_models_free(void *data) { Mem_Free(data); }
+static size_t xrs_models_memsize(void *data) { return Mem_Size(data); }
+static mempool_t *xrs_models_allocpool(const char *name) { return Mem_AllocPool(name, 0, NULL); }
+static void xrs_models_freepool(mempool_t **pool) { Mem_FreePool(pool); }
+
+void xrs_vmstr_truncated(const char *func, size_t dsize, const char *dst);
+const xrs_models_env_t xrs_models_env =
+{
+	&models, &loadmodel, loader, &tempmempool, &q3shaders_mem, &cls.state,
+	&developer_loading.integer, &developer_extra.integer, &gl_paranoid.integer, &cl_stainmaps_clearonload.integer, &mod_noshader_default_offsetmapping.value,
+	xrs_models_alloc, xrs_models_realloc, xrs_models_free, xrs_models_memsize, xrs_models_allocpool, xrs_models_freepool, R_FreeTexturePool,
+	Mem_ExpandableArray_AllocRecord, Mem_ExpandableArray_FreeRecord,
+	Con_Print, Con_Printf, Con_DPrintf, Host_Error, dpsnprintf, xrs_vmstr_truncated, SCR_PushLoadingScreen, SCR_PopLoadingScreen, CL_KeepaliveMessage,
+	FS_LoadFile, FS_WriteFile, FS_FileExtension, FS_StripExtension, CRC_Block,
+	R_Mesh_CreateMeshBuffer, R_Mesh_DestroyMeshBuffer, R_SkinFrame_MarkUsed, R_SkinFrame_PurgeSkinFrame, R_Model_Null_Draw, R_Mod_DrawSky, R_Mod_DrawAddWaterPlanes,
+	Mod_LoadQ3Shaders, Mod_FrameGroupify, Mod_CreateShaderPass, Mod_LoadTextureFromQ3Shader, Mod_ShadowMesh_Begin, Mod_ShadowMesh_Finish,
+	Mod_Decompile_OBJ, Mod_Decompile_SMD, cl.model_name[1],
+};
+#endif
