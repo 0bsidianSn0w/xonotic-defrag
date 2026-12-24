@@ -58,8 +58,7 @@ void xrs_screen_isometric(r_refdef_view_t *view, const xrs_isometric_t *iso, flo
 /// what the size of the view depends on (Size in screen/frame.rs)
 typedef struct xrs_screen_size_s
 {
-	int width, height, stereo;
-	qbool second;
+	int width, height, stereo, second;
 	float viewsize, letterbox, pixelheight, fov, viewzoom, scale_x, scale_y;
 }
 xrs_screen_size_t;
