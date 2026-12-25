@@ -1,6 +1,9 @@
 #include "quakedef.h"
 
 #include "prvm_cmds.h"
+#ifdef XRS_RUST
+#include "xrs_svvm.h"
+#endif
 #include "jpeg.h"
 
 //============================================================================
@@ -989,6 +992,7 @@ Returns a chain of entities that have origins within a spherical area
 findradius (origin, radius)
 =================
 */
+#ifndef XRS_RUST
 static void VM_SV_findradius(prvm_prog_t *prog)
 {
 	prvm_edict_t *ent, *chain;
@@ -1056,6 +1060,7 @@ static void VM_SV_findradius(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(chain);
 }
+#endif // XRS_RUST
 
 /*
 =================
@@ -1066,6 +1071,7 @@ Returns a chain of entities that are touching a box (a simpler findradius); supp
 findbox (mins, maxs)
 =================
 */
+#ifndef XRS_RUST
 static void VM_SV_findbox(prvm_prog_t *prog)
 {
 	prvm_edict_t *chain;
@@ -1100,6 +1106,7 @@ static void VM_SV_findbox(prvm_prog_t *prog)
 
 	VM_RETURN_EDICT(chain);
 }
+#endif // XRS_RUST
 
 static void VM_SV_precache_sound(prvm_prog_t *prog)
 {
@@ -1720,6 +1727,7 @@ void VM_CustomStats_Clear (void)
 	vm_customstats_last = -1;
 }
 
+#ifndef XRS_RUST
 void VM_SV_UpdateCustomStats (client_t *client, prvm_edict_t *ent, sizebuf_t *msg, int *stats)
 {
 	prvm_prog_t *prog = SVVM_prog;
@@ -1760,6 +1768,12 @@ void VM_SV_UpdateCustomStats (client_t *client, prvm_edict_t *ent, sizebuf_t *ms
 		}
 	}
 }
+#else
+void VM_SV_UpdateCustomStats (client_t *client, prvm_edict_t *ent, sizebuf_t *msg, int *stats)
+{
+	xrs_svvm_updatecustomstats(SVVM_prog, ent, stats);
+}
+#endif // XRS_RUST
 
 extern cvar_t sv_qcstats;
 
@@ -2493,6 +2507,7 @@ static int SV_GetTagIndex (prvm_prog_t *prog, prvm_edict_t *e, const char *tagna
 	return Mod_Alias_GetTagIndexForName(SV_GetModelByIndex(i), (int)PRVM_serveredictfloat(e, skin), tagname);
 }
 
+#ifndef XRS_RUST
 static int SV_GetExtendedTagInfo (prvm_prog_t *prog, prvm_edict_t *e, int tagindex, int *parentindex, const char **tagname, matrix4x4_t *tag_localmatrix)
 {
 	int r;
@@ -2615,6 +2630,12 @@ static int SV_GetTagMatrix (prvm_prog_t *prog, matrix4x4_t *out, prvm_edict_t *e
 	}
 	return 0;
 }
+#else
+void SV_GetEntityMatrix (prvm_prog_t *prog, prvm_edict_t *ent, matrix4x4_t *out, qbool viewmatrix)
+{
+	xrs_svvm_entitymatrix(prog, ent, out, viewmatrix);
+}
+#endif // XRS_RUST
 
 //float(entity ent, string tagname) gettagindex;
 
@@ -2654,6 +2675,7 @@ static void VM_SV_gettagindex(prvm_prog_t *prog)
 }
 
 //vector(entity ent, float tagindex) gettaginfo;
+#ifndef XRS_RUST
 static void VM_SV_gettaginfo(prvm_prog_t *prog)
 {
 	prvm_edict_t *e;
@@ -2710,6 +2732,7 @@ static void VM_SV_gettaginfo(prvm_prog_t *prog)
 			break;
 	}
 }
+#endif // XRS_RUST
 
 //void(entity clent) dropclient (DP_SV_DROPCLIENT)
 static void VM_SV_dropclient(prvm_prog_t *prog)
@@ -2979,16 +3002,8 @@ static void VM_SV_skel_create(prvm_prog_t *prog)
 		skeleton->relativetransforms[i] = identitymatrix;
 }
 
-#ifdef XRS_RUST
-// xonotic-rs: the bone loop of skel_build is crates/xrs/src/skelbuild.rs (shared by client and server)
-_Static_assert(sizeof(matrix4x4_t) == 64, "layout crates/xrs/src/skelbuild.rs relies on");
-_Static_assert(sizeof(frameblend_t) == 8, "layout crates/xrs/src/skelbuild.rs relies on");
-_Static_assert(offsetof(frameblend_t, subframe) == 0, "layout crates/xrs/src/skelbuild.rs relies on");
-_Static_assert(offsetof(frameblend_t, lerp) == 4, "layout crates/xrs/src/skelbuild.rs relies on");
-void xrs_skel_build(matrix4x4_t *relativetransforms, int firstbone, int lastbone, const short *poses7s, int num_poses, int num_bones, float posescale, const frameblend_t *frameblend, int numblends, float retainfrac);
-#endif
-
 // #264 float(float skel, entity ent, float modlindex, float retainfrac, float firstbone, float lastbone) skel_build = #264; // (FTE_CSQC_SKELETONOBJECTS) blend in a percentage of standard animation, 0 replaces entirely, 1 does nothing, 0.5 blends half, etc, and this only alters the bones in the specified range for which out of bounds values like 0,100000 are safe (uses .frame, .frame2, .frame3, .frame4, .lerpfrac, .lerpfrac3, .lerpfrac4, .frame1time, .frame2time, .frame3time, .frame4time), returns skel on success, 0 on failure
+#ifndef XRS_RUST
 static void VM_SV_skel_build(prvm_prog_t *prog)
 {
 	int skeletonindex = (int)PRVM_G_FLOAT(OFS_PARM0) - 1;
@@ -3000,12 +3015,10 @@ static void VM_SV_skel_build(prvm_prog_t *prog)
 	int lastbone = PRVM_G_FLOAT(OFS_PARM5) - 1;
 	model_t *model = SV_GetModelByIndex(modelindex);
 	int numblends;
-#ifndef XRS_RUST
 	int bonenum;
 	int blendindex;
 	matrix4x4_t bonematrix;
 	matrix4x4_t matrix;
-#endif
 	framegroupblend_t framegroupblend[MAX_FRAMEGROUPBLENDS];
 	frameblend_t frameblend[MAX_FRAMEBLENDS];
 	PRVM_G_FLOAT(OFS_RETURN) = 0;
@@ -3018,9 +3031,6 @@ static void VM_SV_skel_build(prvm_prog_t *prog)
 	VM_FrameBlendFromFrameGroupBlend(frameblend, framegroupblend, model, sv.time);
 	for (numblends = 0;numblends < MAX_FRAMEBLENDS && frameblend[numblends].lerp;numblends++)
 		;
-#ifdef XRS_RUST
-	xrs_skel_build(skeleton->relativetransforms, firstbone, lastbone, model->data_poses7s, model->num_poses, model->num_bones, model->num_posescale, frameblend, numblends, retainfrac);
-#else
 	for (bonenum = firstbone;bonenum <= lastbone;bonenum++)
 	{
 		memset(&bonematrix, 0, sizeof(bonematrix));
@@ -3032,9 +3042,9 @@ static void VM_SV_skel_build(prvm_prog_t *prog)
 		Matrix4x4_Normalize3(&bonematrix, &bonematrix);
 		Matrix4x4_Interpolate(&skeleton->relativetransforms[bonenum], &bonematrix, &skeleton->relativetransforms[bonenum], retainfrac);
 	}
-#endif
 	PRVM_G_FLOAT(OFS_RETURN) = skeletonindex + 1;
 }
+#endif // XRS_RUST
 
 // #265 float(float skel) skel_get_numbones = #265; // (FTE_CSQC_SKELETONOBJECTS) returns how many bones exist in the created skeleton
 static void VM_SV_skel_get_numbones(prvm_prog_t *prog)
@@ -3088,6 +3098,7 @@ static void VM_SV_skel_find_bone(prvm_prog_t *prog)
 }
 
 // #269 vector(float skel, float bonenum) skel_get_bonerel = #269; // (FTE_CSQC_SKELETONOBJECTS) get matrix of bone in skeleton relative to its parent - sets v_forward, v_right, v_up, returns origin (relative to parent bone)
+#ifndef XRS_RUST
 static void VM_SV_skel_get_bonerel(prvm_prog_t *prog)
 {
 	int skeletonindex = (int)PRVM_G_FLOAT(OFS_PARM0) - 1;
@@ -3210,6 +3221,7 @@ static void VM_SV_skel_mul_bones(prvm_prog_t *prog)
 		Matrix4x4_Concat(&skeleton->relativetransforms[bonenum], &matrix, &temp);
 	}
 }
+#endif // XRS_RUST
 
 // #274 void(float skeldst, float skelsrc, float startbone, float endbone) skel_copybones = #274; // (FTE_CSQC_SKELETONOBJECTS) copy bone matrices (relative to their parents) from one skeleton to another, useful for copying a skeleton to a corpse
 static void VM_SV_skel_copybones(prvm_prog_t *prog)
@@ -3244,6 +3256,7 @@ static void VM_SV_skel_delete(prvm_prog_t *prog)
 }
 
 // #276 float(float modlindex, string framename) frameforname = #276; // (FTE_CSQC_SKELETONOBJECTS) finds number of a specified frame in the animation, returns -1 if no match found
+#ifndef XRS_RUST
 static void VM_SV_frameforname(prvm_prog_t *prog)
 {
 	int modelindex = (int)PRVM_G_FLOAT(OFS_PARM0);
@@ -3262,6 +3275,7 @@ static void VM_SV_frameforname(prvm_prog_t *prog)
 		}
 	}
 }
+#endif // XRS_RUST
 
 // #277 float(float modlindex, float framenum) frameduration = #277; // (FTE_CSQC_SKELETONOBJECTS) returns the intended play time (in seconds) of the specified framegroup, if it does not exist the result is 0, if it is a single frame it may be a small value around 0.1 or 0.
 static void VM_SV_frameduration(prvm_prog_t *prog)
@@ -3276,6 +3290,18 @@ static void VM_SV_frameduration(prvm_prog_t *prog)
 		PRVM_G_FLOAT(OFS_RETURN) = model->animscenes[framenum].framecount / model->animscenes[framenum].framerate;
 }
 
+
+#ifdef XRS_RUST
+// xonotic-rs: the builtins that are missing above are crates/xrs/src/svvm/ and clvm/skel.rs
+extern cvar_t mod_alias_supporttagscale;
+const xrs_svvm_env_t xrs_svvm_env =
+{
+	sv.models, &sv.time, vm_customstats, &vm_customstats_last,
+	&sv_gameplayfix_blowupfallenzombies, &sv_gameplayfix_findradiusdistancetobox, &mod_alias_supporttagscale, &cl_viewmodel_scale,
+	SV_EntitiesInBox, SV_GetPitchSign,
+};
+_Static_assert(sizeof(customstat_t) == 8 && offsetof(customstat_t, fieldoffset) == 4, "layout crates/xrs/src/svvm relies on");
+#endif // XRS_RUST
 
 prvm_builtin_t vm_sv_builtins[] = {
 NULL,							// #0 NULL function (not callable) (QUAKE)
