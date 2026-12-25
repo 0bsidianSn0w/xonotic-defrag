@@ -487,7 +487,9 @@ static void R_BuildNormalizationCube(void)
 #ifdef XRS_RMAIN2
 static void R_TraceFogTexture(double d, double alpha, double visible)
 {
-	Con_DPrintf("%f  : %f  = %f\n", d, alpha, visible);
+	Con_DPrintf("%f ", d);
+	Con_DPrintf(" : %f ", alpha);
+	Con_DPrintf(" = %f\n", visible);
 }
 #endif
 static void R_BuildFogTexture(void)
