@@ -167,7 +167,7 @@ unsigned sv_net_extresponse_last = 0;
 
 #ifdef XRS_RUST
 // xonotic-rs: the packet channel, the server list, info replies, flood lists and rcon passwords are in
-// crates/xrs/src/netchan/. Sockets, encryption, DNS and connecting stay here.
+// crates/xrs/src/netchan/. Cvars, commands and what sets up a connection stay here.
 typedef struct xrs_netenv_s
 {
 	const double *realtime;
@@ -321,7 +321,323 @@ int xrs_net_slist_category(const serverlist_entry_t *entry)
 	return MR_GetServerListEntryCategory(entry);
 }
 #endif
+#endif // CONFIG_MENU
 
+#ifdef XRS_RUST
+// xonotic-rs: the packets outside of a connection are in crates/xrs/src/netchan/ too. xrs_net tells it where the
+// engine's state is (Net in netchan/state.rs, which has the same fields in the same order).
+typedef struct xrs_sockets_s
+{
+	lhnetsocket_t **list;
+	unsigned *count;
+} xrs_sockets_t;
+typedef struct xrs_extresponses_s
+{
+	char (*text)[1400];
+	unsigned *count, *last;
+} xrs_extresponses_t;
+#ifdef CONFIG_MENU
+typedef struct xrs_netmenu_s
+{
+	const xrs_slist_t *list;
+	const cvar_t *qwmasters;
+	size_t qwmaster_count;
+	uint8_t *dpmasterstatus, *qwmasterstatus;
+	double *masterquerytime;
+	unsigned *masterquerycount;
+	char *querykey;
+	const char *const *gamename;
+	const double *realframetime;
+	double *querycounter;
+	unsigned *pass, *server;
+	const cvar_t *interval, *maxping, *maxtries, *queriespersecond, *queriesperframe, *timeout;
+	bool (*ingame)(void);
+} xrs_netmenu_t;
+
+static bool xrs_net_ingame(void)
+{
+	return key_dest == key_game;
+}
+
+static double xrs_querycounter;
+static unsigned xrs_querypass, xrs_queryserver;
+static const xrs_netmenu_t xrs_netmenu =
+{
+	.list = &xrs_slist,
+	.qwmasters = sv_qwmasters,
+	.qwmaster_count = QWMASTER_COUNT,
+	.dpmasterstatus = dpmasterstatus,
+	.qwmasterstatus = qwmasterstatus,
+	.masterquerytime = &masterquerytime,
+	.masterquerycount = &masterquerycount,
+	.querykey = serverlist_dpserverquerykey,
+	.gamename = &gamenetworkfiltername,
+	.realframetime = &cl.realframetime,
+	.querycounter = &xrs_querycounter,
+	.pass = &xrs_querypass,
+	.server = &xrs_queryserver,
+	.interval = &net_slist_interval,
+	.maxping = &net_slist_maxping,
+	.maxtries = &net_slist_maxtries,
+	.queriespersecond = &net_slist_queriespersecond,
+	.queriesperframe = &net_slist_queriesperframe,
+	.timeout = &net_slist_timeout,
+	.ingame = xrs_net_ingame,
+};
+#endif
+
+typedef struct xrs_net_s
+{
+	const xrs_netenv_t *env;
+	const double *realtime, *dirtytime;
+	xrs_sockets_t cl_sockets, sv_sockets;
+	bool ipv6;
+	char *cl_connect_status, *cl_readstring, *sv_readstring;
+	xrs_extresponses_t cl_extresponses, sv_extresponses;
+
+	bool (*dedicated)(void);
+	const protocolversion_t *cls_protocol;
+	int *qw_qport;
+	qbool *connect_trying;
+	int *connect_remainingtries;
+	double *connect_nextsendtime;
+	lhnetsocket_t *const *connect_socket;
+	const lhnetaddress_t *connect_address;
+	char *userinfo;
+	const char *connect_userinfo;
+	int *proquake_servermod, *proquake_serverversion, *proquake_serverflags;
+	const lhnetaddress_t *rcon_address;
+	int *rcon_trying;
+	const int *rcon_ringpos;
+	const lhnetaddress_t *rcon_addresses;
+	char (*rcon_commands)[MAX_INPUTLINE];
+	double *rcon_timeouts;
+
+	const qbool *sv_active;
+	const protocolversion_t *sv_protocol;
+	const char *sv_worldbasename;
+	server_floodaddress_t *connectfloods;
+	size_t connectflood_count;
+	server_floodaddress_t *getstatusfloods;
+	size_t getstatusflood_count;
+	client_t *const *clients;
+	const int *maxclients;
+	struct
+	{
+		size_t size, active, begun, netconnection, name, colors, frags, connecttime;
+	} layout;
+	client_t **host_client;
+	challenge_t *challenges;
+	double *nextheartbeattime;
+	char *token;
+	unsigned *token_len;
+
+	const cvar_t *crypto_aeslevel, *crypto_developer;
+	const int *crypto_keyfp_recommended_length;
+	const cvar_t *developer_extra, *developer_networking, *net_sourceaddresscheck, *net_messagetimeout, *net_connecttimeout, *net_connect_entnum_ofs;
+	const cvar_t *net_connectfloodblockingtimeout, *net_challengefloodblockingtimeout, *net_getstatusfloodblockingtimeout;
+	const cvar_t *net_fakeloss_send, *net_fakeloss_receive, *net_address, *net_address_ipv6, *cl_netport, *sv_netport, *qport;
+	const cvar_t *hostname, *sv_public, *sv_public_rejectreason, *sv_heartbeatperiod, *sv_status_privacy;
+	const cvar_t *rcon_password, *rcon_restricted_password, *rcon_restricted_commands, *rcon_secure, *rcon_secure_challengetimeout;
+	const cvar_t *dpmasters;
+	size_t dpmaster_count;
+
+	const void *menu;
+} xrs_net_t;
+
+static bool xrs_net_dedicated(void)
+{
+	return cls.state == ca_dedicated;
+}
+
+extern const xrs_net_t xrs_net;
+const xrs_net_t xrs_net =
+{
+	.env = &xrs_netenv,
+	.realtime = &host.realtime,
+	.dirtytime = &host.dirtytime,
+	.cl_sockets = {cl_sockets, &cl_numsockets},
+	.sv_sockets = {sv_sockets, &sv_numsockets},
+#ifndef NOSUPPORTIPV6
+	.ipv6 = true,
+#endif
+	.cl_connect_status = cl_connect_status,
+	.cl_readstring = cl_readstring,
+	.sv_readstring = sv_readstring,
+	.cl_extresponses = {cl_net_extresponse, &cl_net_extresponse_count, &cl_net_extresponse_last},
+	.sv_extresponses = {sv_net_extresponse, &sv_net_extresponse_count, &sv_net_extresponse_last},
+	.dedicated = xrs_net_dedicated,
+	.cls_protocol = &cls.protocol,
+	.qw_qport = &cls.qw_qport,
+	.connect_trying = &cls.connect_trying,
+	.connect_remainingtries = &cls.connect_remainingtries,
+	.connect_nextsendtime = &cls.connect_nextsendtime,
+	.connect_socket = &cls.connect_mysocket,
+	.connect_address = &cls.connect_address,
+	.userinfo = cls.userinfo,
+	.connect_userinfo = cls.connect_userinfo,
+	.proquake_servermod = &cls.proquake_servermod,
+	.proquake_serverversion = &cls.proquake_serverversion,
+	.proquake_serverflags = &cls.proquake_serverflags,
+	.rcon_address = &cls.rcon_address,
+	.rcon_trying = &cls.rcon_trying,
+	.rcon_ringpos = &cls.rcon_ringpos,
+	.rcon_addresses = cls.rcon_addresses,
+	.rcon_commands = cls.rcon_commands,
+	.rcon_timeouts = cls.rcon_timeout,
+	.sv_active = &sv.active,
+	.sv_protocol = &sv.protocol,
+	.sv_worldbasename = sv.worldbasename,
+	.connectfloods = sv.connectfloodaddresses,
+	.connectflood_count = MAX_CONNECTFLOODADDRESSES,
+	.getstatusfloods = sv.getstatusfloodaddresses,
+	.getstatusflood_count = MAX_GETSTATUSFLOODADDRESSES,
+	.clients = &svs.clients,
+	.maxclients = &svs.maxclients,
+	.layout = {sizeof(client_t), offsetof(client_t, active), offsetof(client_t, begun), offsetof(client_t, netconnection), offsetof(client_t, name), offsetof(client_t, colors), offsetof(client_t, frags), offsetof(client_t, connecttime)},
+	.host_client = &host_client,
+	.challenges = challenges,
+	.nextheartbeattime = &nextheartbeattime,
+	.token = com_token,
+	.token_len = &com_token_len,
+	.crypto_aeslevel = &crypto_aeslevel,
+	.crypto_developer = &crypto_developer,
+	.crypto_keyfp_recommended_length = &crypto_keyfp_recommended_length,
+	.developer_extra = &developer_extra,
+	.developer_networking = &developer_networking,
+	.net_sourceaddresscheck = &net_sourceaddresscheck,
+	.net_messagetimeout = &net_messagetimeout,
+	.net_connecttimeout = &net_connecttimeout,
+	.net_connect_entnum_ofs = &net_connect_entnum_ofs,
+	.net_connectfloodblockingtimeout = &net_connectfloodblockingtimeout,
+	.net_challengefloodblockingtimeout = &net_challengefloodblockingtimeout,
+	.net_getstatusfloodblockingtimeout = &net_getstatusfloodblockingtimeout,
+	.net_fakeloss_send = &net_fakeloss_send,
+	.net_fakeloss_receive = &net_fakeloss_receive,
+	.net_address = &net_address,
+	.net_address_ipv6 = &net_address_ipv6,
+	.cl_netport = &cl_netport,
+	.sv_netport = &sv_netport,
+	.qport = &qport,
+	.hostname = &hostname,
+	.sv_public = &sv_public,
+	.sv_public_rejectreason = &sv_public_rejectreason,
+	.sv_heartbeatperiod = &sv_heartbeatperiod,
+	.sv_status_privacy = &sv_status_privacy,
+	.rcon_password = &rcon_password,
+	.rcon_restricted_password = &rcon_restricted_password,
+	.rcon_restricted_commands = &rcon_restricted_commands,
+	.rcon_secure = &rcon_secure,
+	.rcon_secure_challengetimeout = &rcon_secure_challengetimeout,
+	.dpmasters = sv_masters,
+	.dpmaster_count = DPMASTER_COUNT,
+#ifdef CONFIG_MENU
+	.menu = &xrs_netmenu,
+#endif
+};
+
+_Static_assert(offsetof(lhnetsocket_t, address) == 0, "a socket starts with its address in netchan/state.rs");
+_Static_assert(sizeof(cvar_t) == 128 && offsetof(cvar_t, string) == 16 && offsetof(cvar_t, integer) == 32 && offsetof(cvar_t, value) == 36, "cvar_t differs from sys.rs");
+_Static_assert(MAX_RCONS == 16 && MAX_INPUTLINE == 16384 && MAX_USERINFO_STRING == 1280 && NET_EXTRESPONSE_MAX == 16 && MAX_QPATH == 128 && sizeof(cl_sockets) == 16 * sizeof(void *) && NET_PROTOCOL_VERSION == 3 && NET_HEADERSIZE == 8 && NET_MAXMESSAGE == 65536, "sizes differ from netchan/state.rs");
+_Static_assert(sizeof(protocolversion_t) == 4 && PROTOCOL_DARKPLACES3 == 6 && PROTOCOL_DARKPLACES2 == 7 && PROTOCOL_DARKPLACES1 == 8 && PROTOCOL_QUAKEDP == 9 && PROTOCOL_NEHAHRAMOVIE == 10 && PROTOCOL_QUAKE == 11 && PROTOCOL_NEHAHRABJP == 13 && PROTOCOL_NEHAHRABJP3 == 15, "protocols differ from netchan/client.rs and quakeserver.rs");
+_Static_assert(sizeof(qbool) == 1, "qbool is a bool in netchan/state.rs");
+_Static_assert(offsetof(crypto_t, client_idfp) == 16 && offsetof(crypto_t, client_keyfp) == 61 && offsetof(crypto_t, client_issigned) == 106 && offsetof(crypto_t, server_idfp) == 107 && offsetof(crypto_t, server_keyfp) == 152 && offsetof(crypto_t, server_issigned) == 197 && offsetof(crypto_t, use_aes) == 199, "crypto_t differs from netchan/channel.rs");
+_Static_assert(offsetof(netconn_t, address) == 213440, "netconn_t differs from netchan/channel.rs");
+
+int xrs_net_read(lhnetsocket_t *mysocket, void *data, int maxlength, lhnetaddress_t *peeraddress);
+int xrs_net_write(lhnetsocket_t *mysocket, const void *data, int length, const lhnetaddress_t *peeraddress);
+void xrs_net_open_client_ports(void);
+void xrs_net_open_server_ports(int opennetports);
+void xrs_net_close_ports(bool server);
+lhnetsocket_t *xrs_net_choose_socket(bool server, const lhnetaddress_t *address);
+void xrs_net_rcon_timeouts(void);
+int xrs_net_client_packet(lhnetsocket_t *mysocket, unsigned char *data, int length, lhnetaddress_t *peeraddress);
+void xrs_net_client_frame(void);
+int xrs_net_server_packet(lhnetsocket_t *mysocket, unsigned char *data, int length, lhnetaddress_t *peeraddress);
+void xrs_net_server_frame(void);
+void xrs_net_heartbeat(int priority);
+#ifdef CONFIG_MENU
+void xrs_net_query_masters(bool querydp, bool queryqw);
+void xrs_net_query_list(bool resetcache, bool querydp, bool queryqw, bool consoleoutput);
+void xrs_net_query_frame(void);
+void xrs_net_slist_reset_masks(const xrs_slist_t *list);
+void xrs_net_slist_statistics(const xrs_slist_t *list, unsigned *numplayers, unsigned *maxplayers);
+void xrs_net_slist_favorites(const xrs_slist_t *list, const char *text);
+#endif
+
+// what it calls back
+void xrs_net_slist_clear(void);
+int xrs_net_lhnet_read(lhnetsocket_t *mysocket, void *data, int maxlength, lhnetaddress_t *peeraddress);
+int xrs_net_lhnet_write(lhnetsocket_t *mysocket, const void *data, int length, const lhnetaddress_t *peeraddress);
+void xrs_net_load_keys(void);
+void xrs_net_established(lhnetsocket_t *mysocket, lhnetaddress_t *peeraddress, protocolversion_t protocol);
+qbool xrs_net_build_status(const char *challenge, char *out, size_t size, qbool fullstatus);
+void xrs_net_rcon_command(const char *command, size_t length);
+const char *xrs_net_rule_after(const char *name, const char **value);
+
+#ifdef CONFIG_MENU
+void xrs_net_slist_clear(void)
+{
+	serverlist_cachecount = 0;
+	serverlist_maxcachecount = 0;
+	serverlist_cache = (serverlist_entry_t *)Mem_Realloc(netconn_mempool, (void *)serverlist_cache, 0);
+}
+#endif
+
+/// the loopback queue is shared with the server's thread
+int xrs_net_lhnet_read(lhnetsocket_t *mysocket, void *data, int maxlength, lhnetaddress_t *peeraddress)
+{
+	const qbool lock = mysocket->address.addresstype == LHNETADDRESSTYPE_LOOP && netconn_mutex;
+	int length;
+
+	if (lock)
+		Thread_LockMutex(netconn_mutex);
+	length = LHNET_Read(mysocket, data, maxlength, peeraddress);
+	if (lock)
+		Thread_UnlockMutex(netconn_mutex);
+	return length;
+}
+
+int xrs_net_lhnet_write(lhnetsocket_t *mysocket, const void *data, int length, const lhnetaddress_t *peeraddress)
+{
+	const qbool lock = mysocket->address.addresstype == LHNETADDRESSTYPE_LOOP && netconn_mutex;
+	int ret;
+
+	if (lock)
+		Thread_LockMutex(netconn_mutex);
+	ret = LHNET_Write(mysocket, data, length, peeraddress);
+	if (lock)
+		Thread_UnlockMutex(netconn_mutex);
+	return ret;
+}
+
+void xrs_net_load_keys(void)
+{
+	SV_LockThreadMutex(); // FIXME recursive?
+	Crypto_LoadKeys();
+	SV_UnlockThreadMutex();
+}
+
+void xrs_net_rcon_command(const char *command, size_t length)
+{
+	client_t *host_client_save = host_client;
+	Cmd_PreprocessAndExecuteString(cmd_local, command, length, src_local, true);
+	host_client = host_client_save;
+	// in case it is a command that changes host_client (like restart)
+}
+
+const char *xrs_net_rule_after(const char *name, const char **value)
+{
+	const cvar_t *var = Cvar_FindVarAfter(&cvars_all, name, CF_NOTIFY);
+	if (!var)
+		return NULL;
+	*value = var->string;
+	return var->name;
+}
+#endif
+
+#ifdef CONFIG_MENU
+#ifndef XRS_RUST
 void NetConn_UpdateFavorites_c(cvar_t *var)
 {
 	const char *p;
@@ -344,6 +660,12 @@ void NetConn_UpdateFavorites_c(cvar_t *var)
 		}
 	}
 }
+#else
+void NetConn_UpdateFavorites_c(cvar_t *var)
+{
+	xrs_net_slist_favorites(&xrs_slist, var->string);
+}
+#endif
 
 #ifndef XRS_RUST
 /// helper function to insert a value into the viewset
@@ -701,6 +1023,7 @@ void ServerList_RebuildViewList(cvar_t *var)
 }
 #endif
 
+#ifndef XRS_RUST
 void ServerList_ResetMasks(void)
 {
 	int i;
@@ -713,7 +1036,14 @@ void ServerList_ResetMasks(void)
 	for(i = 0; i < SERVERLIST_ORMASKCOUNT; ++i)
 		serverlist_ormasks[i].info.numbots = -1;
 }
+#else
+void ServerList_ResetMasks(void)
+{
+	xrs_net_slist_reset_masks(&xrs_slist);
+}
+#endif
 
+#ifndef XRS_RUST
 void ServerList_GetPlayerStatistics(unsigned *numplayerspointer, unsigned *maxplayerspointer)
 {
 	unsigned i;
@@ -730,6 +1060,12 @@ void ServerList_GetPlayerStatistics(unsigned *numplayerspointer, unsigned *maxpl
 	*numplayerspointer = numplayers;
 	*maxplayerspointer = maxplayers;
 }
+#else
+void ServerList_GetPlayerStatistics(unsigned *numplayerspointer, unsigned *maxplayerspointer)
+{
+	xrs_net_slist_statistics(&xrs_slist, numplayerspointer, maxplayerspointer);
+}
+#endif
 
 #if 0
 static void _ServerList_Test(void)
@@ -768,11 +1104,9 @@ null terminator.
 The maximum challenge length (after the space) for existing DP7 servers is 49.
 ====================
 */
+#ifndef XRS_RUST
 static inline void ServerList_BuildDPServerQuery(char *buffer, size_t buffersize, double querytime)
 {
-#ifdef XRS_RUST
-	xrs_net_slist_query(serverlist_dpserverquerykey, buffer, buffersize, querytime);
-#else
 	unsigned char hash[24]; // 4*(16/3) rounded up to 4 byte multiple
 	uint64_t timestamp = querytime * 1000.0; // no rounding up as that could make small pings go <= 0
 
@@ -781,9 +1115,10 @@ static inline void ServerList_BuildDPServerQuery(char *buffer, size_t buffersize
 		(unsigned char *)serverlist_dpserverquerykey, sizeof(serverlist_dpserverquerykey));
 	base64_encode(hash, 16, sizeof(hash));
 	dpsnprintf(buffer, buffersize, "\377\377\377\377getstatus %.22s%" PRIx64, hash, timestamp);
-#endif
 }
+#endif
 
+#ifndef XRS_RUST
 static void NetConn_BuildChallengeString(char *buffer, int bufferlength);
 void ServerList_QueryList(qbool resetcache, qbool querydp, qbool queryqw, qbool consoleoutput)
 {
@@ -871,10 +1206,17 @@ void ServerList_QueryList(qbool resetcache, qbool querydp, qbool queryqw, qbool 
 			NetConn_WriteString(cl_sockets[i], "\377\377\377\377status\n", &broadcastaddress);
 	}
 }
+#else
+void ServerList_QueryList(qbool resetcache, qbool querydp, qbool queryqw, qbool consoleoutput)
+{
+	xrs_net_query_list(resetcache, querydp, queryqw, consoleoutput);
+}
+#endif
 #endif
 
 // rest
 
+#ifndef XRS_RUST
 int NetConn_Read(lhnetsocket_t *mysocket, void *data, int maxlength, lhnetaddress_t *peeraddress)
 {
 	int length;
@@ -906,7 +1248,14 @@ int NetConn_Read(lhnetsocket_t *mysocket, void *data, int maxlength, lhnetaddres
 	}
 	return length;
 }
+#else
+int NetConn_Read(lhnetsocket_t *mysocket, void *data, int maxlength, lhnetaddress_t *peeraddress)
+{
+	return xrs_net_read(mysocket, data, maxlength, peeraddress);
+}
+#endif
 
+#ifndef XRS_RUST
 int NetConn_Write(lhnetsocket_t *mysocket, const void *data, int length, const lhnetaddress_t *peeraddress)
 {
 	int ret;
@@ -931,6 +1280,12 @@ int NetConn_Write(lhnetsocket_t *mysocket, const void *data, int length, const l
 	}
 	return ret;
 }
+#else
+int NetConn_Write(lhnetsocket_t *mysocket, const void *data, int length, const lhnetaddress_t *peeraddress)
+{
+	return xrs_net_write(mysocket, data, length, peeraddress);
+}
+#endif
 
 int NetConn_WriteString(lhnetsocket_t *mysocket, const char *string, const lhnetaddress_t *peeraddress)
 {
@@ -1221,13 +1576,21 @@ qbool NetConn_HaveServerPorts(void)
 	return !!sv_numsockets;
 }
 
+#ifndef XRS_RUST
 void NetConn_CloseClientPorts(void)
 {
 	for (;cl_numsockets > 0;cl_numsockets--)
 		if (cl_sockets[cl_numsockets - 1])
 			LHNET_CloseSocket(cl_sockets[cl_numsockets - 1]);
 }
+#else
+void NetConn_CloseClientPorts(void)
+{
+	xrs_net_close_ports(false);
+}
+#endif
 
+#ifndef XRS_RUST
 static void NetConn_OpenClientPort(const char *addressstring, lhnetaddresstype_t addresstype, int defaultport)
 {
 	lhnetaddress_t address;
@@ -1356,7 +1719,24 @@ void NetConn_OpenServerPorts(int opennetports)
 	if (sv_numsockets == 0)
 		Host_Error("NetConn_OpenServerPorts: unable to open any ports!");
 }
+#else
+void NetConn_OpenClientPorts(void)
+{
+	xrs_net_open_client_ports();
+}
 
+void NetConn_CloseServerPorts(void)
+{
+	xrs_net_close_ports(true);
+}
+
+void NetConn_OpenServerPorts(int opennetports)
+{
+	xrs_net_open_server_ports(opennetports);
+}
+#endif
+
+#ifndef XRS_RUST
 lhnetsocket_t *NetConn_ChooseClientSocketForAddress(lhnetaddress_t *address)
 {
 	unsigned i;
@@ -1378,6 +1758,17 @@ lhnetsocket_t *NetConn_ChooseServerSocketForAddress(lhnetaddress_t *address)
 			return sv_sockets[i];
 	return NULL;
 }
+#else
+lhnetsocket_t *NetConn_ChooseClientSocketForAddress(lhnetaddress_t *address)
+{
+	return xrs_net_choose_socket(false, address);
+}
+
+lhnetsocket_t *NetConn_ChooseServerSocketForAddress(lhnetaddress_t *address)
+{
+	return xrs_net_choose_socket(true, address);
+}
+#endif
 
 netconn_t *NetConn_Open(lhnetsocket_t *mysocket, lhnetaddress_t *peeraddress)
 {
@@ -1465,6 +1856,7 @@ static void NetConn_sv_netport_Callback(cvar_t *var)
 	}
 }
 
+#ifndef XRS_RUST
 void NetConn_UpdateSockets(void)
 {
 	int i, j;
@@ -1489,12 +1881,18 @@ void NetConn_UpdateSockets(void)
 		}
 	}
 }
+#else
+void NetConn_UpdateSockets(void)
+{
+	// TODO add logic to automatically close sockets if needed
+	LHNET_DefaultDSCP(net_tos_dscp.integer);
+	xrs_net_rcon_timeouts();
+}
+#endif
 
+#ifndef XRS_RUST
 static int NetConn_ReceivedMessage(netconn_t *conn, const unsigned char *data, size_t length, protocolversion_t protocol, double newtimeout)
 {
-#ifdef XRS_RUST
-	return xrs_net_receive(conn, data, length, protocol, newtimeout, &xrs_netenv);
-#else
 	int originallength = (int)length;
 	unsigned char sendbuffer[NET_HEADERSIZE+NET_MAXMESSAGE];
 	unsigned char cryptosendbuffer[NET_HEADERSIZE+NET_MAXMESSAGE+CRYPTO_HEADERSIZE];
@@ -1801,8 +2199,8 @@ static int NetConn_ReceivedMessage(netconn_t *conn, const unsigned char *data, s
 		}
 	}
 	return 0;
-#endif
 }
+#endif
 
 static void NetConn_ConnectionEstablished(lhnetsocket_t *mysocket, lhnetaddress_t *peeraddress, protocolversion_t initialprotocol)
 {
@@ -1859,6 +2257,13 @@ static void NetConn_ConnectionEstablished(lhnetsocket_t *mysocket, lhnetaddress_
 	}
 }
 
+#ifdef XRS_RUST
+void xrs_net_established(lhnetsocket_t *mysocket, lhnetaddress_t *peeraddress, protocolversion_t protocol)
+{
+	NetConn_ConnectionEstablished(mysocket, peeraddress, protocol);
+}
+#endif
+
 int NetConn_IsLocalGame(void)
 {
 	if (cls.state == ca_connected && sv.active && cl.maxclients == 1)
@@ -1866,8 +2271,8 @@ int NetConn_IsLocalGame(void)
 	return false;
 }
 
-#ifdef CONFIG_MENU
 #ifndef XRS_RUST
+#ifdef CONFIG_MENU
 static qbool hmac_mdfour_time_matching(lhnetaddress_t *peeraddress, const char *password, const char *hash, const char *s, int slen);
 static int NetConn_ClientParsePacket_ServerList_ProcessReply(const char *addressstring, const char *challenge)
 {
@@ -2027,41 +2432,9 @@ static qbool NetConn_ClientParsePacket_ServerList_PrepareQuery(int protocol, con
 
 	return true;
 }
-#else
-static qbool NetConn_ClientParsePacket_ServerList_PrepareQuery(int protocol, const char *ipstring, qbool isfavorite)
-{
-	return xrs_net_slist_add(&xrs_slist, protocol, ipstring, isfavorite);
-}
-
-/// which of these master servers has this address; count if none
-static unsigned NetConn_FindMaster(const cvar_t *masters, unsigned count, int defaultport, const lhnetaddress_t *address)
-{
-	unsigned masternum;
-	lhnetaddress_t testaddress;
-
-	for (masternum = 0; masternum < count; ++masternum)
-		if (masters[masternum].string[0]
-		&& LHNETADDRESS_FromString(&testaddress, masters[masternum].string, defaultport)
-		&& LHNETADDRESS_Compare(&testaddress, address) == 0)
-			break;
-	return masternum;
-}
-#endif
 
 static void NetConn_ClientParsePacket_ServerList_ParseDPList(lhnetaddress_t *masteraddress, const char *masteraddressstring, const unsigned char *data, int length, qbool isextended)
 {
-#ifdef XRS_RUST
-	const unsigned masternum = NetConn_FindMaster(sv_masters, DPMASTER_COUNT, DPMASTER_PORT, masteraddress);
-
-	if (net_sourceaddresscheck.integer && masternum >= DPMASTER_COUNT)
-	{
-		Con_Printf(CON_WARN "ignoring DarkPlaces %sserver list from unrecognised master %s\n",
-				isextended ? "extended " : "", masteraddressstring);
-		return;
-	}
-	xrs_net_slist_dp_masterlist(&xrs_slist, data, length, isextended, dpmasterstatus, DPMASTER_COUNT, masternum,
-			masternum < DPMASTER_COUNT ? sv_masters[masternum].string : masteraddressstring);
-#else
 	unsigned masternum;
 	lhnetaddress_t testaddress;
 
@@ -2171,22 +2544,10 @@ static void NetConn_ClientParsePacket_ServerList_ParseDPList(lhnetaddress_t *mas
 		if (net_slist_debug.integer)
 			Con_Print("^2Starting to query servers early (got EOT from all masters)\n");
 	}
-#endif
 }
 
 static void NetConn_ClientParsePacket_ServerList_ParseQWList(lhnetaddress_t *masteraddress, const char *masteraddressstring, const unsigned char *data, int length)
 {
-#ifdef XRS_RUST
-	const unsigned masternum = NetConn_FindMaster(sv_qwmasters, QWMASTER_COUNT, QWMASTER_PORT, masteraddress);
-
-	if (net_sourceaddresscheck.integer && masternum >= QWMASTER_COUNT)
-	{
-		Con_Printf(CON_WARN "ignoring QuakeWorld server list from unrecognised master %s\n", masteraddressstring);
-		return;
-	}
-	xrs_net_slist_qw_masterlist(&xrs_slist, data, length, masternum < QWMASTER_COUNT ? &qwmasterstatus[masternum] : NULL,
-			masternum < QWMASTER_COUNT ? sv_qwmasters[masternum].string : masteraddressstring);
-#else
 	uint8_t masternum;
 	lhnetaddress_t testaddress;
 
@@ -2224,7 +2585,6 @@ static void NetConn_ClientParsePacket_ServerList_ParseQWList(lhnetaddress_t *mas
 
 	// Unlike in NetConn_ClientParsePacket_ServerList_ParseDPList()
 	// we can't start to query servers early here because QW has no EOT marker.
-#endif
 }
 #endif
 
@@ -2236,7 +2596,7 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 	char stringbuf[16384];
 	char senddata[NET_HEADERSIZE+NET_MAXMESSAGE+CRYPTO_HEADERSIZE];
 	size_t sendlength;
-#if defined(CONFIG_MENU) && !defined(XRS_RUST)
+#ifdef CONFIG_MENU
 	char infostringvalue[MAX_INPUTLINE];
 #endif
 
@@ -2390,10 +2750,6 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 		{
 			if (length >= 15 && !memcmp(string, "statusResponse\x0A", 15))
 			{
-#ifdef XRS_RUST
-				xrs_net_slist_reply(&xrs_slist, XRS_REPLY_STATUS, addressstring2, string + 15, length - 15);
-				return true;
-#else
 				serverlist_info_t *info;
 				char *p;
 				int n;
@@ -2435,14 +2791,9 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 				NetConn_ClientParsePacket_ServerList_UpdateCache(n);
 
 				return true;
-#endif
 			}
 			if (length >= 13 && !memcmp(string, "infoResponse\x0A", 13))
 			{
-#ifdef XRS_RUST
-				xrs_net_slist_reply(&xrs_slist, XRS_REPLY_INFO, addressstring2, string + 13, length - 13);
-				return true;
-#else
 				serverlist_info_t *info;
 				int n;
 
@@ -2472,7 +2823,6 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 				NetConn_ClientParsePacket_ServerList_UpdateCache(n);
 
 				return true;
-#endif
 			}
 			if (!strncmp(string, "getserversResponse\\", 19) && serverlist_cachecount < SERVERLIST_TOTALSIZE)
 			{
@@ -2550,19 +2900,14 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 		if (length > 2 && !memcmp(string, "n\\", 2))
 		{
 #ifdef CONFIG_MENU
-#ifndef XRS_RUST
 			serverlist_info_t *info;
 			int n;
 			const char *s;
-#endif
 
 			// qw server status
 			if (serverlist_consoleoutput && developer_networking.integer >= 2)
 				Con_Printf("QW server status from server at %s:\n%s\n", addressstring2, string + 1);
 
-#ifdef XRS_RUST
-			xrs_net_slist_reply(&xrs_slist, XRS_REPLY_QUAKEWORLD, addressstring2, string + 1, length - 1);
-#else
 			string += 1;
 			// search the cache for this server and update it
 			n = NetConn_ClientParsePacket_ServerList_ProcessReply(addressstring2, NULL);
@@ -2599,7 +2944,6 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 			}
 
 			NetConn_ClientParsePacket_ServerList_UpdateCache(n);
-#endif
 #endif
 			return true;
 		}
@@ -2689,11 +3033,7 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 			// we just ignore it and keep the real address
 			MSG_ReadString(&cl_message, cl_readstring, sizeof(cl_readstring));
 			// search the cache for this server and update it
-#ifdef XRS_RUST
-			n = xrs_net_slist_process_reply(&xrs_slist, addressstring2);
-#else
 			n = NetConn_ClientParsePacket_ServerList_ProcessReply(addressstring2, NULL);
-#endif
 			if (n < 0)
 				break;
 
@@ -2706,11 +3046,7 @@ static int NetConn_ClientParsePacket(lhnetsocket_t *mysocket, unsigned char *dat
 			info->maxplayers = MSG_ReadByte(&cl_message);
 			info->protocol = MSG_ReadByte(&cl_message);
 
-#ifdef XRS_RUST
-			xrs_net_slist_update_cache(&xrs_slist, n);
-#else
 			NetConn_ClientParsePacket_ServerList_UpdateCache(n);
-#endif
 #endif
 			break;
 		case CCREP_RCON: // RocketGuy: ProQuake rcon support
@@ -2988,6 +3324,20 @@ static void NetConn_BuildChallengeString(char *buffer, int bufferlength)
 	}
 	buffer[i] = 0;
 }
+#else
+#ifdef CONFIG_MENU
+void NetConn_QueryQueueFrame(void)
+{
+	xrs_net_query_frame();
+}
+#endif
+
+void NetConn_ClientFrame(void)
+{
+	NetConn_UpdateSockets();
+	xrs_net_client_frame();
+}
+#endif
 
 #ifndef XRS_RUST
 /// (div0) build the full response only if possible; better a getinfo response than no response at all if getstatus won't fit
@@ -3218,13 +3568,16 @@ static qbool NetConn_BuildStatusResponse(const char* challenge, char* out_msg, s
 	}
 	return true;
 }
+
+qbool xrs_net_build_status(const char *challenge, char *out, size_t size, qbool fullstatus)
+{
+	return NetConn_BuildStatusResponse(challenge, out, size, fullstatus);
+}
 #endif
 
+#ifndef XRS_RUST
 static qbool NetConn_PreventFlood(lhnetaddress_t *peeraddress, server_floodaddress_t *floodlist, size_t floodlength, double floodtime, qbool renew)
 {
-#ifdef XRS_RUST
-	return xrs_net_prevent_flood(peeraddress, floodlist, floodlength, floodtime, renew, host.realtime);
-#else
 	size_t floodslotnum, bestfloodslotnum;
 	double bestfloodtime;
 	lhnetaddress_t noportpeeraddress;
@@ -3264,8 +3617,8 @@ static qbool NetConn_PreventFlood(lhnetaddress_t *peeraddress, server_floodaddre
 	floodlist[bestfloodslotnum].lasttime = host.realtime;
 	//Con_Printf("Flood detection initiated!\n");
 	return false;
-#endif
 }
+#endif
 
 void NetConn_ClearFlood(lhnetaddress_t *peeraddress, server_floodaddress_t *floodlist, size_t floodlength)
 {
@@ -3458,11 +3811,6 @@ allow:
 	return va(vabuf, sizeof(vabuf), "%srcon", restricted ? "restricted " : "");
 }
 #else
-typedef int rcon_matchfunc_t;
-#define hmac_mdfour_time_matching 0
-#define hmac_mdfour_challenge_matching 1
-#define plaintext_matching 2
-
 qbool xrs_net_rcon_time_ok(const char *s)
 {
 	long t1, t2;
@@ -3471,17 +3819,9 @@ qbool xrs_net_rcon_time_ok(const char *s)
 	t2 = strtol(s, NULL, 0);
 	return !(labs(t1 - t2) > rcon_secure_maxdiff.integer);
 }
-
-/// returns a string describing the user level, or NULL for auth failure
-static const char *RCon_Authenticate(lhnetaddress_t *peeraddress, const char *password, const char *s, const char *endpos, rcon_matchfunc_t comparator, const char *cs, int cslen)
-{
-	static char vabuf[1024];
-	const xrs_netrcon_t rcon = {rcon_password.string, rcon_restricted_password.string, rcon_restricted_commands.string, challenges, com_token, &com_token_len};
-
-	return xrs_net_rcon_authenticate(&rcon, peeraddress, comparator, password, s, endpos - s, cs, cslen, vabuf, sizeof(vabuf)) ? vabuf : NULL;
-}
 #endif
 
+#ifndef XRS_RUST
 static void RCon_Execute(lhnetsocket_t *mysocket, lhnetaddress_t *peeraddress, const char *addressstring2, const char *userlevel, const char *s, const char *endpos, qbool proquakeprotocol)
 {
 	if(userlevel)
@@ -4202,8 +4542,15 @@ void NetConn_ServerFrame(void)
 		while (sv_sockets[i] && (length = NetConn_Read(sv_sockets[i], readbuffer, sizeof(readbuffer), &peeraddress)) > 0)
 			NetConn_ServerParsePacket(sv_sockets[i], readbuffer, length, &peeraddress);
 }
+#else
+void NetConn_ServerFrame(void)
+{
+	xrs_net_server_frame();
+}
+#endif
 
 #ifdef CONFIG_MENU
+#ifndef XRS_RUST
 void NetConn_QueryMasters(qbool querydp, qbool queryqw)
 {
 	unsigned i, j;
@@ -4312,8 +4659,15 @@ void NetConn_QueryMasters(qbool querydp, qbool queryqw)
 		dp_strlcpy(cl_connect_status, "No network", sizeof(cl_connect_status));
 	}
 }
+#else
+void NetConn_QueryMasters(qbool querydp, qbool queryqw)
+{
+	xrs_net_query_masters(querydp, queryqw);
+}
+#endif
 #endif
 
+#ifndef XRS_RUST
 void NetConn_Heartbeat(int priority)
 {
 	lhnetaddress_t masteraddress;
@@ -4346,6 +4700,12 @@ void NetConn_Heartbeat(int priority)
 				NetConn_WriteString(mysocket, "\377\377\377\377heartbeat DarkPlaces\x0A", &masteraddress);
 	}
 }
+#else
+void NetConn_Heartbeat(int priority)
+{
+	xrs_net_heartbeat(priority);
+}
+#endif
 
 static void Net_Heartbeat_f(cmd_state_t *cmd)
 {

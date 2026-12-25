@@ -112,10 +112,18 @@ typedef struct lhnetaddressnative_s
 lhnetaddressnative_t;
 
 #ifdef XRS_RUST
+struct namecache_s;
 // xonotic-rs: addresses from and to text are in crates/xrs/src/netchan/address.rs, which knows where a sockaddr has
-// its port and address
+// its port and address. The loopback queue is netchan/loopback.rs. What talks to the system stays here, as the sockets
+// of Windows and of the others differ.
 int xrs_lhnet_from_port(lhnetaddress_t *address, int addresstype, int port, int family4, int family6);
-int xrs_lhnet_parse(lhnetaddress_t *address, const char *string, int defaultport, int family4, char *name, int *port);
+int xrs_lhnet_from_string(lhnetaddress_t *address, const char *string, int defaultport, int family4, struct namecache_s *names, int *nameposition, double realtime);
+qbool xrs_lhnet_resolve(lhnetaddress_t *address, const char *name, int port);
+int xrs_lhnet_set_port(lhnetaddress_t *address, int port);
+int xrs_lhnet_compare(const lhnetaddress_t *address1, const lhnetaddress_t *address2);
+void xrs_lhnet_loop_write(const void *data, int length, int sourceport, int destinationport, int64_t timeout, double realtime);
+int xrs_lhnet_loop_read(void *data, int maxlength, int port, lhnetaddress_t *address, int64_t time, double newest);
+void xrs_lhnet_loop_clear(void);
 int xrs_lhnet_to_string(const lhnetaddress_t *address, char *string, int size, int includeport);
 _Static_assert(sizeof(lhnetaddresstype_t) == 4 && LHNETADDRESSTYPE_LOOP == 1 && LHNETADDRESSTYPE_INET4 == 2 && LHNETADDRESSTYPE_INET6 == 3, "address types differ from netchan/address.rs");
 _Static_assert(offsetof(lhnetaddress_t, port) == 4 && offsetof(lhnetaddress_t, storage) == 8 && offsetof(lhnetaddressnative_t, addr) == 8, "lhnetaddress_t differs from netchan/address.rs");
@@ -135,6 +143,9 @@ static struct namecache_s
 }
 namecache[MAX_NAMECACHE];
 static int namecacheposition = 0;
+#ifdef XRS_RUST
+_Static_assert(MAX_NAMECACHE == 64 && sizeof(struct namecache_s) == 112 && offsetof(struct namecache_s, expirationtime) == 40 && offsetof(struct namecache_s, name) == 48, "namecache_s differs from netchan/address.rs");
+#endif
 
 int LHNETADDRESS_FromPort(lhnetaddress_t *vaddress, lhnetaddresstype_t addresstype, int port)
 {
@@ -225,19 +236,22 @@ static int LHNETADDRESS_Resolve(lhnetaddressnative_t *address, const char *name,
 	return 1;
 }
 
+#ifdef XRS_RUST
+qbool xrs_lhnet_resolve(lhnetaddress_t *address, const char *name, int port)
+{
+	return LHNETADDRESS_Resolve((lhnetaddressnative_t *)address, name, port);
+}
+
+int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int defaultport)
+{
+	if (!vaddress || !string || !*string)
+		return 0;
+	return xrs_lhnet_from_string(vaddress, string, defaultport, AF_INET, namecache, &namecacheposition, host.realtime);
+}
+#else
 int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int defaultport)
 {
 	lhnetaddressnative_t *address = (lhnetaddressnative_t *)vaddress;
-#ifdef XRS_RUST
-	int i, port, resolved;
-	char name[128];
-
-	if (!address || !string || !*string)
-		return 0;
-	i = xrs_lhnet_parse(vaddress, string, defaultport, AF_INET, name, &port);
-	if (i != 2)
-		return i;
-#else
 	int i, port, d1, d2, d3, d4, resolved;
 	size_t namelen;
 	unsigned char *a;
@@ -345,7 +359,6 @@ int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int de
 #endif
 		return 1;
 	}
-#endif
 	for (i = 0;i < MAX_NAMECACHE;i++)
 		if (!strcmp(namecache[i].name, name))
 			break;
@@ -412,7 +425,15 @@ int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int de
 	namecacheposition = (namecacheposition + 1) % MAX_NAMECACHE;
 	return resolved;
 }
+#endif
 #else
+#ifdef XRS_RUST
+// (the library has the code for the other case, which is not used)
+qbool xrs_lhnet_resolve(lhnetaddress_t *address, const char *name, int port)
+{
+	return false;
+}
+#endif
 int LHNETADDRESS_FromString(lhnetaddress_t *vaddress, const char *string, int defaultport)
 {
 	lhnetaddressnative_t *address = (lhnetaddressnative_t *)vaddress;
@@ -682,6 +703,9 @@ int LHNETADDRESS_GetPort(const lhnetaddress_t *address)
 
 int LHNETADDRESS_SetPort(lhnetaddress_t *vaddress, int port)
 {
+#ifdef XRS_RUST
+	return vaddress ? xrs_lhnet_set_port(vaddress, port) : 0;
+#else
 	lhnetaddressnative_t *address = (lhnetaddressnative_t *)vaddress;
 	if (!address)
 		return 0;
@@ -701,10 +725,14 @@ int LHNETADDRESS_SetPort(lhnetaddress_t *vaddress, int port)
 	default:
 		return 0;
 	}
+#endif
 }
 
 int LHNETADDRESS_Compare(const lhnetaddress_t *vaddress1, const lhnetaddress_t *vaddress2)
 {
+#ifdef XRS_RUST
+	return vaddress1 && vaddress2 ? xrs_lhnet_compare(vaddress1, vaddress2) : 1;
+#else
 	lhnetaddressnative_t *address1 = (lhnetaddressnative_t *)vaddress1;
 	lhnetaddressnative_t *address2 = (lhnetaddressnative_t *)vaddress2;
 	if (!address1 || !address2)
@@ -738,8 +766,10 @@ int LHNETADDRESS_Compare(const lhnetaddress_t *vaddress1, const lhnetaddress_t *
 	default:
 		return 1;
 	}
+#endif
 }
 
+#ifndef XRS_RUST
 typedef struct lhnetpacket_s
 {
 	void *data;
@@ -753,10 +783,13 @@ typedef struct lhnetpacket_s
 	llist_t list;
 }
 lhnetpacket_t;
+#endif
 
 static int lhnet_active;
 lhnetsocket_t lhnet_socketlist;
+#ifndef XRS_RUST
 static lhnetpacket_t lhnet_packetlist;
+#endif
 static int lhnet_default_dscp = 0;
 #ifdef WIN32
 static int lhnet_didWSAStartup = 0;
@@ -768,7 +801,9 @@ void LHNET_Init(void)
 	if (lhnet_active)
 		return;
 	List_Create(&lhnet_socketlist.list);
+#ifndef XRS_RUST
 	List_Create(&lhnet_packetlist.list);
+#endif
 	lhnet_active = 1;
 #ifdef WIN32
 	lhnet_didWSAStartup = !WSAStartup(MAKEWORD(1, 1), &lhnet_winsockdata);
@@ -792,16 +827,22 @@ int LHNET_DefaultDSCP(int dscp)
 void LHNET_Shutdown(void)
 {
 	lhnetsocket_t *s, *snext;
+#ifndef XRS_RUST
 	lhnetpacket_t *p, *pnext;
+#endif
 	if (!lhnet_active)
 		return;
 	List_For_Each_Entry_Safe(s, snext, &lhnet_socketlist.list, lhnetsocket_t, list)
 		LHNET_CloseSocket(s);
+#ifdef XRS_RUST
+	xrs_lhnet_loop_clear();
+#else
 	List_For_Each_Entry_Safe(p, pnext, &lhnet_packetlist.list, lhnetpacket_t, list)
 	{
 		List_Delete(&p->list);
 		Z_Free(p);
 	}
+#endif
 #ifdef WIN32
 	if (lhnet_didWSAStartup)
 	{
@@ -1080,6 +1121,11 @@ int LHNET_Read(lhnetsocket_t *lhnetsocket, void *content, int maxcontentlength, 
 		return -1;
 	if (lhnetsocket->address.addresstype == LHNETADDRESSTYPE_LOOP)
 	{
+#ifdef XRS_RUST
+		// net_fakelag: packets sent after this don't exist yet
+		const double newest = net_fakelag.value ? host.realtime - net_fakelag.value * (1.0 / 2000.0) : INFINITY;
+		value = xrs_lhnet_loop_read(content, maxcontentlength, lhnetsocket->address.port, vaddress, time(NULL), newest);
+#else
 		time_t currenttime;
 		lhnetpacket_t *p, *pnext;
 		// scan for any old packets to timeout while searching for a packet
@@ -1115,6 +1161,7 @@ int LHNET_Read(lhnetsocket_t *lhnetsocket, void *content, int maxcontentlength, 
 				Z_Free(p);
 			}
 		}
+#endif
 	}
 	else if (lhnetsocket->address.addresstype == LHNETADDRESSTYPE_INET4)
 	{
@@ -1183,6 +1230,9 @@ int LHNET_Write(lhnetsocket_t *lhnetsocket, const void *content, int contentleng
 		return -1;
 	if (lhnetsocket->address.addresstype == LHNETADDRESSTYPE_LOOP)
 	{
+#ifdef XRS_RUST
+		xrs_lhnet_loop_write(content, contentlength, lhnetsocket->address.port, address->port, (int64_t)time(NULL) + 10, host.realtime);
+#else
 		lhnetpacket_t *p;
 		p = (lhnetpacket_t *)Z_Malloc(sizeof(*p) + contentlength);
 		p->data = (void *)(p + 1);
@@ -1195,6 +1245,7 @@ int LHNET_Write(lhnetsocket_t *lhnetsocket, const void *content, int contentleng
 
 #ifndef STANDALONETEST
 		p->sentdoubletime = host.realtime;
+#endif
 #endif
 		value = contentlength;
 	}

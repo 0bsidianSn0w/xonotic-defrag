@@ -33,8 +33,10 @@ cvar_t crypto_aeslevel = {CF_CLIENT | CF_SERVER | CF_ARCHIVE, "crypto_aeslevel",
 cvar_t crypto_servercpupercent = {CF_CLIENT | CF_SERVER | CF_ARCHIVE, "crypto_servercpupercent", "10", "allowed crypto CPU load in percent for server operation (0 = no limit, faster)"};
 cvar_t crypto_servercpumaxtime = {CF_CLIENT | CF_SERVER | CF_ARCHIVE, "crypto_servercpumaxtime", "0.01", "maximum allowed crypto CPU time per frame (0 = no limit)"};
 cvar_t crypto_servercpudebug = {CF_CLIENT | CF_SERVER | CF_ARCHIVE, "crypto_servercpudebug", "0", "print statistics about time usage by crypto"};
+#ifndef XRS_RUST
 static double crypto_servercpu_accumulator = 0;
 static double crypto_servercpu_lastrealtime = 0;
+#endif
 
 extern cvar_t net_sourceaddresscheck;
 
@@ -92,6 +94,10 @@ static size_t Crypto_ParsePack(const char *buf, size_t len, unsigned long header
 			return 0;
 		lumpsize[i] = Crypto_LittleLong(&buf[pos]);
 		pos += 4;
+#ifdef XRS_RUST
+		if(lumpsize[i] > len - pos) // the sum below can wrap around
+			return 0;
+#endif
 		if(pos + lumpsize[i] > len)
 			return 0;
 		lumps[i] = &buf[pos];
@@ -415,6 +421,7 @@ static qbool PutWithNul(char **data, size_t *len, const char *str)
 	return true;
 }
 
+#ifndef XRS_RUST
 static const char *GetUntilNul(const char **data, size_t *len)
 {
 	// invariant: data points to next character to take
@@ -445,6 +452,7 @@ static const char *GetUntilNul(const char **data, size_t *len)
 		*data = NULL;
 	return (const char *) data_save;
 }
+#endif
 
 // d0pk reading
 static d0_blind_id_t *Crypto_ReadPublicKey(char *buf, size_t len)
@@ -490,6 +498,7 @@ static size_t challenge_append_length;
 static int keygen_i = -1;
 static char keygen_buf[8192];
 
+#ifndef XRS_RUST
 #define MAX_CRYPTOCONNECTS 16
 #define CRYPTOCONNECT_NONE 0
 #define CRYPTOCONNECT_PRECONNECT 1
@@ -760,6 +769,143 @@ qbool Crypto_RetrieveHostKey(lhnetaddress_t *peeraddress, int *keyid, char *keyf
 
 	return true;
 }
+#else
+// xonotic-rs: the handshake, the known keys of servers and the encryption of packets are in crates/xrs/src/crypto.rs.
+// This file loads the libraries and keeps our own keys. xrs_crypto_t: where the port finds what is here
+typedef struct xrs_crypto_s
+{
+	d0_blind_id_t *(*pubkeys)[MAX_PUBKEYS];
+	char (*pubkeys_fp64)[MAX_PUBKEYS][FP64_SIZE+1];
+	qbool (*pubkeys_havepriv)[MAX_PUBKEYS];
+	qbool (*pubkeys_havesig)[MAX_PUBKEYS];
+	char (*pubkeys_priv_fp64)[MAX_PUBKEYS][FP64_SIZE+1];
+	char *challenge_append;
+	size_t *challenge_append_length;
+	crypto_t *client;
+	const qbool *connect_trying;
+	const lhnetaddress_t *connect_address;
+	double *connect_nextsendtime;
+	const double *realtime;
+	const challenge_t *challenges;
+	const int *keyfp_recommended_length;
+	const cvar_t *aeslevel;
+	const cvar_t *servercpupercent;
+	const cvar_t *servercpumaxtime;
+	const cvar_t *servercpudebug;
+	const cvar_t *developer_networking;
+	const cvar_t *net_sourceaddresscheck;
+	const cvar_t *sv_public;
+}
+xrs_crypto_t;
+extern const xrs_crypto_t xrs_crypto;
+const xrs_crypto_t xrs_crypto =
+{
+	.pubkeys = &pubkeys,
+	.pubkeys_fp64 = &pubkeys_fp64,
+	.pubkeys_havepriv = &pubkeys_havepriv,
+	.pubkeys_havesig = &pubkeys_havesig,
+	.pubkeys_priv_fp64 = &pubkeys_priv_fp64,
+	.challenge_append = challenge_append,
+	.challenge_append_length = &challenge_append_length,
+	.client = &cls.crypto,
+	.connect_trying = &cls.connect_trying,
+	.connect_address = &cls.connect_address,
+	.connect_nextsendtime = &cls.connect_nextsendtime,
+	.realtime = &host.realtime,
+	.challenges = challenges,
+	.keyfp_recommended_length = &crypto_keyfp_recommended_length,
+	.aeslevel = &crypto_aeslevel,
+	.servercpupercent = &crypto_servercpupercent,
+	.servercpumaxtime = &crypto_servercpumaxtime,
+	.servercpudebug = &crypto_servercpudebug,
+	.developer_networking = &developer_networking,
+	.net_sourceaddresscheck = &net_sourceaddresscheck,
+	.sv_public = &sv_public,
+};
+_Static_assert(MAX_PUBKEYS == 16 && FP64_SIZE == 44 && DHKEY_SIZE == 16 && sizeof(challenge_append) == 1400 && MAX_CHALLENGES == 128 && MAX_INPUTLINE == 16384, "sizes differ from crypto/engine.rs");
+_Static_assert(offsetof(crypto_t, client_idfp) == 16 && offsetof(crypto_t, client_keyfp) == 61 && offsetof(crypto_t, client_issigned) == 106 && offsetof(crypto_t, server_idfp) == 107 && offsetof(crypto_t, server_keyfp) == 152, "crypto_t differs from netchan/channel.rs");
+_Static_assert(offsetof(crypto_t, server_issigned) == 197 && offsetof(crypto_t, authenticated) == 198 && offsetof(crypto_t, use_aes) == 199 && offsetof(crypto_t, data) == 200, "crypto_t differs from netchan/channel.rs");
+_Static_assert(CRYPTO_NOMATCH == 0 && CRYPTO_MATCH == 1 && CRYPTO_DISCARD == 2 && CRYPTO_REPLACE == 3, "results differ from crypto/handshake.rs");
+
+// crates/xrs/src/crypto
+void xrs_crypto_clear(crypto_t *crypto);
+crypto_t *xrs_crypto_server_instance(void);
+void xrs_crypto_server_shutdown(void);
+qbool xrs_crypto_finish(crypto_t *out, crypto_t *crypto);
+qbool xrs_crypto_append_to_challenge(char *data_out, size_t *len_out, size_t maxlen_out);
+int xrs_crypto_server_packet(const char *data_in, size_t len_in, char *data_out, size_t *len_out, const lhnetaddress_t *peeraddress);
+int xrs_crypto_client_packet(const char *data_in, size_t len_in, char *data_out, size_t *len_out, const lhnetaddress_t *peeraddress, const char *peeraddressstring);
+qbool xrs_crypto_hostkey(const lhnetaddress_t *peeraddress, int *keyid, char *keyfp, size_t keyfplen, char *idfp, size_t idfplen, int *aeslevel, qbool *issigned);
+qbool xrs_crypto_hostkey_clear(const lhnetaddress_t *peeraddress);
+void xrs_crypto_hostkeys_clear(void);
+void xrs_crypto_hostkeys_print(void);
+const void *xrs_crypto_encrypt(const crypto_t *crypto, const void *data_src, size_t len_src, void *data_dst, size_t *len_dst, size_t len);
+const void *xrs_crypto_decrypt(const crypto_t *crypto, const void *data_src, size_t len_src, void *data_dst, size_t *len_dst, size_t len);
+
+// called by it: the libraries, which can be linked or loaded
+typedef struct xrs_rijndael_s
+{
+	int (*setup_encrypt)(unsigned long *rk, const unsigned char *key, int keybits);
+	int (*setup_decrypt)(unsigned long *rk, const unsigned char *key, int keybits);
+	void (*encrypt)(const unsigned long *rk, int nrounds, const unsigned char plaintext[16], unsigned char ciphertext[16]);
+	void (*decrypt)(const unsigned long *rk, int nrounds, const unsigned char ciphertext[16], unsigned char plaintext[16]);
+}
+xrs_rijndael_t;
+_Static_assert(D0_RIJNDAEL_RKLENGTH(DHKEY_SIZE * 8) == 44 && D0_RIJNDAEL_NROUNDS(DHKEY_SIZE * 8) == 10, "d0_rijndael differs from crypto/packet.rs");
+qbool xrs_crypto_available(void);
+qbool xrs_crypto_hmac(unsigned char *out, const unsigned char *in, int n, const unsigned char *key);
+qbool xrs_crypto_rijndael(xrs_rijndael_t *functions);
+d0_blind_id_t *xrs_d0_new(void);
+void xrs_d0_free(d0_blind_id_t *id);
+int xrs_d0_copy(d0_blind_id_t *id, const d0_blind_id_t *from);
+int xrs_d0_start(d0_blind_id_t *id, char *out, size_t *outlen);
+int xrs_d0_challenge(d0_blind_id_t *id, const char *in, size_t inlen, char *out, size_t *outlen);
+int xrs_d0_response(d0_blind_id_t *id, const char *in, size_t inlen, char *out, size_t *outlen);
+int xrs_d0_verify(d0_blind_id_t *id, const char *in, size_t inlen, char *msg, size_t *msglen, int *status);
+int xrs_d0_fingerprint(const d0_blind_id_t *id, char *out, size_t *outlen);
+int xrs_d0_sessionkey(const d0_blind_id_t *id, char *out, size_t *outlen);
+
+qbool xrs_crypto_available(void) { return Crypto_Available(); }
+qbool xrs_crypto_hmac(unsigned char *out, const unsigned char *in, int n, const unsigned char *key) { return HMAC_SHA256_32BYTES(out, in, n, key, DHKEY_SIZE); }
+qbool xrs_crypto_rijndael(xrs_rijndael_t *functions)
+{
+	if (!d0_rijndael_dll)
+		return false;
+	functions->setup_encrypt = qd0_rijndael_setup_encrypt;
+	functions->setup_decrypt = qd0_rijndael_setup_decrypt;
+	functions->encrypt = qd0_rijndael_encrypt;
+	functions->decrypt = qd0_rijndael_decrypt;
+	return true;
+}
+d0_blind_id_t *xrs_d0_new(void) { return qd0_blind_id_new(); }
+void xrs_d0_free(d0_blind_id_t *id) { qd0_blind_id_free(id); }
+int xrs_d0_copy(d0_blind_id_t *id, const d0_blind_id_t *from) { return qd0_blind_id_copy(id, from); }
+int xrs_d0_start(d0_blind_id_t *id, char *out, size_t *outlen) { return qd0_blind_id_authenticate_with_private_id_start(id, true, false, "XONOTIC", 8, out, outlen); }
+int xrs_d0_challenge(d0_blind_id_t *id, const char *in, size_t inlen, char *out, size_t *outlen) { D0_BOOL status; return qd0_blind_id_authenticate_with_private_id_challenge(id, true, false, in, inlen, out, outlen, &status); }
+int xrs_d0_response(d0_blind_id_t *id, const char *in, size_t inlen, char *out, size_t *outlen) { return qd0_blind_id_authenticate_with_private_id_response(id, in, inlen, out, outlen); }
+int xrs_d0_verify(d0_blind_id_t *id, const char *in, size_t inlen, char *msg, size_t *msglen, int *status) { return qd0_blind_id_authenticate_with_private_id_verify(id, in, inlen, msg, msglen, status); }
+int xrs_d0_fingerprint(const d0_blind_id_t *id, char *out, size_t *outlen) { return qd0_blind_id_fingerprint64_public_id(id, out, outlen); }
+int xrs_d0_sessionkey(const d0_blind_id_t *id, char *out, size_t *outlen) { return qd0_blind_id_sessionkey_public_id(id, out, outlen); }
+
+// the engine's side
+#define Crypto_ClearHostKeys xrs_crypto_hostkeys_clear
+#define Crypto_ClearHostKey xrs_crypto_hostkey_clear
+
+qbool Crypto_FinishInstance(crypto_t *out, crypto_t *crypto)
+{
+	return xrs_crypto_finish(out, crypto);
+}
+
+crypto_t *Crypto_ServerGetInstance(lhnetaddress_t *peeraddress)
+{
+	return xrs_crypto_server_instance();
+}
+
+qbool Crypto_RetrieveHostKey(lhnetaddress_t *peeraddress, int *keyid, char *keyfp, size_t keyfplen, char *idfp, size_t idfplen, int *aeslevel, qbool *issigned)
+{
+	return xrs_crypto_hostkey(peeraddress, keyid, keyfp, keyfplen, idfp, idfplen, aeslevel, issigned);
+}
+#endif
 int Crypto_RetrieveLocalKey(int keyid, char *keyfp, size_t keyfplen, char *idfp, size_t idfplen, qbool *issigned) // return value: -1 if more to come, +1 if valid, 0 if end of list
 {
 	if(keyid < 0 || keyid >= MAX_PUBKEYS)
@@ -1042,14 +1188,20 @@ static int Crypto_d0_unlockmutex(void *m)
 
 void Crypto_Shutdown(void)
 {
+#ifndef XRS_RUST
 	crypto_t *crypto;
 	int i;
+#endif
 
 	Crypto_Rijndael_CloseLibrary();
 
 	if(d0_blind_id_dll)
 	{
 		// free memory
+#ifdef XRS_RUST
+		xrs_crypto_server_shutdown();
+		xrs_crypto_clear(&cls.crypto);
+#else
 		for(i = 0; i < MAX_CRYPTOCONNECTS; ++i)
 		{
 			crypto = &cryptoconnects[i].crypto;
@@ -1058,6 +1210,7 @@ void Crypto_Shutdown(void)
 		memset(cryptoconnects, 0, sizeof(cryptoconnects));
 		crypto = &cls.crypto;
 		CLEAR_CDATA;
+#endif
 
 		Crypto_UnloadKeys();
 
@@ -1090,7 +1243,9 @@ void Crypto_Init(void)
 
 	(void) Crypto_Rijndael_OpenLibrary(); // if this fails, it's uncritical
 
+#ifndef XRS_RUST
 	Crypto_InitHostKeys();
+#endif
 }
 // end
 
@@ -1402,15 +1557,20 @@ static void Crypto_Keys_f(cmd_state_t *cmd)
 
 static void Crypto_HostKeys_f(cmd_state_t *cmd)
 {
+#ifndef XRS_RUST
 	int i;
 	crypto_storedhostkey_t *hk;
 	char buf[128];
+#endif
 
 	if(!d0_blind_id_dll)
 	{
 		Con_Print("libd0_blind_id DLL not found, this command is inactive.\n");
 		return;
 	}
+#ifdef XRS_RUST
+	xrs_crypto_hostkeys_print();
+#else
 	for(i = 0; i < CRYPTO_HOSTKEY_HASHSIZE; ++i)
 	{
 		for(hk = crypto_storedhostkey_hashtable[i]; hk; hk = hk->next)
@@ -1423,6 +1583,7 @@ static void Crypto_HostKeys_f(cmd_state_t *cmd)
 					buf);
 		}
 	}
+#endif
 }
 
 static void Crypto_HostKey_Clear_f(cmd_state_t *cmd)
@@ -1469,6 +1630,7 @@ void Crypto_Init_Commands(void)
 // end
 
 // AES encryption
+#ifndef XRS_RUST
 static void aescpy(unsigned char *key, const unsigned char *iv, unsigned char *dst, const unsigned char *src, size_t len)
 {
 	const unsigned char *xorpos = iv;
@@ -1684,6 +1846,17 @@ const void *Crypto_DecryptPacket(crypto_t *crypto, const void *data_src, size_t 
 		return data_src;
 	}
 }
+#else
+const void *Crypto_EncryptPacket(crypto_t *crypto, const void *data_src, size_t len_src, void *data_dst, size_t *len_dst, size_t len)
+{
+	return xrs_crypto_encrypt(crypto, data_src, len_src, data_dst, len_dst, len);
+}
+
+const void *Crypto_DecryptPacket(crypto_t *crypto, const void *data_src, size_t len_src, void *data_dst, size_t *len_dst, size_t len)
+{
+	return xrs_crypto_decrypt(crypto, data_src, len_src, data_dst, len_dst, len);
+}
+#endif
 // end
 
 const char *Crypto_GetInfoResponseDataString(void)
@@ -1693,6 +1866,7 @@ const char *Crypto_GetInfoResponseDataString(void)
 }
 
 // network protocol
+#ifndef XRS_RUST
 qbool Crypto_ServerAppendToChallenge(const char *data_in, size_t len_in, char *data_out, size_t *len_out, size_t maxlen_out)
 {
 	// cheap op, all is precomputed
@@ -2630,6 +2804,22 @@ int Crypto_ClientParsePacket(const char *data_in, size_t len_in, char *data_out,
 
 	return CRYPTO_NOMATCH;
 }
+#else
+qbool Crypto_ServerAppendToChallenge(const char *data_in, size_t len_in, char *data_out, size_t *len_out, size_t maxlen_out)
+{
+	return xrs_crypto_append_to_challenge(data_out, len_out, maxlen_out);
+}
+
+int Crypto_ServerParsePacket(const char *data_in, size_t len_in, char *data_out, size_t *len_out, lhnetaddress_t *peeraddress)
+{
+	return xrs_crypto_server_packet(data_in, len_in, data_out, len_out, peeraddress);
+}
+
+int Crypto_ClientParsePacket(const char *data_in, size_t len_in, char *data_out, size_t *len_out, lhnetaddress_t *peeraddress, const char *peeraddressstring)
+{
+	return xrs_crypto_client_packet(data_in, len_in, data_out, len_out, peeraddress, peeraddressstring);
+}
+#endif
 
 size_t Crypto_SignData(const void *data, size_t datasize, int keyid, void *signed_data, size_t signed_size)
 {
