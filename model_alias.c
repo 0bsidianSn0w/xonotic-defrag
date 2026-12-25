@@ -21,6 +21,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "quakedef.h"
 #include "image.h"
 #include "r_shadow.h"
+#ifdef XRS_RUST
+#include "xrs_skins.h"
+#endif
 #include "mod_skeletal_animatevertices_generic.h"
 #ifdef SSE_POSSIBLE
 #include "mod_skeletal_animatevertices_sse.h"
@@ -1172,6 +1175,9 @@ static void Mod_MDL_LoadFrames (unsigned char* datapointer, int inverts, int *ve
 
 void Mod_BuildAliasSkinsFromSkinFiles(texture_t *skin, skinfile_t *skinfile, const char *meshname, const char *shadername)
 {
+#ifdef XRS_RUST
+	xrs_skins_build(&xrs_skins_env, loadmodel, skin, skinfile, meshname, shadername);
+#else
 	int i;
 	char stripbuf[MAX_QPATH];
 	skinfileitem_t *skinfileitem;
@@ -1213,6 +1219,7 @@ void Mod_BuildAliasSkinsFromSkinFiles(texture_t *skin, skinfile_t *skinfile, con
 		Image_StripImageExtension(shadername, stripbuf, sizeof(stripbuf));
 		Mod_LoadTextureFromQ3Shader(loadmodel->mempool, loadmodel->name, skin, stripbuf, true, true, (r_mipskins.integer ? TEXF_MIPMAP : 0) | TEXF_ALPHA | TEXF_PICMIP | TEXF_COMPRESS, MATERIALFLAG_WALL);
 	}
+#endif
 }
 
 #ifdef XRS_RUST
@@ -1334,6 +1341,28 @@ extern cvar_t r_nolerp_list;
 #define BOUNDI(VALUE,MIN,MAX) if (VALUE < MIN || VALUE >= MAX) Host_Error("model %s has an invalid ##VALUE (%d exceeds %d - %d)", loadmodel->name, VALUE, MIN, MAX);
 #define BOUNDF(VALUE,MIN,MAX) if (VALUE < MIN || VALUE >= MAX) Host_Error("model %s has an invalid ##VALUE (%f exceeds %f - %f)", loadmodel->name, VALUE, MIN, MAX);
 #endif
+#ifdef XRS_RUST
+void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	msurface_t *surface;
+	const mdl_t *pinmodel = (const mdl_t *)buffer;
+	unsigned char *startskins;
+	int totalskins;
+	xrs_modload_mdl(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0, &startskins, &totalskins);
+	if (strstr(r_nolerp_list.string, loadmodel->name))
+		loadmodel->nolerp = true;
+	if (!xrs_skins_mdl(&xrs_skins_env, loadmodel, startskins, bufferend, totalskins, LittleLong(pinmodel->skinwidth), LittleLong(pinmodel->skinheight)))
+		Host_Error("model %s is broken (data out of bounds)", loadmodel->name);
+
+	surface = loadmodel->data_surfaces;
+	surface->texture = loadmodel->data_textures;
+	surface->num_firsttriangle = 0;
+	surface->num_triangles = loadmodel->surfmesh.num_triangles;
+	surface->num_firstvertex = 0;
+	surface->num_vertices = loadmodel->surfmesh.num_vertices;
+	Mod_Alias_MakeCollision();
+}
+#else
 void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	int i, j, totalskins, skinwidth, skinheight, groupskins;
@@ -1349,15 +1378,6 @@ void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 	animscene_t *tempskinscenes;
 	texture_t *tempaliasskins;
 	skinfile_t *skinfiles;
-#ifdef XRS_RUST
-	xrs_modload_mdl(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0, &startskins, &totalskins);
-	pinmodel = (mdl_t *)buffer;
-	skinwidth = LittleLong (pinmodel->skinwidth);
-	skinheight = LittleLong (pinmodel->skinheight);
-
-	if (strstr(r_nolerp_list.string, loadmodel->name))
-		loadmodel->nolerp = true;
-#else
 	int version, groupframes, numverts;
 	float scales, scalet;
 	unsigned char *data;
@@ -1563,7 +1583,6 @@ void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 
 	Mem_Free(vertst);
 	Mem_Free(vertremap);
-#endif
 
 	// load the skins
 	skinfiles = Mod_LoadSkinFiles();
@@ -1699,7 +1718,26 @@ void Mod_IDP0_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
 	}
 }
+#endif
 
+#ifdef XRS_RUST
+void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	msurface_t *surface;
+	xrs_modload_md2_header(loadmodel, buffer, bufferend);
+	if (!xrs_skins_md2(&xrs_skins_env, loadmodel, buffer, bufferend, LittleLong(((const md2_t *)buffer)->ofs_skins)))
+		Host_Error("model %s is broken (data out of bounds)", loadmodel->name);
+	xrs_modload_md2_mesh(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0);
+
+	surface = loadmodel->data_surfaces;
+	surface->texture = loadmodel->data_textures;
+	surface->num_firsttriangle = 0;
+	surface->num_triangles = loadmodel->surfmesh.num_triangles;
+	surface->num_firstvertex = 0;
+	surface->num_vertices = loadmodel->surfmesh.num_vertices;
+	Mod_Alias_MakeCollision();
+}
+#else
 void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 {
 	int i;
@@ -1708,7 +1746,6 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 	unsigned char *base;
 	char *inskin;
 	skinfile_t *skinfiles;
-#ifndef XRS_RUST
 	int j, hashindex, numxyz, numst, xyz, st, skinwidth, skinheight, *vertremap, version, end;
 	float iskinwidth, iskinheight;
 	unsigned char *data;
@@ -1723,14 +1760,10 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 		unsigned short st;
 	}
 	*hash, **md2verthash, *md2verthashdata;
-#endif
 
 	pinmodel = (md2_t *)buffer;
 	base = (unsigned char *)buffer;
 
-#ifdef XRS_RUST
-	xrs_modload_md2_header(loadmodel, buffer, bufferend);
-#else
 	version = LittleLong (pinmodel->version);
 	if (version != MD2ALIAS_VERSION)
 		Host_Error ("%s has wrong version number (%i should be %i)",
@@ -1796,7 +1829,6 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 	loadmodel->surfmesh.data_element3i = (int *)data;data += loadmodel->surfmesh.num_triangles * sizeof(int[3]);
 
 	loadmodel->synctype = ST_RAND;
-#endif
 
 	// load the skins
 	inskin = (char *)(base + LittleLong(pinmodel->ofs_skins));
@@ -1837,9 +1869,6 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->skinscenes[i].framerate = 10;
 	}
 
-#ifdef XRS_RUST
-	xrs_modload_md2_mesh(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0);
-#else
 	// load the triangles and stvert data
 	inst = (unsigned short *)(base + LittleLong(pinmodel->ofs_st));
 	intri = (md2triangle_t *)(base + LittleLong(pinmodel->ofs_tris));
@@ -1943,7 +1972,6 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 
 	loadmodel->surfmesh.isanimated = Mod_Alias_CalculateBoundingBox();
 	Mod_Alias_MorphMesh_CompileFrames();
-#endif
 	if(mod_alias_force_animated.string[0])
 		loadmodel->surfmesh.isanimated = mod_alias_force_animated.integer != 0;
 
@@ -1965,6 +1993,7 @@ void Mod_IDP2_Load(model_t *mod, void *buffer, void *bufferend)
 		loadmodel->PointSuperContents = Mod_CollisionBIH_PointSuperContents_Mesh;
 	}
 }
+#endif
 
 #ifndef XRS_RUST
 void Mod_IDP3_Load(model_t *mod, void *buffer, void *bufferend)
@@ -4426,4 +4455,21 @@ void Mod_INTERQUAKEMODEL_Load(model_t *mod, void *buffer, void *bufferend)
 	if (xrs_modload_iqm(loadmodel, buffer, bufferend, r_smoothnormals_areaweighting.integer != 0))
 		Mod_Alias_MakeCollision();
 }
+#endif
+
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/skins
+extern cvar_t r_mipsprites, gl_texturecompression_sprites;
+void xrs_vmstr_truncated(const char *func, size_t dsize, const char *dst);
+static void *xrs_skins_alloc(mempool_t *pool, size_t size) { return Mem_Alloc(pool, size); }
+static void xrs_skins_free(void *data) { Mem_Free(data); }
+
+const xrs_skins_env_t xrs_skins_env =
+{
+	&cls.state, &developer_extra.integer, &r_mipskins.integer, &r_fullbrights.integer, &r_mipsprites.integer, &gl_texturecompression.integer, &gl_texturecompression_sprites.integer,
+	palette_bgra_transparent,
+	xrs_skins_alloc, xrs_skins_free, Con_Printf, Con_DPrintf, Host_Error, dpsnprintf, xrs_vmstr_truncated, Image_StripImageExtension,
+	Mod_LoadSkinFiles, Mod_FreeSkinFiles, Mod_LoadTextureFromQ3Shader, Mod_LoadCustomMaterial, Mod_CreateShaderPass,
+	R_SkinFrame_LoadExternal, R_SkinFrame_LoadMissing, R_SkinFrame_LoadInternalQuake, R_SkinFrame_LoadInternalBGRA, Image_Copy8bitBGRA, R_Model_Sprite_Draw,
+};
 #endif

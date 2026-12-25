@@ -24,6 +24,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "image.h"
+#ifdef XRS_RUST
+#include "r_shadow.h"
+#include "xrs_skins.h"
+#endif
 
 cvar_t r_mipsprites = {CF_CLIENT | CF_ARCHIVE, "r_mipsprites", "1", "mipmaps sprites so they render faster in the distance and do not display noise artifacts"};
 cvar_t r_labelsprites_scale = {CF_CLIENT | CF_ARCHIVE, "r_labelsprites_scale", "1", "global scale to apply to label sprites before conversion to HUD coordinates"};
@@ -57,6 +61,18 @@ void Mod_SpriteInit (void)
 	Cvar_RegisterVariable(&r_track_sprites_scaleh);
 }
 
+#ifdef XRS_RUST
+// xonotic-rs: crates/xrs/src/skins/sprite.rs
+void Mod_IDSP_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	xrs_skins_idsp(&xrs_skins_env, loadmodel, buffer, bufferend);
+}
+
+void Mod_IDS2_Load(model_t *mod, void *buffer, void *bufferend)
+{
+	xrs_skins_ids2(&xrs_skins_env, loadmodel, buffer, bufferend);
+}
+#else
 static void Mod_SpriteSetupTexture(texture_t *texture, skinframe_t *skinframe, qbool fullbright, qbool additive)
 {
 	if (!skinframe)
@@ -480,3 +496,4 @@ void Mod_IDS2_Load(model_t *mod, void *buffer, void *bufferend)
 	// Mere texture chanegs OTOH shouldn't require isanimated to be 1.
 	loadmodel->surfmesh.isanimated = loadmodel->numframes > 1 || (loadmodel->animscenes && loadmodel->animscenes[0].framecount > 1);
 }
+#endif
