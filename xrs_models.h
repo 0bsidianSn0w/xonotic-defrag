@@ -53,7 +53,7 @@ typedef struct xrs_models_env_s
 	void (*printf)(const char *fmt, ...);
 	void (*dprintf)(const char *fmt, ...);
 	void (*error)(const char *fmt, ...);
-	int (*snprintf)(char *buffer, size_t buffersize, const char *format, ...);
+	int (*formatted)(char *buffer, size_t buffersize, const char *format, ...);
 	void (*truncated)(const char *func, size_t dsize, const char *dst);
 	void (*pushloading)(const char *msg, float len_in_parent);
 	void (*poploading)(qbool redraw);

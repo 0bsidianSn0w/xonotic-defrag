@@ -41,7 +41,7 @@ typedef struct xrs_lightgen_env_s
 	// functions
 	void *(*alloc)(mempool_t *pool, size_t size);
 	void (*free)(void *data);
-	int (*snprintf)(char *buffer, size_t buffersize, const char *format, ...);
+	int (*formatted)(char *buffer, size_t buffersize, const char *format, ...);
 	int (*lightinfo)(unsigned int lightindex, float *origin, float *radius, float *color);
 	void (*svbsp_init)(svbsp_t *b, const float *origin, int maxnodes, svbsp_node_t *nodes);
 	int (*svbsp_add)(svbsp_t *b, int numpoints, const float *points, int insertoccluder, void (*fragmentcallback)(void *fragmentcallback_pointer1, int fragmentcallback_number1, svbsp_t *b, int numpoints, const float *points), void *fragmentcallback_pointer1, int fragmentcallback_number1);
