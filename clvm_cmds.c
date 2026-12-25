@@ -9,6 +9,9 @@
 #ifdef XRS_RUST
 // xonotic-rs: the builtins that work on entities, tags, skeletons and polygons are crates/xrs/src/clvm
 #include "xrs_clvm.h"
+// and the others that do more than to call the engine crates/xrs/src/clvm2; their C is under #ifndef XRS_CLVM2_H,
+// which this defines
+#include "xrs_clvm2.h"
 #endif
 
 //============================================================================
@@ -29,6 +32,7 @@ extern cvar_t v_flipped;
 r_refdef_view_t csqc_original_r_refdef_view;
 r_refdef_view_t csqc_main_r_refdef_view;
 
+#ifndef XRS_CLVM2_H
 // #1 void(vector ang) makevectors
 static void VM_CL_makevectors (prvm_prog_t *prog)
 {
@@ -263,6 +267,7 @@ static void VM_CL_pointsound(prvm_prog_t *prog)
 	// Send World Entity as Entity to Play Sound (for CSQC, that is MAX_EDICTS)
 	S_StartSound(MAX_EDICTS, 0, S_FindName(sample), org, fvolume, attenuation);
 }
+#endif
 
 // #14 entity() spawn
 static void VM_CL_spawn (prvm_prog_t *prog)
@@ -272,6 +277,7 @@ static void VM_CL_spawn (prvm_prog_t *prog)
 	VM_RETURN_EDICT(ed);
 }
 
+#ifndef XRS_CLVM2_H
 static void CL_VM_SetTraceGlobals(prvm_prog_t *prog, const trace_t *trace, int svent)
 {
 	VM_SetTraceGlobals(prog, trace);
@@ -455,6 +461,7 @@ static void VM_CL_precache_model (prvm_prog_t *prog)
 	}
 	VM_Warning(prog, "VM_CL_precache_model: model \"%s\" not found\n", name);
 }
+#endif
 
 #ifndef XRS_RUST
 // #22 entity(vector org, float rad) findradius
@@ -561,6 +568,7 @@ static void VM_CL_findbox (prvm_prog_t *prog)
 }
 #endif
 
+#ifndef XRS_CLVM2_H
 // #34 float() droptofloor
 static void VM_CL_droptofloor (prvm_prog_t *prog)
 {
@@ -708,6 +716,7 @@ static void VM_CL_pointcontents (prvm_prog_t *prog)
 	VectorCopy(PRVM_G_VECTOR(OFS_PARM0), point);
 	PRVM_G_FLOAT(OFS_RETURN) = Mod_Q1BSP_NativeContentsFromSuperContents(CL_PointSuperContents(point));
 }
+#endif
 
 // #48 void(vector o, vector d, float color, float count) particle
 static void VM_CL_particle (prvm_prog_t *prog)
@@ -735,6 +744,7 @@ static void VM_CL_ambientsound (prvm_prog_t *prog)
 	S_StaticSound (s, f, PRVM_G_FLOAT(OFS_PARM2), PRVM_G_FLOAT(OFS_PARM3)*64);
 }
 
+#ifndef XRS_CLVM2_H
 // #92 vector(vector org[, float lpflag]) getlight (DP_QC_GETLIGHT)
 static void VM_CL_getlight (prvm_prog_t *prog)
 {
@@ -754,6 +764,7 @@ static void VM_CL_getlight (prvm_prog_t *prog)
 	if (PRVM_clientglobalvector(getlight_dir))
 		VectorCopy(diffusenormal, PRVM_clientglobalvector(getlight_dir));
 }
+#endif
 
 //============================================================================
 //[515]: SCENE MANAGER builtins
@@ -761,6 +772,9 @@ static void VM_CL_getlight (prvm_prog_t *prog)
 extern cvar_t v_yshearing;
 void CSQC_R_RecalcView (void)
 {
+#ifdef XRS_CLVM2_H
+	xrs_clvm2_recalcview();
+#else
 	extern matrix4x4_t viewmodelmatrix_nobob;
 	extern matrix4x4_t viewmodelmatrix_withbob;
 	Matrix4x4_CreateFromQuakeEntity(&r_refdef.view.matrix, cl.csqc_vieworigin[0], cl.csqc_vieworigin[1], cl.csqc_vieworigin[2], cl.csqc_viewangles[0], cl.csqc_viewangles[1], cl.csqc_viewangles[2], 1);
@@ -769,8 +783,10 @@ void CSQC_R_RecalcView (void)
 	Matrix4x4_Copy(&viewmodelmatrix_nobob, &r_refdef.view.matrix);
 	Matrix4x4_ConcatScale(&viewmodelmatrix_nobob, cl_viewmodel_scale.value);
 	Matrix4x4_Concat(&viewmodelmatrix_withbob, &r_refdef.view.matrix, &cl.csqc_viewmodelmatrixfromengine);
+#endif
 }
 
+#ifndef XRS_CLVM2_H
 //#300 void() clearscene (EXT_CSQC)
 static void VM_CL_R_ClearScene (prvm_prog_t *prog)
 {
@@ -791,6 +807,7 @@ static void VM_CL_R_ClearScene (prvm_prog_t *prog)
 	// clear the CL_Mesh_Scene() used for CSQC polygons and engine effects, they will be added by CSQC_RelinkAllEntities and manually created by CSQC
 	CL_MeshEntities_Scene_Clear();
 }
+#endif
 
 //#301 void(float mask) addentities (EXT_CSQC)
 #if defined(__GNUC__) || defined(__clang__)
@@ -858,6 +875,7 @@ static void VM_CL_R_AddEntity (prvm_prog_t *prog)
 }
 #endif
 
+#ifndef XRS_CLVM2_H
 //#303 float(float property, ...) setproperty (EXT_CSQC)
 //#303 float(float property) getproperty
 //#303 vector(float property) getpropertyvec
@@ -1273,6 +1291,7 @@ static void VM_CL_project (prvm_prog_t *prog)
 	// after transforming, relative position to viewport (0..1) = 0.5 * (1 + v[2]/v[0]/-frustum_{x \or y})
 	// as 2D drawing honors the viewport too, to get the same pixel, we simply multiply this by conwidth/height
 }
+#endif
 
 //=============================================================================
 // Draw builtins (client & menu)
@@ -1330,6 +1349,7 @@ string	precache_pic(string pic)
 #define PRECACHE_PIC_NOTPERSISTENT 2
 //#define PRECACHE_PIC_NOCLAMP 4
 #define PRECACHE_PIC_MIPMAP 8
+#ifndef XRS_CLVM2_H
 void VM_precache_pic(prvm_prog_t *prog)
 {
 	const char	*s;
@@ -1355,6 +1375,7 @@ void VM_precache_pic(prvm_prog_t *prog)
 	if( !Draw_IsPicLoaded(Draw_CachePic_Flags(s, flags | CACHEPICFLAG_QUIET)) )
 		PRVM_G_INT(OFS_RETURN) = OFS_NULL;
 }
+#endif
 
 /*
 =========
@@ -1375,6 +1396,7 @@ void VM_freepic(prvm_prog_t *prog)
 	Draw_FreePic(s);
 }
 
+#ifndef XRS_CLVM2_H
 static void getdrawfontscale(prvm_prog_t *prog, float *sx, float *sy)
 {
 	vec3_t v;
@@ -2000,6 +2022,7 @@ void VM_drawsetcliparea(prvm_prog_t *prog)
 
 	DrawQ_SetClipArea(x, y, w, h);
 }
+#endif
 
 /*
 =========
@@ -2018,6 +2041,7 @@ void VM_drawresetcliparea(prvm_prog_t *prog)
 	DrawQ_ResetClipArea();
 }
 
+#ifndef XRS_CLVM2_H
 /*
 =========
 VM_getimagesize
@@ -2171,6 +2195,7 @@ static void VM_CL_modelnameforindex (prvm_prog_t *prog)
 	model = CL_GetModelByIndex((int)PRVM_G_FLOAT(OFS_PARM0));
 	PRVM_G_INT(OFS_RETURN) = model ? PRVM_SetEngineString(prog, model->name) : 0;
 }
+#endif
 
 //#335 float(string effectname) particleeffectnum (EXT_CSQC)
 static void VM_CL_particleeffectnum (prvm_prog_t *prog)
@@ -2183,6 +2208,7 @@ static void VM_CL_particleeffectnum (prvm_prog_t *prog)
 	PRVM_G_FLOAT(OFS_RETURN) = i;
 }
 
+#ifndef XRS_CLVM2_H
 // #336 void(entity ent, float effectnum, vector start, vector end[, float color]) trailparticles (EXT_CSQC)
 static void VM_CL_trailparticles (prvm_prog_t *prog)
 {
@@ -2273,6 +2299,7 @@ static void VM_CL_boxparticles (prvm_prog_t *prog)
 	else
 		CL_ParticleBox(effectnum, count, origin_from, origin_to, dir_from, dir_to, NULL, 0, true, true, tintmins, tintmaxs, fade);
 }
+#endif
 
 //#531 void(float pause) setpause
 static void VM_CL_setpause(prvm_prog_t *prog)
@@ -2295,6 +2322,7 @@ static void VM_CL_setcursormode (prvm_prog_t *prog)
 	cl_ignoremousemoves = 2;
 }
 
+#ifndef XRS_CLVM2_H
 //#344 vector() getmousepos (DP_CSQC)
 static void VM_CL_getmousepos(prvm_prog_t *prog)
 {
@@ -2307,6 +2335,7 @@ static void VM_CL_getmousepos(prvm_prog_t *prog)
 	else
 		VectorSet(PRVM_G_VECTOR(OFS_RETURN), in_mouse_x * vid_conwidth.integer / vid.mode.width, in_mouse_y * vid_conheight.integer / vid.mode.height, 0);
 }
+#endif
 
 #ifndef XRS_RUST
 //#345 float(float framenum) getinputstate (EXT_CSQC)
@@ -2355,6 +2384,7 @@ static void VM_CL_setsensitivityscale (prvm_prog_t *prog)
 #define PMF_LADDER 2 // not used by DP, FTEQW sets this in runplayerphysics but does not read it
 #define PMF_DUCKED 4 // FIXME FTEQW doesn't have this for Q1 like movement because Q1 cannot crouch
 #define PMF_ONGROUND 8 // FIXME FTEQW doesn't have this for Q1 like movement and expects CSQC code to do its own trace, this is stupid CPU waste
+#ifndef XRS_CLVM2_H
 static void VM_CL_runplayerphysics (prvm_prog_t *prog)
 {
 	cl_clientmovement_state_t s;
@@ -2490,6 +2520,7 @@ static void VM_CL_setlistener (prvm_prog_t *prog)
 	Matrix4x4_FromVectors(&cl.csqc_listenermatrix, forward, left, up, origin);
 	cl.csqc_usecsqclistener = true;	//use csqc listener at this frame
 }
+#endif
 
 //#352 void(string cmdname) registercommand (EXT_CSQC)
 static void VM_CL_registercmd (prvm_prog_t *prog)
@@ -2498,6 +2529,7 @@ static void VM_CL_registercmd (prvm_prog_t *prog)
 	Cmd_AddCommand(CF_CLIENT, PRVM_G_STRING(OFS_PARM0), NULL, "console command created by QuakeC");
 }
 
+#ifndef XRS_CLVM2_H
 //#360 float() ReadByte (EXT_CSQC)
 static void VM_CL_ReadByte (prvm_prog_t *prog)
 {
@@ -2736,6 +2768,7 @@ static void VM_CL_copyentity (prvm_prog_t *prog)
 
 	CL_LinkEdict(out);
 }
+#endif
 
 //=================================================================//
 
@@ -2754,6 +2787,7 @@ static void VM_CL_effect (prvm_prog_t *prog)
 		Con_Printf(CON_ERROR "VM_CL_effect: Could not load model '%s'\n", PRVM_G_STRING(OFS_PARM1));
 }
 
+#ifndef XRS_CLVM2_H
 // #405 void(vector org, vector velocity, float howmany) te_blood (DP_TE_BLOOD)
 static void VM_CL_te_blood (prvm_prog_t *prog)
 {
@@ -2800,6 +2834,7 @@ static void VM_CL_te_explosionrgb (prvm_prog_t *prog)
 	Matrix4x4_CreateTranslate(&tempmatrix, pos2[0], pos2[1], pos2[2]);
 	CL_AllocLightFlash(NULL, &tempmatrix, 350, PRVM_G_VECTOR(OFS_PARM1)[0], PRVM_G_VECTOR(OFS_PARM1)[1], PRVM_G_VECTOR(OFS_PARM1)[2], 700, 0.5, NULL, -1, true, 1, 0.25, 0.25, 1, 1, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
 }
+#endif
 
 // #408 void(vector mincorner, vector maxcorner, vector vel, float howmany, float color, float gravityflag, float randomveljitter) te_particlecube (DP_TE_PARTICLECUBE)
 static void VM_CL_te_particlecube (prvm_prog_t *prog)
@@ -2834,6 +2869,7 @@ static void VM_CL_te_particlesnow (prvm_prog_t *prog)
 	CL_ParticleRain(mincorner, maxcorner, vel, (int)PRVM_G_FLOAT(OFS_PARM3), (int)PRVM_G_FLOAT(OFS_PARM4), 1);
 }
 
+#ifndef XRS_CLVM2_H
 // #411 void(vector org, vector vel, float howmany) te_spark
 static void VM_CL_te_spark (prvm_prog_t *prog)
 {
@@ -3162,6 +3198,7 @@ static void VM_CL_te_flamejet (prvm_prog_t *prog)
 	CL_FindNonSolidLocation(pos, pos2, 4);
 	CL_ParticleEffect(EFFECT_TE_FLAMEJET, PRVM_G_FLOAT(OFS_PARM2), pos2, pos2, vel, vel, NULL, 0);
 }
+#endif
 
 
 #ifdef XRS_RUST
@@ -3521,6 +3558,7 @@ static void VM_CL_gettaginfo (prvm_prog_t *prog)
 //====================
 
 // particle theme struct
+#ifndef XRS_CLVM2_H
 typedef struct vmparticletheme_s
 {
 	unsigned short typeindex;
@@ -4038,6 +4076,7 @@ static void VM_CL_SpawnParticleDelayed (prvm_prog_t *prog)
 	//part->delayedcollisions = cl.time + PRVM_G_FLOAT(OFS_PARM3);
 	PRVM_G_FLOAT(OFS_RETURN) = 0;
 }
+#endif
 
 //====================
 //CSQC engine entities query
@@ -4135,6 +4174,7 @@ static void VM_CL_GetEntity (prvm_prog_t *prog)
 //QC POLYGON functions
 //====================
 
+#ifndef XRS_CLVM2_H
 //#304 void() renderscene (EXT_CSQC)
 // moved that here to reset the polygons,
 // resetting them earlier causes R_Mesh_Draw to be called with numvertices = 0
@@ -4178,6 +4218,7 @@ static void VM_CL_R_RenderScene (prvm_prog_t *prog)
 		csqc_original_r_refdef_view.ismain = false;
 	}
 }
+#endif
 
 //void(string texturename, float flag[, float is2d]) R_BeginPolygon
 static void VM_CL_R_PolygonBegin (prvm_prog_t *prog)
@@ -4315,6 +4356,7 @@ static void VM_CL_R_PolygonEnd (prvm_prog_t *prog)
 }
 #endif
 
+#ifndef XRS_CLVM2_H
 /*
 =============
 CL_CheckBottom
@@ -4565,6 +4607,7 @@ static void VM_CL_walkmove (prvm_prog_t *prog)
 	prog->xfunction = oldf;
 	PRVM_clientglobaledict(self) = oldself;
 }
+#endif
 
 /*
 ===============
@@ -4581,6 +4624,7 @@ static void VM_CL_serverkey(prvm_prog_t *prog)
 	PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, string, strlen(string));
 }
 
+#ifndef XRS_CLVM2_H
 /*
 =================
 VM_CL_checkpvs
@@ -4649,6 +4693,7 @@ static void VM_CL_checkpvs (prvm_prog_t *prog)
 	PRVM_G_FLOAT(OFS_RETURN) = cl.worldmodel->brush.BoxTouchingPVS(cl.worldmodel, fatpvs, mi, ma);
 #endif
 }
+#endif
 
 // #263 float(float modlindex) skel_create = #263; // (FTE_CSQC_SKELETONOBJECTS) create a skeleton (be sure to assign this value into .skeletonindex for use), returns skeleton index (1 or higher) on success, returns 0 on failure  (for example if the modelindex is not skeletal), it is recommended that you create a new skeleton if you change modelindex.
 static void VM_CL_skel_create(prvm_prog_t *prog)
@@ -5015,6 +5060,7 @@ static void VM_CL_loadcubemap(prvm_prog_t *prog)
 #define REFDEFFLAG_JUMPING 2
 #define REFDEFFLAG_DEAD 4
 #define REFDEFFLAG_INTERMISSION 8
+#ifndef XRS_CLVM2_H
 static void VM_CL_V_CalcRefdef(prvm_prog_t *prog)
 {
 	matrix4x4_t entrendermatrix;
@@ -5050,6 +5096,7 @@ static void VM_CL_V_CalcRefdef(prvm_prog_t *prog)
 	VectorCopy(cl.csqc_viewanglesfromengine, cl.csqc_viewangles);
 	CSQC_R_RecalcView();
 }
+#endif
 
 //============================================================================
 
@@ -5092,6 +5139,49 @@ const xrs_clvm_env_t xrs_clvm_env =
 	PRVM_GetString, PRVM_SetTempString, VM_Warning, Con_DPrintf, PRVM_EDICT_NUM_ERROR, Host_Error, PRVM_ED_Alloc, CLVM_Realloc, Sys_DirtyTime, CLVM_ReadShort,
 	CSQC_RelinkAllEntities, CL_NewTempEntity, CL_UpdateRenderEntity, VM_FrameBlendFromFrameGroupBlend, VM_UpdateEdictSkeleton, CLVM_EntitiesInBox,
 	CSQC_R_RecalcView, CLVM_MeshSurface,
+};
+#endif
+
+#ifdef XRS_CLVM2_H
+// xonotic-rs: what crates/xrs/src/clvm2 uses
+extern cvar_t v_yshearing;
+extern cvar_t cl_sound_ric_gunshot;
+extern cvar_t cl_readpicture_force;
+extern matrix4x4_t viewmodelmatrix_nobob;
+extern matrix4x4_t viewmodelmatrix_withbob;
+void xrs_cl_trace(trace_t *out, int mode, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, int type, prvm_edict_t *passedict, int hitsupercontentsmask, int skipsupercontentsmask, int skipmaterialflagsmask, float extend, qbool hitnetworkbrushmodels, qbool hitnetworkplayers, int *hitnetworkentity, qbool hitcsqcentities, qbool hitsurfaces);
+static void CLVM2_Free(void *data)
+{
+	Mem_Free(data);
+}
+// corners: s, t, r, g, b, a each
+static void CLVM2_SuperPic(float x, float y, cachepic_t *pic, float width, float height, const float (*c)[6], int flags)
+{
+	DrawQ_SuperPic(x, y, pic, width, height, c[0][0], c[0][1], c[0][2], c[0][3], c[0][4], c[0][5], c[1][0], c[1][1], c[1][2], c[1][3], c[1][4], c[1][5], c[2][0], c[2][1], c[2][2], c[2][3], c[2][4], c[2][5], c[3][0], c[3][1], c[3][2], c[3][3], c[3][4], c[3][5], flags);
+}
+const xrs_clvm2_env_t xrs_clvm2_env =
+{
+	&cl, CLVM_prog, &cls.protocol, &cl_message, cl_readstring,
+	&r_refdef.view, &csqc_original_r_refdef_view, &csqc_main_r_refdef_view, &r_refdef.fog_density, &r_refdef.scene.numentities,
+	&r_refdef.scene.numlights, r_refdef.scene.lights, r_refdef.scene.templights, &r_refdef.scene.lightmapintensity,
+	&r_refdef.scene.ambientintensity, &viewmodelmatrix_nobob, &viewmodelmatrix_withbob,
+	&vid.mode.width, &vid.mode.height, &dp_fonts, DrawQ_Color, com_token, (const unsigned char (*)[3])palette_rgb,
+	&image_width, &image_height, &key_consoleactive, &key_dest, &in_mouse_x, &in_mouse_y, &in_windowmouse_x, &in_windowmouse_y,
+	&vid_conwidth, &vid_conheight, &csqc_lowres, &r_drawworld, &v_flipped, &v_yshearing, &cl_viewmodel_scale, &r_fullbright,
+	&collision_extendtracelinelength, &collision_extendtraceboxlength, &collision_extendmovelength, &sv_stepheight,
+	&sv_gameplayfix_swiminbmodels, &cl_sound_ric_gunshot, &cl_readpicture_force,
+	PRVM_SetEngineString, VM_Warning, Con_Printf, Con_DPrintf, PRVM_EDICT_NUM_ERROR, PRVM_ED_Free, dp__strlcpy, dpsnprintf,
+	COM_ParseToken_VM_Tokenize, Sys_DirtyTime,
+	Draw_CachePic_Flags, Draw_IsPicLoaded, Draw_GetPicWidth, Draw_GetPicHeight, Draw_NewPic, JPEG_LoadImage_BGRA,
+	CLVM2_Free, DrawQ_Pic, DrawQ_RotPic, CLVM2_SuperPic, DrawQ_Fill, DrawQ_String_Scale, DrawQ_TextWidth_UntilWidth_TrackColors_Scale,
+	DrawQ_SetClipArea, FindFont, LoadFont,
+	DrawQ_RecalcView, Matrix4x4_QuakeToDuke3D, CL_MeshEntities_Scene_Clear, CL_MeshEntities_Scene_FinalizeRenderEntity,
+	CL_UpdateViewEntities, CL_UpdateEntityShading, R_RenderView, R_RTLight_Update, CL_GetTagMatrix, V_CalcRefdefUsing,
+	CL_LinkEdict, Mod_ForName, CL_UpdateRenderEntity, CL_ClientMovement_PlayerMove_Frame, xrs_cl_trace, CL_GenericHitSuperContentsMask,
+	Mod_Q1BSP_NativeContentsFromSuperContents, R_CompleteLightPoint, Sbar_SortFrags, Sbar_GetSortedPlayerIndex,
+	CL_VM_GetEntitySoundOrigin, S_FindName, S_StartSound, S_StartSound_StartPosition_Flags, CL_FindNonSolidLocation,
+	CL_ParticleEffect, CL_ParticleTrail, CL_ParticleBox, CL_ParticleExplosion, CL_ParticleExplosion2, CL_AllocLightFlash,
+	CL_NewBeam, CL_NewParticle,
 };
 #endif
 
