@@ -5,6 +5,18 @@
 #include "menu.h"
 #include "csprogs.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: these builtins are crates/xrs/src/menuvm.rs
+void xrs_mvm_getresolution(prvm_prog_t *prog);
+void xrs_mvm_getgamedirinfo(prvm_prog_t *prog);
+void xrs_mvm_getserverliststat(prvm_prog_t *prog);
+void xrs_mvm_setserverlistmaskstring(prvm_prog_t *prog);
+void xrs_mvm_setserverlistmasknumber(prvm_prog_t *prog);
+void xrs_mvm_getserverliststring(prvm_prog_t *prog);
+void xrs_mvm_getserverlistnumber(prvm_prog_t *prog);
+void xrs_mvm_getserverlistindexforkey(prvm_prog_t *prog);
+#endif
+
 // TODO check which strings really should be engine strings
 
 //============================================================================
@@ -178,6 +190,9 @@ VM_M_getresolution
 vector	getresolution(float number)
 =========
 */
+#ifdef XRS_RUST
+#define VM_M_getresolution xrs_mvm_getresolution
+#else
 static void VM_M_getresolution(prvm_prog_t *prog)
 {
 	int nr, fs;
@@ -208,7 +223,11 @@ static void VM_M_getresolution(prvm_prog_t *prog)
 		PRVM_G_VECTOR(OFS_RETURN)[2] = r->pixelheight;
 	}
 }
+#endif
 
+#ifdef XRS_RUST
+#define VM_M_getgamedirinfo xrs_mvm_getgamedirinfo
+#else
 static void VM_M_getgamedirinfo(prvm_prog_t *prog)
 {
 	int nr, item;
@@ -227,6 +246,7 @@ static void VM_M_getgamedirinfo(prvm_prog_t *prog)
 			PRVM_G_INT(OFS_RETURN) = PRVM_SetTempString(prog, fs_all_gamedirs[nr].description, strlen(fs_all_gamedirs[nr].description));
 	}
 }
+#endif
 
 /*
 =========
@@ -246,6 +266,9 @@ float	getserverliststat(float type)
 6	sortfield
 7	sortflags
 */
+#ifdef XRS_RUST
+#define VM_M_getserverliststat xrs_mvm_getserverliststat
+#else
 static void VM_M_getserverliststat(prvm_prog_t *prog)
 {
 	int type;
@@ -284,6 +307,7 @@ static void VM_M_getserverliststat(prvm_prog_t *prog)
 		VM_Warning(prog, "VM_M_getserverliststat: bad type (%i) passed!\n", type);
 	}
 }
+#endif
 
 /*
 ========================
@@ -308,6 +332,9 @@ setserverlistmaskstring(float mask, float fld, string str, float op)
 512 - 1024	or
 ========================
 */
+#ifdef XRS_RUST
+#define VM_M_setserverlistmaskstring xrs_mvm_setserverlistmaskstring
+#else
 static void VM_M_setserverlistmaskstring(prvm_prog_t *prog)
 {
 	const char *str;
@@ -362,6 +389,7 @@ static void VM_M_setserverlistmaskstring(prvm_prog_t *prog)
 	mask->active = true;
 	mask->tests[field] = (serverlist_maskop_t)((int)PRVM_G_FLOAT( OFS_PARM3 ));
 }
+#endif
 
 /*
 ========================
@@ -373,6 +401,9 @@ setserverlistmasknumber(float mask, float fld, float num, float op)
 512 - 1024	or
 ========================
 */
+#ifdef XRS_RUST
+#define VM_M_setserverlistmasknumber xrs_mvm_setserverlistmasknumber
+#else
 static void VM_M_setserverlistmasknumber(prvm_prog_t *prog)
 {
 	int number;
@@ -432,6 +463,7 @@ static void VM_M_setserverlistmasknumber(prvm_prog_t *prog)
 	mask->active = true;
 	mask->tests[field] = (serverlist_maskop_t)((int)PRVM_G_FLOAT( OFS_PARM3 ));
 }
+#endif
 
 
 /*
@@ -454,6 +486,9 @@ VM_M_getserverliststring
 string	getserverliststring(float field, float hostnr)
 =========
 */
+#ifdef XRS_RUST
+#define VM_M_getserverliststring xrs_mvm_getserverliststring
+#else
 static void VM_M_getserverliststring(prvm_prog_t *prog)
 {
 	const serverlist_entry_t *cache;
@@ -512,6 +547,7 @@ static void VM_M_getserverliststring(prvm_prog_t *prog)
 			VM_Warning(prog, "VM_M_getserverliststring: bad field number (%i) passed!\n", (int)PRVM_G_FLOAT(OFS_PARM0));
 	}
 }
+#endif
 
 /*
 =========
@@ -520,6 +556,9 @@ VM_M_getserverlistnumber
 float	getserverlistnumber(float field, float hostnr)
 =========
 */
+#ifdef XRS_RUST
+#define VM_M_getserverlistnumber xrs_mvm_getserverlistnumber
+#else
 static void VM_M_getserverlistnumber(prvm_prog_t *prog)
 {
 	const serverlist_entry_t *cache;
@@ -578,6 +617,7 @@ static void VM_M_getserverlistnumber(prvm_prog_t *prog)
 			VM_Warning(prog, "VM_M_getserverlistnumber: bad field number (%i) passed!\n", (int)PRVM_G_FLOAT(OFS_PARM0));
 	}
 }
+#endif
 
 /*
 ========================
@@ -617,6 +657,9 @@ VM_M_getserverlistindexforkey
 float getserverlistindexforkey(string key)
 ========================
 */
+#ifdef XRS_RUST
+#define VM_M_getserverlistindexforkey xrs_mvm_getserverlistindexforkey
+#else
 static void VM_M_getserverlistindexforkey(prvm_prog_t *prog)
 {
 	const char *key;
@@ -660,6 +703,7 @@ static void VM_M_getserverlistindexforkey(prvm_prog_t *prog)
 	else
 		PRVM_G_FLOAT( OFS_RETURN ) = -1;
 }
+#endif
 
 /*
 ========================
@@ -1775,3 +1819,55 @@ void MVM_reset_cmd(prvm_prog_t *prog)
 	prog->polygonbegin_model = NULL;
 	prog->polygonbegin_guess2d = 0;
 }
+
+#ifdef XRS_RUST
+static void MVM_DesktopMode(prvm_vec_t *out)
+{
+	vid_mode_t m = VID_GetDesktopMode();
+	out[0] = m.width;
+	out[1] = m.height;
+	out[2] = m.pixelheight_num / (prvm_vec_t) m.pixelheight_denom;
+}
+static qbool MVM_GameDir(int nr, const char **name, const char **description)
+{
+	if (nr < 0 || nr >= fs_all_gamedirs_count)
+		return false;
+	*name = fs_all_gamedirs[nr].name;
+	*description = fs_all_gamedirs[nr].description;
+	return true;
+}
+
+// Env in crates/xrs/src/menuvm.rs
+typedef struct xrs_mvm_env_s
+{
+	serverlist_entry_t *const *cache;
+	const uint16_t *viewlist;
+	const unsigned *viewcount;
+	const serverlist_entry_t *const *callbackentry;
+	serverlist_mask_t *andmasks;
+	serverlist_mask_t *ormasks;
+	const unsigned *stats[8];
+	video_resolution_t *const *resolutions;
+	const int *resolutions_count;
+	const video_resolution_t *hardcoded;
+	const int *hardcoded_count;
+	void (*desktop_mode)(prvm_vec_t *out);
+	qbool (*gamedir)(int nr, const char **name, const char **description);
+	const char *(*get_string)(prvm_prog_t *prog, int num);
+	int (*set_tempstring)(prvm_prog_t *prog, const char *s, size_t slen);
+	void (*warning)(prvm_prog_t *prog, const char *fmt, ...);
+	void (*check_empty)(prvm_prog_t *prog, const char *s);
+}
+xrs_mvm_env_t;
+extern const xrs_mvm_env_t xrs_mvm_env;
+const xrs_mvm_env_t xrs_mvm_env =
+{
+	&serverlist_cache, serverlist_viewlist, &serverlist_viewcount, &serverlist_callbackentry, serverlist_andmasks, serverlist_ormasks,
+	{&serverlist_viewcount, &serverlist_cachecount, &masterquerycount, &masterreplycount, &serverquerycount, &serverreplycount, (const unsigned *)&serverlist_sortbyfield, &serverlist_sortflags},
+	&video_resolutions, &video_resolutions_count, video_resolutions_hardcoded, &video_resolutions_hardcoded_count,
+	MVM_DesktopMode, MVM_GameDir, PRVM_GetString, PRVM_SetTempString, VM_Warning, VM_CheckEmptyString
+};
+_Static_assert(SLIF_CNAME == 0 && SLIF_PING == 1 && SLIF_GAME == 2 && SLIF_MOD == 3 && SLIF_MAP == 4 && SLIF_NAME == 5 && SLIF_MAXPLAYERS == 6 && SLIF_NUMPLAYERS == 7 && SLIF_PROTOCOL == 8 && SLIF_NUMBOTS == 9 && SLIF_NUMHUMANS == 10 && SLIF_FREESLOTS == 11 && SLIF_QCSTATUS == 12 && SLIF_PLAYERS == 13 && SLIF_CATEGORY == 14 && SLIF_ISFAVORITE == 15, "serverlist_infofield_t differs from menuvm.rs");
+_Static_assert(sizeof(video_resolution_t) == 32 && offsetof(video_resolution_t, width) == 8 && offsetof(video_resolution_t, pixelheight) == 24, "video_resolution_t differs from menuvm.rs");
+_Static_assert(sizeof(prvm_vec_t) == 4, "menuvm.rs is for floats");
+#endif

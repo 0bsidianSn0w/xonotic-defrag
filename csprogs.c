@@ -29,6 +29,30 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "prvm_cmds.h"
 #ifdef XRS_RUST
 #include "xrs_clvm.h"
+
+// xonotic-rs: most of this file is crates/xrs/src/csqc.rs
+void xrs_csqc_preventleaks(void);
+void xrs_csqc_updatedamage(int take, int save, const vec_t *origin);
+void xrs_csqc_updatenetworktimes(double newtime, double oldtime);
+void xrs_csqc_updateintermission(int state);
+void xrs_csqc_updateshowingscores(int state);
+qbool xrs_csqc_inputevent(int eventtype, float x, float y);
+void xrs_csqc_updateview(double frametime);
+void xrs_csqc_drawhud(double frametime);
+qbool xrs_csqc_parse_tempentity(void);
+void xrs_csqc_parse_stuffcmd(const char *msg, size_t len);
+void xrs_csqc_parse_centerprint(const char *msg, size_t len);
+void xrs_csqc_addprinttext(const char *msg, size_t len);
+qbool xrs_csqc_event_sound(int sound, float volume, int channel, float attenuation, int ent, const vec_t *pos, int flags, float speed);
+void xrs_csqc_end_increase_edicts(prvm_prog_t *prog);
+void xrs_csqc_init_edict(prvm_prog_t *prog, prvm_edict_t *e);
+void xrs_csqc_free_edict(prvm_prog_t *prog, prvm_edict_t *ed);
+void xrs_csqc_count_edicts(prvm_prog_t *prog);
+qbool xrs_csqc_downloadpacket(const char *filename, const unsigned char *data, size_t len, int crc, int count, sizebuf_t *buf, int protocol);
+void xrs_csqc_start(void);
+void xrs_csqc_stop(void);
+qbool xrs_csqc_soundorigin(int entnum, vec_t *out);
+qbool xrs_csqc_transformview(int entnum, matrix4x4_t *viewmatrix, mplane_t *clipplane, vec_t *visorigin);
 #endif
 
 //============================================================================
@@ -37,6 +61,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define CSQC_RETURNVAL	prog->globals.fp[OFS_RETURN]
 
+#ifdef XRS_RUST
+void CL_VM_PreventInformationLeaks(void) { xrs_csqc_preventleaks(); }
+#else
 void CL_VM_PreventInformationLeaks(void)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -47,6 +74,7 @@ void CL_VM_PreventInformationLeaks(void)
 	VM_ClearTraceGlobals(prog);
 	PRVM_clientglobalfloat(trace_networkentity) = 0;
 }
+#endif
 
 
 /** Previous DP versions declined to load csprogs if it lacked any of:
@@ -223,6 +251,10 @@ prvm_required_field_t cl_reqglobals[] =
 #undef PRVM_DECLARE_function
 };
 
+#ifdef XRS_RUST
+void CL_VM_UpdateDmgGlobals (int dmg_take, int dmg_save, vec3_t dmg_origin) { xrs_csqc_updatedamage(dmg_take, dmg_save, dmg_origin); }
+void CSQC_UpdateNetworkTimes(double newtime, double oldtime) { xrs_csqc_updatenetworktimes(newtime, oldtime); }
+#else
 void CL_VM_UpdateDmgGlobals (int dmg_take, int dmg_save, vec3_t dmg_origin)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -246,6 +278,7 @@ void CSQC_UpdateNetworkTimes(double newtime, double oldtime)
 	PRVM_clientglobalfloat(serverprevtime) = oldtime;
 	PRVM_clientglobalfloat(serverdeltatime) = newtime - oldtime;
 }
+#endif
 
 #ifdef XRS_RUST
 // xonotic-rs: these are crates/xrs/src/clvm (scene.rs and entities.rs)
@@ -469,6 +502,9 @@ qbool CSQC_AddRenderEdict(prvm_edict_t *ed, int edictnum)
 // 1 = keyup, key, character (EXT_CSQC)
 // 2 = mousemove relative, x, y (EXT_CSQC)
 // 3 = mousemove absolute, x, y (DP_CSQC)
+#ifdef XRS_RUST
+qbool CL_VM_InputEvent (int eventtype, float x, float y) { return xrs_csqc_inputevent(eventtype, x, y); }
+#else
 qbool CL_VM_InputEvent (int eventtype, float x, float y)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -491,33 +527,19 @@ qbool CL_VM_InputEvent (int eventtype, float x, float y)
 	}
 	return r;
 }
+#endif
 
-extern r_refdef_view_t csqc_original_r_refdef_view;
-extern r_refdef_view_t csqc_main_r_refdef_view;
-qbool CL_VM_UpdateView (double frametime)
+// the globals and parameters of CSQC_UpdateView, and the call
+#ifdef XRS_RUST
+#define CSQC_CallUpdateView xrs_csqc_updateview
+#else
+static void CSQC_CallUpdateView(double frametime)
 {
 	prvm_prog_t *prog = CLVM_prog;
-	vec3_t emptyvector;
-	emptyvector[0] = 0;
-	emptyvector[1] = 0;
-	emptyvector[2] = 0;
-//	vec3_t oldangles;
 
-	if(!prog->loaded)
-		return false;
-
-	R_TimeReport("pre-UpdateView");
-
-	csqc_original_r_refdef_view = r_refdef.view;
-	csqc_main_r_refdef_view = r_refdef.view;
-	//VectorCopy(cl.viewangles, oldangles);
 	PRVM_clientglobalfloat(time) = cl.time;
 	PRVM_clientglobaledict(self) = cl.csqc_server2csqcentitynumber[cl.playerentity];
 	CSQC_SetGlobals(frametime);
-	// clear renderable entity and light lists to prevent crashes if the
-	// CSQC_UpdateView function does not call R_ClearScene as it should
-	r_refdef.scene.numentities = 0;
-	r_refdef.scene.numlights = 0;
 	// polygonbegin without draw2d arg has to guess
 	prog->polygonbegin_guess2d = false;
 	// free memory for resources that are no longer referenced
@@ -541,6 +563,33 @@ qbool CL_VM_UpdateView (double frametime)
 	 */
 	PRVM_G_FLOAT(OFS_PARM2) = key_dest == key_game;
 	prog->ExecuteProgram(prog, PRVM_clientfunction(CSQC_UpdateView), "QC function CSQC_UpdateView is missing");
+}
+#endif
+
+extern r_refdef_view_t csqc_original_r_refdef_view;
+extern r_refdef_view_t csqc_main_r_refdef_view;
+qbool CL_VM_UpdateView (double frametime)
+{
+	prvm_prog_t *prog = CLVM_prog;
+	vec3_t emptyvector;
+	emptyvector[0] = 0;
+	emptyvector[1] = 0;
+	emptyvector[2] = 0;
+//	vec3_t oldangles;
+
+	if(!prog->loaded)
+		return false;
+
+	R_TimeReport("pre-UpdateView");
+
+	csqc_original_r_refdef_view = r_refdef.view;
+	csqc_main_r_refdef_view = r_refdef.view;
+	//VectorCopy(cl.viewangles, oldangles);
+	// clear renderable entity and light lists to prevent crashes if the
+	// CSQC_UpdateView function does not call R_ClearScene as it should
+	r_refdef.scene.numentities = 0;
+	r_refdef.scene.numlights = 0;
+	CSQC_CallUpdateView(frametime);
 	PRVM_Native_StateHash(prog, "UpdateView");
 	//VectorCopy(oldangles, cl.viewangles);
 	// Dresk : Reset Dmg Globals Here
@@ -552,6 +601,14 @@ qbool CL_VM_UpdateView (double frametime)
 	return true;
 }
 
+#ifdef XRS_RUST
+void CL_VM_DrawHud(double frametime)
+{
+	R_TimeReport("pre-DrawHud");
+	xrs_csqc_drawhud(frametime);
+	R_TimeReport("DrawHud");
+}
+#else
 void CL_VM_DrawHud(double frametime)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -582,6 +639,7 @@ void CL_VM_DrawHud(double frametime)
 
 	R_TimeReport("DrawHud");
 }
+#endif
 
 
 qbool CL_VM_ConsoleCommand(const char *text, size_t textlen)
@@ -590,6 +648,18 @@ qbool CL_VM_ConsoleCommand(const char *text, size_t textlen)
 	return PRVM_ConsoleCommand(prog, text, textlen, &prog->funcoffsets.CSQC_ConsoleCommand, false, cl.csqc_server2csqcentitynumber[cl.playerentity], cl.time, "QC function CSQC_ConsoleCommand is missing");
 }
 
+#ifdef XRS_RUST
+qbool CL_VM_Parse_TempEntity (void) { return xrs_csqc_parse_tempentity(); }
+void CL_VM_Parse_StuffCmd(const char *msg, size_t msg_len) { xrs_csqc_parse_stuffcmd(msg, msg_len); }
+void CSQC_AddPrintText(const char *msg, size_t msg_len) { xrs_csqc_addprinttext(msg, msg_len); }
+void CL_VM_Parse_CenterPrint(const char *msg, size_t msg_len) { xrs_csqc_parse_centerprint(msg, msg_len); }
+void CL_VM_UpdateIntermissionState (int intermission) { xrs_csqc_updateintermission(intermission); }
+void CL_VM_UpdateShowingScoresState (int showingscores) { xrs_csqc_updateshowingscores(showingscores); }
+qbool CL_VM_Event_Sound(int sound_num, float fvolume, int channel, float attenuation, int ent, vec3_t pos, int flags, float speed)
+{
+	return xrs_csqc_event_sound(sound_num, fvolume, CHAN_ENGINE2USER(channel), attenuation, ent, pos, flags, speed);
+}
+#else
 qbool CL_VM_Parse_TempEntity (void)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -788,6 +858,7 @@ static void CL_VM_UpdateCoopDeathmatchGlobals (int gametype)
 		PRVM_clientglobalfloat(deathmatch) = localdeathmatch;
 	}
 }
+#endif
 #if 0
 static float CL_VM_Event (float event)		//[515]: needed ? I'd say "YES", but don't know for what :D
 {
@@ -891,6 +962,19 @@ static void CLVM_begin_increase_edicts(prvm_prog_t *prog)
 	World_UnlinkAll(&cl.world);
 }
 
+#ifdef XRS_RUST
+#define CLVM_end_increase_edicts xrs_csqc_end_increase_edicts
+#define CLVM_init_edict xrs_csqc_init_edict
+#define CLVM_count_edicts xrs_csqc_count_edicts
+static void CLVM_free_edict(prvm_prog_t *prog, prvm_edict_t *ed)
+{
+	xrs_csqc_free_edict(prog, ed);
+#ifdef USEODE
+	World_Physics_RemoveFromEntity(&cl.world, ed);
+	World_Physics_RemoveJointFromEntity(&cl.world, ed);
+#endif
+}
+#else
 static void CLVM_end_increase_edicts(prvm_prog_t *prog)
 {
 	int i;
@@ -950,6 +1034,7 @@ static void CLVM_count_edicts(prvm_prog_t *prog)
 	Con_Printf("view      :%3i\n", models);
 	Con_Printf("touch     :%3i\n", solid);
 }
+#endif
 
 static qbool CLVM_load_edict(prvm_prog_t *prog, prvm_edict_t *ent)
 {
@@ -958,6 +1043,12 @@ static qbool CLVM_load_edict(prvm_prog_t *prog, prvm_edict_t *ent)
 
 // returns true if the packet is valid, false if end of file is reached
 // used for dumping the CSQC download into demo files
+#ifdef XRS_RUST
+qbool MakeDownloadPacket(const char *filename, unsigned char *data, size_t len, int crc, int cnt, sizebuf_t *buf, int protocol)
+{
+	return xrs_csqc_downloadpacket(filename, data, len, crc, cnt, buf, protocol);
+}
+#else
 qbool MakeDownloadPacket(const char *filename, unsigned char *data, size_t len, int crc, int cnt, sizebuf_t *buf, int protocol)
 {
 	int packetsize = buf->maxsize - 7; // byte short long
@@ -996,6 +1087,59 @@ qbool MakeDownloadPacket(const char *filename, unsigned char *data, size_t len, 
 	}
 	return false;
 }
+#endif
+
+// the globals and world of a program that has just been loaded, and CSQC_Init
+#ifdef XRS_RUST
+#define CSQC_Start xrs_csqc_start
+#else
+static void CSQC_Start(void)
+{
+	prvm_prog_t *prog = CLVM_prog;
+	char vabuf[1024];
+
+	// check if OP_STATE animation is possible in this dat file
+	if (prog->fieldoffsets.nextthink >= 0 && prog->fieldoffsets.frame >= 0 && prog->fieldoffsets.think >= 0 && prog->globaloffsets.self >= 0)
+		prog->flag |= PRVM_OP_STATE;
+
+	// set time
+	PRVM_clientglobalfloat(time) = cl.time;
+	PRVM_clientglobaledict(self) = 0;
+
+	PRVM_clientglobalstring(mapname) = PRVM_SetEngineString(prog, cl.worldbasename);
+	PRVM_clientglobalfloat(player_localnum) = cl.realplayerentity - 1;
+	PRVM_clientglobalfloat(player_localentnum) = cl.viewentity;
+
+	// set map description (use world entity 0)
+	PRVM_clientedictstring(prog->edicts, message) = PRVM_SetEngineString(prog, cl.worldmessage);
+	VectorCopy(cl.world.mins, PRVM_clientedictvector(prog->edicts, mins));
+	VectorCopy(cl.world.maxs, PRVM_clientedictvector(prog->edicts, maxs));
+	VectorCopy(cl.world.mins, PRVM_clientedictvector(prog->edicts, absmin));
+	VectorCopy(cl.world.maxs, PRVM_clientedictvector(prog->edicts, absmax));
+	PRVM_clientedictfloat(prog->edicts, solid) = SOLID_BSP;
+	PRVM_clientedictfloat(prog->edicts, modelindex) = 1;
+	PRVM_clientedictstring(prog->edicts, model) = PRVM_SetEngineString(prog, cl.worldmodel->name);
+
+	// call the prog init if it exists
+	if (PRVM_clientfunction(CSQC_Init))
+	{
+		PRVM_G_FLOAT(OFS_PARM0) = 1.0f; // CSQC_SIMPLE engines always pass 0, FTE always passes 1
+		// always include "DarkPlaces" so it can be recognised when gamename doesn't include it
+		PRVM_G_INT(OFS_PARM1) = PRVM_SetEngineString(prog, va(vabuf, sizeof(vabuf), "DarkPlaces %s", gamename));
+		PRVM_G_FLOAT(OFS_PARM2) = 1.0f; // TODO DP versions...
+		prog->ExecuteProgram(prog, PRVM_clientfunction(CSQC_Init), "QC function CSQC_Init is missing");
+	}
+
+	// Once CSQC_Init was called, we consider csqc code fully initialized.
+	prog->inittime = host.realtime;
+
+	cl.csqc_vidvars.drawcrosshair = false;
+	cl.csqc_vidvars.drawenginesbar = false;
+
+	// Update Coop and Deathmatch Globals (at this point the client knows them from ServerInfo)
+	CL_VM_UpdateCoopDeathmatchGlobals(cl.gametype);
+}
+#endif
 
 extern cvar_t csqc_usedemoprogs;
 void CL_VM_Init (void)
@@ -1130,47 +1274,25 @@ void CL_VM_Init (void)
 	}
 	Mem_Free(csprogsdata);
 
-	// check if OP_STATE animation is possible in this dat file
-	if (prog->fieldoffsets.nextthink >= 0 && prog->fieldoffsets.frame >= 0 && prog->fieldoffsets.think >= 0 && prog->globaloffsets.self >= 0)
-		prog->flag |= PRVM_OP_STATE;
-
-	// set time
-	PRVM_clientglobalfloat(time) = cl.time;
-	PRVM_clientglobaledict(self) = 0;
-
-	PRVM_clientglobalstring(mapname) = PRVM_SetEngineString(prog, cl.worldbasename);
-	PRVM_clientglobalfloat(player_localnum) = cl.realplayerentity - 1;
-	PRVM_clientglobalfloat(player_localentnum) = cl.viewentity;
-
-	// set map description (use world entity 0)
-	PRVM_clientedictstring(prog->edicts, message) = PRVM_SetEngineString(prog, cl.worldmessage);
-	VectorCopy(cl.world.mins, PRVM_clientedictvector(prog->edicts, mins));
-	VectorCopy(cl.world.maxs, PRVM_clientedictvector(prog->edicts, maxs));
-	VectorCopy(cl.world.mins, PRVM_clientedictvector(prog->edicts, absmin));
-	VectorCopy(cl.world.maxs, PRVM_clientedictvector(prog->edicts, absmax));
-	PRVM_clientedictfloat(prog->edicts, solid) = SOLID_BSP;
-	PRVM_clientedictfloat(prog->edicts, modelindex) = 1;
-	PRVM_clientedictstring(prog->edicts, model) = PRVM_SetEngineString(prog, cl.worldmodel->name);
-
-	// call the prog init if it exists
-	if (PRVM_clientfunction(CSQC_Init))
-	{
-		PRVM_G_FLOAT(OFS_PARM0) = 1.0f; // CSQC_SIMPLE engines always pass 0, FTE always passes 1
-		// always include "DarkPlaces" so it can be recognised when gamename doesn't include it
-		PRVM_G_INT(OFS_PARM1) = PRVM_SetEngineString(prog, va(vabuf, sizeof(vabuf), "DarkPlaces %s", gamename));
-		PRVM_G_FLOAT(OFS_PARM2) = 1.0f; // TODO DP versions...
-		prog->ExecuteProgram(prog, PRVM_clientfunction(CSQC_Init), "QC function CSQC_Init is missing");
-	}
-
-	// Once CSQC_Init was called, we consider csqc code fully initialized.
-	prog->inittime = host.realtime;
-
-	cl.csqc_vidvars.drawcrosshair = false;
-	cl.csqc_vidvars.drawenginesbar = false;
-
-	// Update Coop and Deathmatch Globals (at this point the client knows them from ServerInfo)
-	CL_VM_UpdateCoopDeathmatchGlobals(cl.gametype);
+	CSQC_Start();
 }
+
+#ifdef XRS_RUST
+#define CSQC_Stop xrs_csqc_stop
+#else
+static void CSQC_Stop(void)
+{
+	prvm_prog_t *prog = CLVM_prog;
+
+	if (prog->loaded)
+	{
+		PRVM_clientglobalfloat(time) = cl.time;
+		PRVM_clientglobaledict(self) = 0;
+		if (PRVM_clientfunction(CSQC_Shutdown))
+			prog->ExecuteProgram(prog, PRVM_clientfunction(CSQC_Shutdown), "QC function CSQC_Shutdown is missing");
+	}
+}
+#endif
 
 void CL_VM_ShutDown (void)
 {
@@ -1179,17 +1301,18 @@ void CL_VM_ShutDown (void)
 
 	//Cvar_SetValueQuick(&csqc_progcrc, -1);
 	//Cvar_SetValueQuick(&csqc_progsize, -1);
-	if (prog->loaded)
-	{
-		PRVM_clientglobalfloat(time) = cl.time;
-		PRVM_clientglobaledict(self) = 0;
-		if (PRVM_clientfunction(CSQC_Shutdown))
-			prog->ExecuteProgram(prog, PRVM_clientfunction(CSQC_Shutdown), "QC function CSQC_Shutdown is missing");
-	}
+	CSQC_Stop();
 	PRVM_Prog_Reset(prog);
 	Con_DPrint("CSQC ^1unloaded\n");
 }
 
+#ifdef XRS_RUST
+qbool CL_VM_GetEntitySoundOrigin(int entnum, vec3_t out) { return xrs_csqc_soundorigin(entnum, out); }
+qbool CL_VM_TransformView(int entnum, matrix4x4_t *viewmatrix, mplane_t *clipplane, vec3_t visorigin)
+{
+	return xrs_csqc_transformview(entnum, viewmatrix, clipplane, visorigin);
+}
+#else
 qbool CL_VM_GetEntitySoundOrigin(int entnum, vec3_t out)
 {
 	prvm_prog_t *prog = CLVM_prog;
@@ -1255,6 +1378,7 @@ qbool CL_VM_TransformView(int entnum, matrix4x4_t *viewmatrix, mplane_t *clippla
 
 	return ret;
 }
+#endif
 
 int CL_VM_GetViewEntity(void)
 {
@@ -1262,3 +1386,66 @@ int CL_VM_GetViewEntity(void)
 		return cl.csqc_server2csqcentitynumber[cl.viewentity] + MAX_EDICTS;
 	return cl.viewentity;
 }
+
+#ifdef XRS_RUST
+static void CSQC_ExecuteString(const char *text, size_t len) { Cmd_ExecuteString(cmd_local, text, len, src_local, true); }
+static void CSQC_AddCommand(const char *text) { Cbuf_AddText(cmd_local, text); }
+
+// Env in crates/xrs/src/csqc.rs
+typedef struct xrs_csqc_env_s
+{
+	prvm_prog_t *prog;
+	client_state_t *client;
+	sizebuf_t *message;
+	const int *vid_width;
+	const int *vid_height;
+	const cvar_t *conwidth;
+	const cvar_t *conheight;
+	const cvar_t *lowres;
+	const cvar_t *deathscoreboard;
+	cvar_t *progcrc;
+	cvar_t *progsize;
+	const keydest_t *dest;
+	const qbool *showscores;
+	const char *const *name;
+	const double *realtime;
+	int (*set_tempstring)(prvm_prog_t *prog, const char *s, size_t slen);
+	int (*set_enginestring)(prvm_prog_t *prog, const char *s);
+	int (*print_to)(char *buffer, size_t size, const char *format, ...);
+	void (*print)(const char *msg);
+	void (*printf)(const char *fmt, ...);
+	void (*collect_garbage)(prvm_prog_t *prog);
+	unsigned int (*edict_error)(prvm_prog_t *prog, unsigned int n, const char *filename, int fileline);
+	void (*clear_trace_globals)(prvm_prog_t *prog);
+	void (*set_globals)(double frametime);
+	void (*execute_string)(const char *text, size_t len);
+	void (*add_command)(const char *text);
+	void (*center_print)(const char *str);
+	void (*scoreboard)(void);
+	void (*link_edict)(prvm_edict_t *ent);
+	void (*unlink_edict)(prvm_edict_t *ent);
+	void (*remove_skeleton)(prvm_prog_t *prog, prvm_edict_t *ed);
+	void (*expand_renderentities)(int num);
+	void (*reset_decals)(decalsystem_t *decalsystem);
+	model_t *(*model_of)(prvm_edict_t *ed);
+	int (*tag_matrix)(prvm_prog_t *prog, matrix4x4_t *out, prvm_edict_t *ent, int tagindex, prvm_vec_t *shadingorigin);
+	void (*angles_from_vectors)(vec3_t angles, const vec3_t forward, const vec3_t up, qbool flippitch);
+	int (*invert_full)(matrix4x4_t *out, const matrix4x4_t *in1);
+}
+xrs_csqc_env_t;
+extern const xrs_csqc_env_t xrs_csqc_env;
+const xrs_csqc_env_t xrs_csqc_env =
+{
+	CLVM_prog, &cl, &cl_message, &vid.mode.width, &vid.mode.height, &vid_conwidth, &vid_conheight, &csqc_lowres, &cl_deathscoreboard,
+	&csqc_progcrc, &csqc_progsize, &key_dest, &sb_showscores, &gamename, &host.realtime,
+	PRVM_SetTempString, PRVM_SetEngineString, dpsnprintf, Con_Print, Con_Printf, PRVM_GarbageCollection, PRVM_EDICT_NUM_ERROR,
+	VM_ClearTraceGlobals, CSQC_SetGlobals, CSQC_ExecuteString, CSQC_AddCommand, SCR_CenterPrint, Sbar_DeathmatchOverlay,
+	CL_LinkEdict, World_UnlinkEdict, VM_RemoveEdictSkeleton, CL_ExpandCSQCRenderEntities, R_DecalSystem_Reset,
+	CL_GetModelFromEdict, CL_GetTagMatrix, AnglesFromVectors, Matrix4x4_Invert_Full
+};
+_Static_assert(key_game == 0 && key_menu == 2 && sizeof(keydest_t) == 4, "keydest_t differs from csqc.rs");
+_Static_assert(CF_READONLY == 1 << 6 && STAT_HEALTH == 0 && GAME_COOP == 0 && GAME_DEATHMATCH == 1 && PROTOCOL_QUAKEWORLD == 12 && SOLID_BSP == 4 && PRVM_OP_STATE == 1, "constants differ from csqc.rs");
+_Static_assert(svc_stufftext == 9 && svc_downloaddata == 50 && MAX_INPUTLINE == 16384 && MAX_EDICTS == 32768, "constants differ from csqc.rs");
+_Static_assert(OFS_PARM6 == 22 && OFS_PARM7 == 25, "parameters differ from csqc.rs");
+_Static_assert(sizeof(prvm_vec_t) == 4, "csqc.rs is for floats");
+#endif
