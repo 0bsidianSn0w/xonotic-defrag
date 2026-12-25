@@ -82,51 +82,14 @@ rtexturepool_t *drawtexturepool;
 int draw_frame = 1;
 
 #ifdef XRS_RUST
-// xonotic-rs: finding and adding pics by name, the DrawQ_ shapes, the font width files and the loadfont arguments are
-// crates/xrs/src/draw2d/. The table of pics and everything about textures stay here.
+// xonotic-rs: the pics, the DrawQ_ shapes and the fonts are crates/xrs/src/draw2d/, strings are text.rs. The tables
+// and cvars stay here.
 #include "xrs_draw2d.h"
 _Static_assert(sizeof(void *) != 8 || (sizeof(cachepic_t) == 192 && offsetof(cachepic_t, skinframe) == 24 && offsetof(cachepic_t, chain) == 32 && offsetof(cachepic_t, flags) == 40 && offsetof(cachepic_t, meshtexture) == 44 && offsetof(cachepic_t, name) == 64), "cachepic_t layout (xrs draw2d/pics.rs)");
 _Static_assert(DRAWFLAG_NUMFLAGS == 5 && DRAWFLAG_MASK == 0xFF && MAX_CACHED_PICS == 2048 && CACHEPICHASHSIZE == 256 && MAX_QPATH == 128, "constants (xrs draw2d)");
-_Static_assert(CACHEPICFLAG_NOTPERSISTENT == 1 && CACHEPICFLAG_NOCOMPRESSION == 4 && CACHEPICFLAG_NOCLAMP == 8 && CACHEPICFLAG_NEWPIC == 16 && CACHEPICFLAG_MIPMAP == 32 && CACHEPICFLAG_NEAREST == 64 && CACHEPICFLAG_LINEAR == 128 && CACHEPICFLAG_FAILONMISSING == 256, "cachepicflags_t (xrs draw2d/pics.rs)");
-_Static_assert(TEXF_ALPHA == 1 && TEXF_MIPMAP == 2 && TEXF_CLAMP == 0x20 && TEXF_FORCENEAREST == 0x40 && TEXF_FORCELINEAR == 0x80 && TEXF_COMPRESS == 0x200, "texture flags (xrs draw2d/pics.rs)");
+_Static_assert(CACHEPICFLAG_NOTPERSISTENT == 1 && CACHEPICFLAG_QUIET == 2 && CACHEPICFLAG_NOCOMPRESSION == 4 && CACHEPICFLAG_NOCLAMP == 8 && CACHEPICFLAG_NEWPIC == 16 && CACHEPICFLAG_MIPMAP == 32 && CACHEPICFLAG_NEAREST == 64 && CACHEPICFLAG_LINEAR == 128 && CACHEPICFLAG_FAILONMISSING == 256, "cachepicflags_t (xrs draw2d/pics.rs)");
+_Static_assert(TEXF_ALPHA == 1 && TEXF_MIPMAP == 2 && TEXF_CLAMP == 0x20 && TEXF_FORCENEAREST == 0x40 && TEXF_FORCELINEAR == 0x80 && TEXF_COMPRESS == 0x200 && TEXF_FORCE_RELOAD == 0x80000000, "texture flags (xrs draw2d/pics.rs)");
 _Static_assert((MATERIALFLAG_WALL | MATERIALFLAG_VERTEXCOLOR | MATERIALFLAG_ALPHAGEN_VERTEX | MATERIALFLAG_ALPHA | MATERIALFLAG_BLENDED | MATERIALFLAG_NOSHADOW) == 0x28005042, "material flags (xrs draw2d/mesh.rs)");
-
-static void xrs_draw2d_load(cachepic_t *pic, unsigned int cachepicflags, int texflags)
-{
-	if (pic->skinframe)
-		R_SkinFrame_PurgeSkinFrame(pic->skinframe);
-
-	pic->flags = cachepicflags;
-	pic->texflags = texflags;
-	pic->autoload = (cachepicflags & CACHEPICFLAG_NOTPERSISTENT) != 0;
-	pic->lastusedframe = draw_frame;
-
-	if (pic->skinframe)
-	{
-		// reload image after it was unloaded or texflags changed significantly
-		R_SkinFrame_LoadExternal_SkinFrame(pic->skinframe, pic->name, texflags | TEXF_FORCE_RELOAD, (cachepicflags & CACHEPICFLAG_QUIET) == 0, (cachepicflags & CACHEPICFLAG_FAILONMISSING) == 0);
-	}
-	else
-	{
-		// load high quality image (this falls back to low quality too)
-		pic->skinframe = R_SkinFrame_LoadExternal(pic->name, texflags | TEXF_FORCE_RELOAD, (cachepicflags & CACHEPICFLAG_QUIET) == 0, (cachepicflags & CACHEPICFLAG_FAILONMISSING) == 0);
-	}
-
-	// get the dimensions of the image we loaded (if it was successful)
-	if (pic->skinframe && pic->skinframe->base)
-	{
-		pic->width = R_TextureWidth(pic->skinframe->base);
-		pic->height = R_TextureHeight(pic->skinframe->base);
-	}
-
-	// check for a low quality version of the pic and use its size if possible, to match the stock hud
-	Image_GetStockPicSize(pic->name, &pic->width, &pic->height);
-}
-
-static void xrs_draw2d_autoload(cachepic_t *pic)
-{
-	Draw_GetPicTexture(pic);
-}
 
 static void xrs_draw2d_update(cachepic_t *pic, unsigned char *pixels_bgra, int width, int height)
 {
@@ -144,7 +107,7 @@ const xrs_draw2d_env_t xrs_draw2d_env =
 	&gl_texturecompression_2d.integer, &gl_texturecompression.integer, &r_nearest_2d.integer,
 	Con_Printf, Con_DPrintf, dp__strlcpy,
 	R_SkinFrame_MarkUsed, R_SkinFrame_PurgeSkinFrame,
-	xrs_draw2d_load, xrs_draw2d_autoload, xrs_draw2d_update, xrs_draw2d_load_pixels,
+	R_SkinFrame_LoadExternal, R_SkinFrame_LoadExternal_SkinFrame, R_TextureWidth, R_TextureHeight, Image_GetStockPicSize, xrs_draw2d_update, xrs_draw2d_load_pixels,
 	Mod_Mesh_GetTexture, Mod_Mesh_AddSurface
 };
 
@@ -285,6 +248,7 @@ int Draw_GetPicHeight(cachepic_t *pic)
 	return pic->height;
 }
 
+#ifndef XRS_RUST
 qbool Draw_IsPicLoaded(cachepic_t *pic)
 {
 	if (pic == NULL)
@@ -329,6 +293,23 @@ void Draw_Frame(void)
 	}
 	draw_frame++;
 }
+#else
+qbool Draw_IsPicLoaded(cachepic_t *pic)
+{
+	return xrs_draw2d_isloaded(pic);
+}
+
+rtexture_t *Draw_GetPicTexture(cachepic_t *pic)
+{
+	return xrs_draw2d_texture(pic);
+}
+
+void Draw_Frame(void)
+{
+	static double nextpurgetime;
+	xrs_draw2d_frame(&nextpurgetime, host.realtime);
+}
+#endif
 
 #ifdef XRS_RUST
 cachepic_t *Draw_NewPic(const char *picname, int width, int height, unsigned char *pixels_bgra, textype_t textype, int texflags)
@@ -414,12 +395,15 @@ void Draw_FreePic(const char *picname)
 }
 #endif
 
+#ifndef XRS_RUST
 static float snap_to_pixel_x(float x, float roundUpAt);
+#endif
 extern int con_linewidth; // to force rewrapping
 #ifdef XRS_RUST
 // xonotic-rs: counts up whenever a font may change, for the wrapped lines the console remembers (console/wrap.rs)
 unsigned xrs_font_generation;
 #endif
+#ifndef XRS_RUST
 void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, float voffset)
 {
 	int i, ch;
@@ -428,9 +412,6 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 	char *widthbuf;
 	fs_offset_t widthbufsize;
 
-#ifdef XRS_RUST
-	++xrs_font_generation;
-#endif
 	if(override || !fnt->texpath[0])
 	{
 		dp_strlcpy(fnt->texpath, name, sizeof(fnt->texpath));
@@ -496,12 +477,6 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 	// FIXME load "name.width", if it fails, fill all with 1
 	if((widthbuf = (char *) FS_LoadFile(widthfile, tempmempool, true, &widthbufsize)))
 	{
-#ifdef XRS_RUST
-		qbool complete = xrs_draw2d_fontwidths(widthbuf, com_token, &com_token_len, fnt->width_of, &fnt->settings.scale);
-		Mem_Free(widthbuf);
-		if (!complete)
-			return;
-#else
 		float extraspacing = 0;
 		const char *p = widthbuf;
 
@@ -553,7 +528,6 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 		}
 
 		Mem_Free(widthbuf);
-#endif
 	}
 
 	if(fnt->ft2)
@@ -579,8 +553,15 @@ void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, flo
 	if(fnt == FONT_CONSOLE)
 		con_linewidth = -1; // rewrap console in next frame
 }
+#else
+void LoadFont(qbool override, const char *name, dp_font_t *fnt, float scale, float voffset)
+{
+	xrs_draw2d_loadfont(override, name, fnt, scale, voffset);
+}
+#endif
 
 extern cvar_t developer_font;
+#ifndef XRS_RUST
 dp_font_t *FindFont(const char *title, qbool allocate_new)
 {
 	int i, oldsize;
@@ -647,15 +628,9 @@ static float snap_to_pixel_y(float y, float roundUpAt)
 static void LoadFont_f(cmd_state_t *cmd)
 {
 	dp_font_t *f;
-#ifdef XRS_RUST
-	int i;
-	const char *filelist;
-	float scale, voffset;
-#else
 	int i, sizes;
 	const char *filelist, *c, *cm;
 	float sz, scale, voffset;
-#endif
 	char mainfont[MAX_QPATH];
 
 	if(Cmd_Argc(cmd) < 2)
@@ -700,9 +675,6 @@ static void LoadFont_f(cmd_state_t *cmd)
 	else
 		filelist = Cmd_Argv(cmd, 2);
 
-#ifdef XRS_RUST
-	xrs_draw2d_loadfont_args(f, filelist, Cmd_Argc(cmd), cmd->argv, mainfont, &scale, &voffset);
-#else
 	memset(f->fallbacks, 0, sizeof(f->fallbacks));
 	memset(f->fallback_faces, 0, sizeof(f->fallback_faces));
 
@@ -806,10 +778,57 @@ static void LoadFont_f(cmd_state_t *cmd)
 			}
 		}
 	}
-#endif
 
 	LoadFont(true, mainfont, f, scale, voffset);
 }
+#else
+static void xrs_draw2d_unloadfont(ft2_font_t *ft2)
+{
+	Font_UnloadFont(ft2);
+	Mem_Free(ft2);
+}
+
+static char *xrs_draw2d_loadfile(const char *filename)
+{
+	fs_offset_t size;
+	return (char *)FS_LoadFile(filename, tempmempool, true, &size);
+}
+
+static void xrs_draw2d_free(void *data)
+{
+	Mem_Free(data);
+}
+
+static void xrs_draw2d_growfonts(void)
+{
+	int i, oldsize = dp_fonts.maxsize;
+	dp_fonts.maxsize = dp_fonts.maxsize + FONTS_EXPAND;
+	dp_fonts.f = (dp_font_t *)Mem_Realloc(fonts_mempool, dp_fonts.f, sizeof(dp_font_t) * dp_fonts.maxsize);
+	// relink ft2 structures
+	for(i = 0; i < oldsize; ++i)
+		if (dp_fonts.f[i].ft2)
+			dp_fonts.f[i].ft2->settings = &dp_fonts.f[i].settings;
+}
+
+_Static_assert(FONTS_EXPAND == 8 && MAX_FONT_SIZES == 16, "constants (xrs draw2d/fonts.rs)");
+const xrs_fontenv_t xrs_draw2d_fontenv =
+{
+	&dp_fonts, &drawtexturepool, &xrs_font_generation, &con_linewidth, com_token, &com_token_len,
+	&r_nearest_conchars.integer, &r_font_always_reload.integer, &developer_font.integer, &r_font_antialias.integer, &r_font_hinting.integer,
+	&r_font_postprocess_outline.value, &r_font_postprocess_blur.value, {&r_font_postprocess_shadow_x.value, &r_font_postprocess_shadow_y.value, &r_font_postprocess_shadow_z.value},
+	Font_LoadFont, Font_MapForIndex, Font_SnapTo, xrs_draw2d_unloadfont, xrs_draw2d_loadfile, xrs_draw2d_free, xrs_draw2d_growfonts
+};
+
+dp_font_t *FindFont(const char *title, qbool allocate_new)
+{
+	return xrs_draw2d_findfont(title, allocate_new);
+}
+
+static void LoadFont_f(cmd_state_t *cmd)
+{
+	xrs_draw2d_loadfont_f(cmd->argc, cmd->argv, cmd->cmdline);
+}
+#endif
 
 /*
 ===============
@@ -818,19 +837,29 @@ Draw_Init
 */
 static void gl_draw_start(void)
 {
+#ifndef XRS_RUST
 	int i;
 	char vabuf[1024];
+#endif
 	drawtexturepool = R_AllocTexturePool();
 
+#ifndef XRS_RUST
 	numcachepics = 0;
 	memset(cachepichash, 0, sizeof(cachepichash));
+#else
+	xrs_draw2d_clear();
+#endif
 
 	font_start();
 
 	// load default font textures
+#ifndef XRS_RUST
 	for(i = 0; i < dp_fonts.maxsize; ++i)
 		if (dp_fonts.f[i].title[0])
 			LoadFont(false, va(vabuf, sizeof(vabuf), "gfx/font_%s", dp_fonts.f[i].title), &dp_fonts.f[i], 1, 0);
+#else
+	xrs_draw2d_loadfonts();
+#endif
 }
 
 static void gl_draw_shutdown(void)
@@ -839,27 +868,39 @@ static void gl_draw_shutdown(void)
 
 	R_FreeTexturePool(&drawtexturepool);
 
+#ifndef XRS_RUST
 	numcachepics = 0;
 	memset(cachepichash, 0, sizeof(cachepichash));
+#else
+	xrs_draw2d_clear();
+#endif
 }
 
 static void gl_draw_newmap(void)
 {
+#ifndef XRS_RUST
 	int i;
+#endif
 	font_newmap();
 
 	// mark all of the persistent pics so they are not purged...
+#ifndef XRS_RUST
 	for (i = 0; i < numcachepics; i++)
 	{
 		cachepic_t *pic = cachepics + i;
 		if (!pic->autoload && pic->skinframe)
 			R_SkinFrame_MarkUsed(pic->skinframe);
 	}
+#else
+	xrs_draw2d_newmap();
+#endif
 }
 
 void GL_Draw_Init (void)
 {
+#ifndef XRS_RUST
 	int i, j;
+#endif
 
 	Cvar_RegisterVariable(&r_font_postprocess_blur);
 	Cvar_RegisterVariable(&r_font_postprocess_outline);
@@ -882,6 +923,7 @@ void GL_Draw_Init (void)
 	memset(dp_fonts.f, 0, sizeof(dp_font_t) * dp_fonts.maxsize);
 
 	// assign starting font names
+#ifndef XRS_RUST
 	dp_strlcpy(FONT_DEFAULT->title, "default", sizeof(FONT_DEFAULT->title));
 	dp_strlcpy(FONT_DEFAULT->texpath, "gfx/conchars", sizeof(FONT_DEFAULT->texpath));
 	dp_strlcpy(FONT_CONSOLE->title, "console", sizeof(FONT_CONSOLE->title));
@@ -894,6 +936,9 @@ void GL_Draw_Init (void)
 	for(i = 0, j = 0; i < MAX_USERFONTS; ++i)
 		if(!FONT_USER(i)->title[0])
 			dpsnprintf(FONT_USER(i)->title, sizeof(FONT_USER(i)->title), "user%d", j++);
+#else
+	xrs_draw2d_namefonts();
+#endif
 
 	Cmd_AddCommand(CF_CLIENT, "loadfont", LoadFont_f, "loadfont function tganame loads a font; example: loadfont console gfx/veramono; loadfont without arguments lists the available functions");
 	R_RegisterModule("GL_Draw", gl_draw_start, gl_draw_shutdown, gl_draw_newmap, NULL, NULL);
@@ -1236,28 +1281,24 @@ float DrawQ_TextWidth_UntilWidth_TrackColors_Scale(const char *text, size_t *max
 
 float DrawQ_Color[4];
 #ifdef XRS_RUST
-// xonotic-rs: the glyph loop of DrawQ_String_Scale is crates/xrs/src/text.rs (xrs_draw_string); the C computes
-// sizes and snapping and hands over this record (text.rs mirrors it)
-typedef struct xrs_drawstring_s
+// xonotic-rs: DrawQ_String_Scale is crates/xrs/src/text.rs; this is what it needs of the engine (Screen there)
+typedef struct xrs_drawscreen_s
 {
-	model_t *mod;
-	const dp_font_t *fnt;
-	ft2_font_map_t *fontmap;
-	const float *width_of;
-	const char *text;
-	size_t maxlen;
-	int *outcolor;
-	float startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, textshadow, contrast, brightness;
-	float basered, basegreen, baseblue, basealpha;
-	int map_index, flags, nearest_conchars, tw, th;
-	qbool ignorecolorcodes;
-} xrs_drawstring_t;
-_Static_assert(sizeof(void *) != 8 || sizeof(xrs_drawstring_t) == 144, "xrs_drawstring_t layout (xrs text.rs)");
-float xrs_draw_string(const xrs_drawstring_t *p);
+	model_t *mesh;
+	int width, height;
+	float conwidth, conheight, textshadow, contrast, brightness;
+	int nearest_conchars;
+	qbool draw;
+} xrs_drawscreen_t;
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_drawscreen_t) == 48 && offsetof(xrs_drawscreen_t, draw) == 40), "xrs_drawscreen_t layout (xrs text.rs)");
+float xrs_draw_string(const xrs_drawscreen_t *screen, float startx, float starty, const char *text, size_t maxlen, float w, float h, float sw, float sh, float basered, float basegreen, float baseblue, float basealpha, int flags, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt);
 #endif
 float DrawQ_String_Scale(float startx, float starty, const char *text, size_t maxlen, float w, float h, float sw, float sh, float basered, float basegreen, float baseblue, float basealpha, int flags, int *outcolor, qbool ignorecolorcodes, const dp_font_t *fnt)
 {
-#ifndef XRS_RUST
+#ifdef XRS_RUST
+	const xrs_drawscreen_t screen = {CL_Mesh_UI(), vid.mode.width, vid.mode.height, vid_conwidth.value, vid_conheight.value, r_textshadow.value, r_textcontrast.value, r_textbrightness.value, r_nearest_conchars.integer, r_draw2d.integer || r_draw2d_force};
+	return xrs_draw_string(&screen, startx, starty, text, maxlen, w, h, sw, sh, basered, basegreen, baseblue, basealpha, flags, outcolor, ignorecolorcodes, fnt);
+#else
 	int shadow, colorindex = STRING_COLOR_DEFAULT;
 	size_t i;
 	float x = startx, y, s, t, u, v, thisw;
@@ -1269,7 +1310,6 @@ float DrawQ_String_Scale(float startx, float starty, const char *text, size_t ma
 	size_t bytes_left;
 	msurface_t *surf = NULL;
 	int e0, e1, e2, e3;
-#endif
 	int map_index = 0;
 	ft2_font_map_t *fontmap = NULL; // the font map for the size
 	float ftbase_y;
@@ -1331,12 +1371,6 @@ float DrawQ_String_Scale(float startx, float starty, const char *text, size_t ma
 	else
 		width_of = fnt->width_of;
 
-#ifdef XRS_RUST
-	{
-		xrs_drawstring_t p = {mod, fnt, fontmap, width_of, text, maxlen, outcolor, startx, starty, w, h, dw, dh, ftbase_y, pix_x, pix_y, r_textshadow.value, r_textcontrast.value, r_textbrightness.value, basered, basegreen, baseblue, basealpha, map_index, flags, r_nearest_conchars.integer, tw, th, ignorecolorcodes};
-		return xrs_draw_string(&p);
-	}
-#else
 	for (shadow = r_textshadow.value != 0 && basealpha > 0;shadow >= 0;shadow--)
 	{
 		prevch = 0;

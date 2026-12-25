@@ -247,6 +247,8 @@ typedef struct xrs_texpicmip_s
 }
 xrs_texpicmip_t;
 
+extern void *const xrs_gl_state; // gl_backend.c
+
 /// what it needs of the engine, TexEnv in backend/pool.rs
 typedef struct xrs_texenv_s
 {

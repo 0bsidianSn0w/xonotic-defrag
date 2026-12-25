@@ -2167,7 +2167,10 @@ void GL_Backend_FreeProgram(unsigned int prog)
 #else
 unsigned int GL_Backend_CompileProgram(int vertexstrings_count, const char **vertexstrings_list, int geometrystrings_count, const char **geometrystrings_list, int fragmentstrings_count, const char **fragmentstrings_list)
 {
-	const xrs_glstage_t stages[3] = {{vertexstrings_count, vertexstrings_list}, {geometrystrings_count, geometrystrings_list}, {fragmentstrings_count, fragmentstrings_list}};
+	const xrs_glstage_t stages[2] = {{vertexstrings_count, vertexstrings_list}, {fragmentstrings_count, fragmentstrings_list}};
+#ifdef GL_GEOMETRY_SHADER
+#error the Rust has no geometry shaders
+#endif
 	return xrs_gl_compileprogram(&gl_state, stages);
 }
 

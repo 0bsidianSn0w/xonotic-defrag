@@ -8,15 +8,18 @@ typedef struct xrs_draw2d_env_s
 	cachepic_t *(*hash)[CACHEPICHASHSIZE];
 	cachepic_t *pics;
 	int *numpics;
-	const int *frame;
+	int *frame;
 	const int *texturecompression_2d, *texturecompression, *nearest_2d;
 	void (*con_printf)(const char *fmt, ...);
 	void (*con_dprintf)(const char *fmt, ...);
 	size_t (*copy)(char *dst, const char *src, size_t dsize, const char *func, unsigned line);
 	void (*mark_used)(skinframe_t *skinframe);
 	void (*purge)(skinframe_t *skinframe);
-	void (*load)(cachepic_t *pic, unsigned int cachepicflags, int texflags);
-	void (*autoload)(cachepic_t *pic);
+	skinframe_t *(*load)(const char *name, int textureflags, qbool complain, qbool fallbacknotexture);
+	skinframe_t *(*reload)(skinframe_t *skinframe, const char *name, int textureflags, qbool complain, qbool fallbacknotexture);
+	int (*texture_width)(rtexture_t *rt);
+	int (*texture_height)(rtexture_t *rt);
+	qbool (*stock_size)(const char *name, int *returnwidth, int *returnheight);
 	void (*update)(cachepic_t *pic, unsigned char *pixels_bgra, int width, int height);
 	skinframe_t *(*load_pixels)(const char *name, int texflags, unsigned char *pixels_bgra, int width, int height);
 	texture_t *(*get_texture)(model_t *mod, const char *name, int defaultdrawflags, int defaulttexflags, int defaultmaterialflags);
@@ -28,6 +31,11 @@ extern const xrs_draw2d_env_t xrs_draw2d_env;
 cachepic_t *xrs_draw2d_cachepic(const char *path, unsigned int cachepicflags);
 cachepic_t *xrs_draw2d_newpic(const char *picname, int width, int height, unsigned char *pixels_bgra, int texflags);
 void xrs_draw2d_freepic(const char *picname);
+rtexture_t *xrs_draw2d_texture(cachepic_t *pic);
+qbool xrs_draw2d_isloaded(cachepic_t *pic);
+void xrs_draw2d_frame(double *nextpurgetime, double realtime);
+void xrs_draw2d_newmap(void);
+void xrs_draw2d_clear(void);
 
 void xrs_draw2d_pic(model_t *mod, float x, float y, cachepic_t *pic, float width, float height, float r, float g, float b, float a, int flags);
 void xrs_draw2d_fill(model_t *mod, float x, float y, float width, float height, float r, float g, float b, float a, int flags);
@@ -35,8 +43,33 @@ void xrs_draw2d_rotpic(model_t *mod, float x, float y, cachepic_t *pic, float wi
 void xrs_draw2d_superpic(model_t *mod, float x, float y, cachepic_t *pic, float width, float height, const float corners[4][6], int flags);
 void xrs_draw2d_line(model_t *mod, float half_x, float half_y, float x1, float y1, float x2, float y2, float r, float g, float b, float a);
 
-qbool xrs_draw2d_fontwidths(const char *text, char *token, unsigned *token_len, float widths[256], float *scale);
-void xrs_draw2d_loadfont_args(dp_font_t *font, const char *files, int argc, const char *const *argv, char mainfont[MAX_QPATH], float *scale, float *voffset);
+/// the fonts and what loading them needs (FontEnv in draw2d/fonts.rs)
+typedef struct xrs_fontenv_s
+{
+	dp_fonts_t *fonts;
+	rtexturepool_t *const *texturepool;
+	unsigned int *generation;
+	int *con_linewidth;
+	char *com_token;
+	unsigned *com_token_len;
+	const int *nearest_conchars, *always_reload, *developer_font, *antialias, *hinting;
+	const float *outline, *blur, *shadow[3];
+	qbool (*load)(const char *name, dp_font_t *font);
+	struct ft2_font_map_s *(*map)(struct ft2_font_s *font, int index);
+	float (*snap)(float val, float snapwidth);
+	void (*unload)(struct ft2_font_s *font);
+	char *(*load_file)(const char *filename);
+	void (*free)(void *data);
+	void (*grow)(void);
+}
+xrs_fontenv_t;
+extern const xrs_fontenv_t xrs_draw2d_fontenv;
+
+void xrs_draw2d_loadfont(qbool override, const char *name, dp_font_t *fnt, float scale, float voffset);
+dp_font_t *xrs_draw2d_findfont(const char *title, qbool allocate_new);
+void xrs_draw2d_loadfont_f(int argc, const char *const *argv, const char *cmdline);
+void xrs_draw2d_namefonts(void);
+void xrs_draw2d_loadfonts(void);
 
 /// state of sbar.c and the functions the Rust draws with (Env in draw2d/hud.rs)
 typedef struct xrs_sbar_env_s
