@@ -798,10 +798,8 @@ void xrs_prvm_functioncoverage(prvm_prog_t *prog, const mfunction_t *func);
 void xrs_prvm_statementcoverage(prvm_prog_t *prog, const mfunction_t *func, int statement, qbool explicitevent);
 void xrs_prvm_printstatement(prvm_prog_t *prog, int statement);
 #define PRVM_PrintStatement(prog, st) xrs_prvm_printstatement(prog, (int)((st) - (prog)->statements))
-int xrs_prvm_enter(prvm_prog_t *prog, mfunction_t *f);
-int xrs_prvm_leave(prvm_prog_t *prog);
 _Static_assert(sizeof(void *) != 8 || (sizeof(prvm_stack_t) == 40 && offsetof(prvm_prog_t, stack) == 456 && offsetof(prvm_prog_t, depth) == 41456 && offsetof(prvm_prog_t, localstack) == 41460), "prog layout (crates/xrs/src/sys.rs)");
-_Static_assert(PRVM_MAX_STACK_DEPTH == 1024 && PRVM_LOCALSTACK_SIZE == 16384 && OP_IF == 49 && OP_IFNOT == 50 && OP_GOTO == 61, "constants of prvm/exec.rs and trace.rs");
+_Static_assert(PRVM_MAX_STACK_DEPTH == 1024 && PRVM_LOCALSTACK_SIZE == 16384 && OP_IF == 49 && OP_IFNOT == 50 && OP_GOTO == 61, "constants of prvm/trace.rs");
 
 extern cvar_t prvm_coverage;
 extern cvar_t prvm_statementprofiling;
@@ -966,8 +964,113 @@ static int PRVM_LeaveFunction (prvm_prog_t *prog)
 	return prog->stack[prog->depth].s;
 }
 #else // XRS_RUST
-#define PRVM_EnterFunction xrs_prvm_enter
-#define PRVM_LeaveFunction xrs_prvm_leave
+// xonotic-rs: these two are part of the interpreter loop. In Rust, most calls of small functions were slower for not
+// being inlined, so they are C, but copy in blocks of 16 bytes and don't read the same pointers for each word.
+
+// Copies the locals of a function, mostly few. The last block may overlap the one before it.
+static inline void PRVM_CopyWords(prvm_int_t *to, const prvm_int_t *from, int n)
+{
+	int i;
+	if (n < 4)
+	{
+		for (i = 0;i < n;i++)
+			to[i] = from[i];
+		return;
+	}
+	for (i = 0;i + 4 < n;i += 4)
+		memcpy(to + i, from + i, 16);
+	memcpy(to + n - 4, from + n - 4, 16);
+}
+
+// returns the statement before the function's first
+static inline int PRVM_EnterFunction(prvm_prog_t *prog, mfunction_t *f)
+{
+	prvm_stack_t *entry;
+	prvm_int_t *globals, *to;
+	int i, j, size, locals, used, numparms;
+
+	if (!f)
+		prog->error_cmd("PRVM_EnterFunction: NULL function in %s", prog->name);
+
+	entry = prog->stack + prog->depth;
+	entry->s = prog->xstatement;
+	entry->f = prog->xfunction;
+	// what it has now; leaving adds what it has then
+	entry->profile_acc = -f->profile;
+	entry->tprofile_acc = -f->tprofile + -f->tbprofile;
+	entry->builtinsprofile_acc = -f->builtinsprofile;
+	prog->depth++;
+	if (prog->depth >= PRVM_MAX_STACK_DEPTH)
+		prog->error_cmd("stack overflow");
+
+	// the function may be running already: its locals are saved
+	globals = prog->globals.ip;
+	locals = f->locals;
+	used = prog->localstack_used;
+	if (used + locals > PRVM_LOCALSTACK_SIZE)
+		prog->error_cmd("PRVM_ExecuteProgram: locals stack overflow in %s", prog->name);
+	to = globals + f->parm_start;
+	PRVM_CopyWords(prog->localstack + used, to, locals);
+	prog->localstack_used = used + locals;
+
+	// word after word: a program may have its locals where the parameters are
+	globals += OFS_PARM0;
+	numparms = f->numparms;
+	for (i = 0;i < numparms;i++, globals += 3)
+	{
+		size = f->parm_size[i];
+		for (j = 0;j < size;j++)
+			to[j] = globals[j];
+		to += size;
+	}
+
+	++f->recursion;
+	prog->xfunction = f;
+	return f->first_statement - 1;	// offset the s++
+}
+
+// returns the statement of the call
+static inline int PRVM_LeaveFunction(prvm_prog_t *prog)
+{
+	mfunction_t *f = prog->xfunction;
+	prvm_stack_t *entry;
+	double profile, tprofile, builtinsprofile;
+	int used;
+
+	if (prog->depth <= 0)
+		prog->error_cmd("prog stack underflow in %s", prog->name);
+	if (!f)
+		prog->error_cmd("PR_LeaveFunction: NULL function in %s", prog->name);
+
+	// restore locals from the stack
+	used = prog->localstack_used -= f->locals;
+	if (used < 0)
+		prog->error_cmd("PRVM_ExecuteProgram: locals stack underflow in %s", prog->name);
+	PRVM_CopyWords(prog->globals.ip + f->parm_start, prog->localstack + used, f->locals);
+
+	// up stack
+	entry = prog->stack + --prog->depth;
+	--f->recursion;
+	prog->xfunction = entry->f;
+	// what the call cost, with all it called
+	profile = entry->profile_acc += f->profile;
+	tprofile = entry->tprofile_acc += f->tprofile + f->tbprofile;
+	builtinsprofile = entry->builtinsprofile_acc += f->builtinsprofile;
+	if (prog->depth > 0)
+	{
+		entry[-1].profile_acc += profile;
+		entry[-1].tprofile_acc += tprofile;
+		entry[-1].builtinsprofile_acc += builtinsprofile;
+	}
+	// counted once if the function called itself
+	if (!f->recursion)
+	{
+		f->profile_total += profile;
+		f->tprofile_total += tprofile;
+		f->builtinsprofile_total += builtinsprofile;
+	}
+	return entry->s;
+}
 #endif // XRS_RUST
 
 void PRVM_Init_Exec(prvm_prog_t *prog)
