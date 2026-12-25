@@ -490,6 +490,7 @@ void VM_coverage(prvm_prog_t *prog);
 
 #ifdef XRS_RUST
 #include "xrs_vmcmds.h"
+#include "xrs_vmdraw.h"
 #endif
 
 #endif
