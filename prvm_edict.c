@@ -148,15 +148,75 @@ void xrs_progs_gc(prvm_prog_t *prog, int limit, qbool strings, qbool notify);
 qbool xrs_progs_leakedstrings(prvm_prog_t *prog);
 int xrs_progs_markedicts(prvm_prog_t *prog, int targetname, int target, int *bad);
 
-/// words behind the last entity's fields: the engine reads vectors at offsets a program may define as floats
-#define PRVM_FIELDS_SLACK 2
+/// what the Rust of crates/xrs/src/prvm/ uses of the engine (engine.rs Env): entities, console commands, debugging
+typedef struct xrs_prvm_env_s
+{
+	prvm_prog_t *programs;
+	qbool has_menu;
+	prvm_eval_t *badvalue;
+	const cvar_t *developer, *reuse_startuptime, *reuse_neverinsameframe, *leaktest_ignore_classnames, *breakpointdump, *errordump, *statementprofiling, *timeprofiling, *coverage;
+	const double *realtime, *servertime;
+	mempool_t **tempmempool;
+	void (*print)(const char *text);
+	double (*dirtytime)(void);
+	void (*link_edict)(prvm_edict_t *ent);
+	cvar_t *(*findvar)(cvar_state_t *cvars, const char *var_name, unsigned neededflags);
+	cvar_t *(*getvar)(cvar_state_t *cvars, const char *name, const char *value, unsigned flags, const char *newdescription);
+	qbool (*readonly)(cvar_t *var, const char *cmd_name);
+	unsigned char *(*loadfile)(const char *path, mempool_t *pool, qbool quiet, fs_offset_t *filesizepointer);
+	void (*stripextension)(const char *in, char *out, size_t size_out);
+	void (*savegame)(prvm_prog_t *prog, const char *name);
+	size_t (*array_range)(const memexpandablearray_t *l);
+	void *(*array_record)(const memexpandablearray_t *l, size_t index);
+}
+xrs_prvm_env_t;
+extern const xrs_prvm_env_t xrs_prvm_env;
+const xrs_prvm_env_t xrs_prvm_env =
+{
+	prvm_prog_list,
+#ifdef CONFIG_MENU
+	true,
 #else
-#define PRVM_FIELDS_SLACK 0
+	false,
+#endif
+	&prvm_badvalue,
+	&developer, &prvm_reuseedicts_startuptime, &prvm_reuseedicts_neverinsameframe, &prvm_leaktest_ignore_classnames, &prvm_breakpointdump, &prvm_errordump, &prvm_statementprofiling, &prvm_timeprofiling, &prvm_coverage,
+	&host.realtime, &sv.time, &tempmempool,
+	Con_Print, Sys_DirtyTime, SV_LinkEdict, Cvar_FindVar, Cvar_Get, Cvar_Readonly, FS_LoadFile, FS_StripExtension, SV_Savegame_to,
+	Mem_ExpandableArray_IndexRange, Mem_ExpandableArray_RecordAtIndex,
+};
+XRS_PROGS_CHECK(sizeof(prvm_stringbuffer_t) == 32 && offsetof(prvm_stringbuffer_t, origin) == 16);
+XRS_PROGS_CHECK(offsetof(prvm_prog_t, reserved_edicts) == 375508 && sizeof(fs_offset_t) == 8);
+_Static_assert(PRVM_PROG_SERVER == 0 && PRVM_PROG_CLIENT == 1 && PRVM_PROG_MENU == 2 && PRVM_PROG_MAX == 3, "programs of prvm/engine.rs");
+
+void xrs_prvm_allocedicts(prvm_prog_t *prog);
+void xrs_prvm_increaseedicts(prvm_prog_t *prog);
+void xrs_prvm_clearedict(prvm_prog_t *prog, prvm_edict_t *e);
+const char *xrs_prvm_allocationorigin(prvm_prog_t *prog);
+qbool xrs_prvm_canalloc(const prvm_prog_t *prog, const prvm_edict_t *e);
+prvm_edict_t *xrs_prvm_alloc(prvm_prog_t *prog);
+void xrs_prvm_free(prvm_prog_t *prog, prvm_edict_t *ed);
+void xrs_prvm_parsed(prvm_prog_t *prog, const prvm_edict_t *ed);
+void xrs_prvm_prespawn(prvm_prog_t *prog, prvm_edict_t *ent);
+qbool xrs_prvm_spawn(prvm_prog_t *prog, prvm_edict_t *ent, const char *data, const char *start);
+void xrs_prvm_postspawn(prvm_prog_t *prog, prvm_edict_t *ent);
+void xrs_prvm_loadfromfile(prvm_prog_t *prog, const char *data);
+void xrs_prvm_printedict(prvm_prog_t *prog, const prvm_edict_t *ed, const char *wildcard);
+void xrs_prvm_globalstring(prvm_prog_t *prog, int ofs, qbool contents, char *line, size_t size);
+void xrs_prvm_loadlno(prvm_prog_t *prog, const char *filename);
+void xrs_prvm_autocvars(prvm_prog_t *prog);
+void xrs_prvm_findoffsets(prvm_prog_t *prog, const char *const *fields, int numfields, const char *const *globals, int numglobals, const char *const *functions, int numfunctions);
+void xrs_prvm_updatebreakpoints(prvm_prog_t *prog);
+void xrs_prvm_breakpoint(prvm_prog_t *prog, int stack_index, const char *text);
+void xrs_prvm_watchpoint(prvm_prog_t *prog, int stack_index, const char *text, unsigned type, prvm_eval_t *o, const prvm_eval_t *n);
+qbool xrs_prvm_isedictrelevant(prvm_prog_t *prog, prvm_edict_t *ed);
+void xrs_prvm_leaktest(prvm_prog_t *prog, qbool follow_targetname);
 #endif // XRS_RUST
 
 //============================================================================
 // mempool handling
 
+#ifndef XRS_RUST
 /*
 ===============
 PRVM_MEM_Alloc
@@ -182,7 +242,7 @@ static void PRVM_MEM_Alloc(prvm_prog_t *prog)
 
 	// alloc edict fields
 	prog->entityfieldsarea = prog->entityfields * prog->max_edicts;
-	prog->edictsfields.fp = (prvm_vec_t *)Mem_Alloc(prog->progs_mempool, (prog->entityfieldsarea + PRVM_FIELDS_SLACK) * sizeof(prvm_vec_t));
+	prog->edictsfields.fp = (prvm_vec_t *)Mem_Alloc(prog->progs_mempool, prog->entityfieldsarea * sizeof(prvm_vec_t));
 
 	// set edict pointers
 	for(i = 0; i < prog->max_edicts; i++)
@@ -210,7 +270,7 @@ void PRVM_MEM_IncreaseEdicts(prvm_prog_t *prog)
 	prog->max_edicts = min(prog->max_edicts + 256, prog->limit_edicts);
 
 	prog->entityfieldsarea = prog->entityfields * prog->max_edicts;
-	prog->edictsfields.fp = (prvm_vec_t*)Mem_Realloc(prog->progs_mempool, (void *)prog->edictsfields.fp, (prog->entityfieldsarea + PRVM_FIELDS_SLACK) * sizeof(prvm_vec_t));
+	prog->edictsfields.fp = (prvm_vec_t*)Mem_Realloc(prog->progs_mempool, (void *)prog->edictsfields.fp, prog->entityfieldsarea * sizeof(prvm_vec_t));
 	prog->edictprivate = (void *)Mem_Realloc(prog->progs_mempool, (void *)prog->edictprivate, prog->max_edicts * prog->edictprivate_size);
 
 	//set e and v pointers
@@ -222,6 +282,12 @@ void PRVM_MEM_IncreaseEdicts(prvm_prog_t *prog)
 
 	prog->end_increase_edicts(prog);
 }
+#else // XRS_RUST
+void PRVM_MEM_IncreaseEdicts(prvm_prog_t *prog)
+{
+	xrs_prvm_increaseedicts(prog);
+}
+#endif // XRS_RUST
 
 //============================================================================
 // normal prvm
@@ -300,6 +366,7 @@ prvm_prog_t *PRVM_FriendlyProgFromString(const char *str)
 	return prog;
 }
 
+#ifndef XRS_RUST
 /*
 =================
 PRVM_ED_ClearEdict
@@ -430,6 +497,32 @@ void PRVM_ED_Free(prvm_prog_t *prog, prvm_edict_t *ed)
 		ed->priv.required->allocation_origin = NULL;
 	}
 }
+#else // XRS_RUST
+void PRVM_ED_ClearEdict(prvm_prog_t *prog, prvm_edict_t *e)
+{
+	xrs_prvm_clearedict(prog, e);
+}
+
+const char *PRVM_AllocationOrigin(prvm_prog_t *prog)
+{
+	return xrs_prvm_allocationorigin(prog);
+}
+
+qbool PRVM_ED_CanAlloc(prvm_prog_t *prog, prvm_edict_t *e)
+{
+	return xrs_prvm_canalloc(prog, e);
+}
+
+prvm_edict_t *PRVM_ED_Alloc(prvm_prog_t *prog)
+{
+	return xrs_prvm_alloc(prog);
+}
+
+void PRVM_ED_Free(prvm_prog_t *prog, prvm_edict_t *ed)
+{
+	xrs_prvm_free(prog, ed);
+}
+#endif // XRS_RUST
 
 //===========================================================================
 
@@ -695,11 +788,6 @@ char *PRVM_UglyValueString (prvm_prog_t *prog, etype_t type, prvm_eval_t *val, c
 	return line;
 }
 #else // XRS_RUST
-static mdef_t *PRVM_ED_GlobalAtOfs (prvm_prog_t *prog, unsigned int ofs)
-{
-	return xrs_progs_globalatofs(prog, ofs);
-}
-
 mdef_t *PRVM_ED_FieldAtOfs (prvm_prog_t *prog, unsigned int ofs)
 {
 	return xrs_progs_fieldatofs(prog, ofs);
@@ -726,17 +814,13 @@ mfunction_t *PRVM_ED_FindFunction (prvm_prog_t *prog, const char *name)
 	return xrs_progs_findfunction(prog, name);
 }
 
-static char *PRVM_ValueString (prvm_prog_t *prog, etype_t type, prvm_eval_t *val, char *line, size_t linelength)
-{
-	return xrs_progs_valuestring(prog, type, val, line, linelength);
-}
-
 char *PRVM_UglyValueString (prvm_prog_t *prog, etype_t type, prvm_eval_t *val, char *line, size_t linelength)
 {
 	return xrs_progs_uglyvaluestring(prog, type, val, line, linelength);
 }
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 /*
 ============
 PRVM_GlobalString
@@ -874,6 +958,24 @@ void PRVM_ED_Print(prvm_prog_t *prog, prvm_edict_t *ed, const char *wildcard_fie
 	if (tempstring[0])
 		Con_Print(tempstring);
 }
+#else // XRS_RUST
+char *PRVM_GlobalString (prvm_prog_t *prog, int ofs, char *line, size_t linelength)
+{
+	xrs_prvm_globalstring(prog, ofs, true, line, linelength);
+	return line;
+}
+
+char *PRVM_GlobalStringNoContents (prvm_prog_t *prog, int ofs, char *line, size_t linelength)
+{
+	xrs_prvm_globalstring(prog, ofs, false, line, linelength);
+	return line;
+}
+
+void PRVM_ED_Print(prvm_prog_t *prog, prvm_edict_t *ed, const char *wildcard_fieldname)
+{
+	xrs_prvm_printedict(prog, ed, wildcard_fieldname);
+}
+#endif // XRS_RUST
 
 #ifndef XRS_RUST
 /*
@@ -943,6 +1045,7 @@ void PRVM_ED_PrintNum (prvm_prog_t *prog, int ent, const char *wildcard_fieldnam
 	PRVM_ED_Print(prog, PRVM_EDICT_NUM(ent), wildcard_fieldname);
 }
 
+#ifndef XRS_RUST
 /*
 =============
 PRVM_ED_PrintEdicts_f
@@ -1036,6 +1139,7 @@ static void PRVM_ED_Count_f(cmd_state_t *cmd)
 
 	prog->count_edicts(prog);
 }
+#endif // XRS_RUST
 
 /*
 ==============================================================================
@@ -1278,6 +1382,7 @@ qbool PRVM_ED_ParseEpair(prvm_prog_t *prog, prvm_edict_t *ent, mdef_t *key, cons
 }
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 /*
 =============
 PRVM_GameCommand_f
@@ -1463,6 +1568,7 @@ static void PRVM_ED_EdictSet_f(cmd_state_t *cmd)
 	else
 		PRVM_ED_ParseEpair(prog, ed, key, Cmd_Argv(cmd, 4), true);
 }
+#endif // XRS_RUST
 
 #ifndef XRS_RUST
 /*
@@ -1588,10 +1694,12 @@ const char *PRVM_ED_ParseEdict (prvm_prog_t *prog, const char *data, prvm_edict_
 	int error = xrs_progs_parseedict(prog, &data, ent, saveload, &bad);
 	if (error)
 		PRVM_RaiseParseError(prog, "PRVM_ED_ParseEdict", error, bad);
+	xrs_prvm_parsed(prog, ent);
 	return data;
 }
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 void PRVM_ED_CallPrespawnFunction(prvm_prog_t *prog, prvm_edict_t *ent)
 {
 	if (PRVM_serverfunction(SV_OnEntityPreSpawnFunction))
@@ -1786,14 +1894,37 @@ void PRVM_ED_LoadFromFile (prvm_prog_t *prog, const char *data)
 
 	prvm_reuseedicts_always_allow = 0;
 }
+#else // XRS_RUST
+void PRVM_ED_CallPrespawnFunction(prvm_prog_t *prog, prvm_edict_t *ent)
+{
+	xrs_prvm_prespawn(prog, ent);
+}
+
+qbool PRVM_ED_CallSpawnFunction(prvm_prog_t *prog, prvm_edict_t *ent, const char *data, const char *start)
+{
+	return xrs_prvm_spawn(prog, ent, data, start);
+}
+
+void PRVM_ED_CallPostspawnFunction (prvm_prog_t *prog, prvm_edict_t *ent)
+{
+	xrs_prvm_postspawn(prog, ent);
+}
+
+void PRVM_ED_LoadFromFile (prvm_prog_t *prog, const char *data)
+{
+	xrs_prvm_loadfromfile(prog, data);
+}
+#endif // XRS_RUST
 
 static void PRVM_FindOffsets(prvm_prog_t *prog)
 {
+#ifndef XRS_RUST
 	// field and global searches use -1 for NULL
 	memset(&prog->fieldoffsets, -1, sizeof(prog->fieldoffsets));
 	memset(&prog->globaloffsets, -1, sizeof(prog->globaloffsets));
 	// function searches use 0 for NULL
 	memset(&prog->funcoffsets, 0, sizeof(prog->funcoffsets));
+#endif // XRS_RUST
 #define PRVM_DECLARE_serverglobalfloat(x)
 #define PRVM_DECLARE_serverglobalvector(x)
 #define PRVM_DECLARE_serverglobalstring(x)
@@ -1830,7 +1961,37 @@ static void PRVM_FindOffsets(prvm_prog_t *prog)
 #define PRVM_DECLARE_field(x) prog->fieldoffsets.x = PRVM_ED_FindFieldOffset(prog, #x);
 #define PRVM_DECLARE_global(x) prog->globaloffsets.x = PRVM_ED_FindGlobalOffset(prog, #x);
 #define PRVM_DECLARE_function(x) prog->funcoffsets.x = PRVM_ED_FindFunctionOffset(prog, #x);
+#ifndef XRS_RUST
 #include "prvm_offsets.h"
+#else // XRS_RUST
+	// the names in the order of the offsets, which progsvm.h declares the same way
+#undef PRVM_DECLARE_field
+#undef PRVM_DECLARE_global
+#undef PRVM_DECLARE_function
+#define PRVM_DECLARE_field(x) #x,
+#define PRVM_DECLARE_global(x)
+#define PRVM_DECLARE_function(x)
+	static const char *const fields[] = {
+#include "prvm_offsets.h"
+	};
+#undef PRVM_DECLARE_field
+#undef PRVM_DECLARE_global
+#define PRVM_DECLARE_field(x)
+#define PRVM_DECLARE_global(x) #x,
+	static const char *const globals[] = {
+#include "prvm_offsets.h"
+	};
+#undef PRVM_DECLARE_global
+#undef PRVM_DECLARE_function
+#define PRVM_DECLARE_global(x)
+#define PRVM_DECLARE_function(x) #x,
+	static const char *const functions[] = {
+#include "prvm_offsets.h"
+	};
+	enum {numfields = sizeof(fields) / sizeof(fields[0]), numglobals = sizeof(globals) / sizeof(globals[0]), numfunctions = sizeof(functions) / sizeof(functions[0])};
+	_Static_assert(sizeof(prog->fieldoffsets) == numfields * sizeof(int) && sizeof(prog->globaloffsets) == numglobals * sizeof(int) && sizeof(prog->funcoffsets) == numfunctions * sizeof(int), "offsets are ints");
+	xrs_prvm_findoffsets(prog, fields, numfields, globals, numglobals, functions, numfunctions);
+#endif // XRS_RUST
 #undef PRVM_DECLARE_serverglobalfloat
 #undef PRVM_DECLARE_serverglobalvector
 #undef PRVM_DECLARE_serverglobalstring
@@ -2172,6 +2333,7 @@ void PRVM_Prog_Reset(prvm_prog_t *prog)
 	prog->watch_field_type = ev_void;
 }
 
+#ifndef XRS_RUST
 /*
 ===============
 PRVM_LoadLNO
@@ -2226,14 +2388,16 @@ static void PRVM_LoadLNO( prvm_prog_t *prog, const char *progname ) {
 	}
 	Mem_Free( lno );
 }
+#endif // XRS_RUST
 
 /*
 ===============
 PRVM_Prog_Load
 ===============
 */
+#ifndef XRS_RUST
 static void PRVM_UpdateBreakpoints(prvm_prog_t *prog);
-#ifdef XRS_RUST
+#else // XRS_RUST
 /// raises the errors of xrs_progs_load (load.rs LoadError)
 static void PRVM_RaiseLoadError(prvm_prog_t *prog, const char *filename, int error, int arg)
 {
@@ -2296,7 +2460,9 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 	fs_offset_t filesize;
 	char vabuf[1024];
 	char vabuf2[1024];
+#ifndef XRS_RUST
 	cvar_t *cvar;
+#endif
 	int max_safe_edicts;
 
 	if (prog->loaded)
@@ -2825,7 +2991,11 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 	// expected to not return (call prog->error_cmd) if checks fail
 	CheckRequiredFuncs(prog, filename);
 
+#ifndef XRS_RUST
 	PRVM_LoadLNO(prog, filename);
+#else
+	xrs_prvm_loadlno(prog, filename);
+#endif
 
 	PRVM_Init_Exec(prog);
 
@@ -2935,6 +3105,7 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 #endif // XRS_RUST
 	}
 
+#ifndef XRS_RUST
 	for (cvar = prog->console_cmd->cvars->vars; cvar; cvar = cvar->next)
 		cvar->globaldefindex[prog - prvm_prog_list] = -1;
 
@@ -3051,10 +3222,17 @@ void PRVM_Prog_Load(prvm_prog_t *prog, const char *filename, unsigned char *data
 fail:
 		;
 	}
+#else // XRS_RUST
+	xrs_prvm_autocvars(prog);
+#endif // XRS_RUST
 
 	prog->loaded = true;
 
+#ifndef XRS_RUST
 	PRVM_UpdateBreakpoints(prog);
+#else
+	xrs_prvm_updatebreakpoints(prog);
+#endif
 
 	// set flags & mdef_ts in prog
 
@@ -3076,7 +3254,11 @@ fail:
 	prog->init_cmd(prog);
 
 	// init mempools
+#ifndef XRS_RUST
 	PRVM_MEM_Alloc(prog);
+#else
+	xrs_prvm_allocedicts(prog);
+#endif
 
 	// native code (xonotic-rs), needs the final entity field count
 	PRVM_Native_Load(prog);
@@ -3090,6 +3272,7 @@ fail:
 }
 
 
+#ifndef XRS_RUST
 static void PRVM_Fields_f(cmd_state_t *cmd)
 {
 	prvm_prog_t *prog;
@@ -3509,6 +3692,40 @@ static void PRVM_EdictWatchpoint_f(cmd_state_t *cmd)
 	}
 	PRVM_UpdateBreakpoints(prog);
 }
+#else // XRS_RUST
+void PRVM_Breakpoint(prvm_prog_t *prog, int stack_index, const char *text)
+{
+	xrs_prvm_breakpoint(prog, stack_index, text);
+}
+
+void PRVM_Watchpoint(prvm_prog_t *prog, int stack_index, const char *text, etype_t type, prvm_eval_t *o, prvm_eval_t *n)
+{
+	xrs_prvm_watchpoint(prog, stack_index, text, type, o, n);
+}
+
+// the console commands (prvm/commands.rs) under the names of the C
+#define XRS_PRVM_COMMAND(name, rust) void rust(const cmd_state_t *cmd); static void name(cmd_state_t *cmd) { rust(cmd); }
+XRS_PRVM_COMMAND(PRVM_ED_PrintEdict_f, xrs_prvm_edict_f)
+XRS_PRVM_COMMAND(PRVM_ED_Count_f, xrs_prvm_edictcount_f)
+XRS_PRVM_COMMAND(PRVM_ED_EdictGet_f, xrs_prvm_edictget_f)
+XRS_PRVM_COMMAND(PRVM_ED_EdictSet_f, xrs_prvm_edictset_f)
+XRS_PRVM_COMMAND(PRVM_ED_GlobalGet_f, xrs_prvm_globalget_f)
+XRS_PRVM_COMMAND(PRVM_Fields_f, xrs_prvm_fields_f)
+XRS_PRVM_COMMAND(PRVM_Globals_f, xrs_prvm_globals_f)
+XRS_PRVM_COMMAND(PRVM_Global_f, xrs_prvm_global_f)
+XRS_PRVM_COMMAND(PRVM_GlobalSet_f, xrs_prvm_globalset_f)
+XRS_PRVM_COMMAND(PRVM_GameCommand_Server_f, xrs_prvm_sv_cmd_f)
+XRS_PRVM_COMMAND(PRVM_GameCommand_Client_f, xrs_prvm_cl_cmd_f)
+XRS_PRVM_COMMAND(PRVM_GameCommand_Menu_f, xrs_prvm_menu_cmd_f)
+XRS_PRVM_COMMAND(PRVM_Breakpoint_f, xrs_prvm_breakpoint_f)
+XRS_PRVM_COMMAND(PRVM_GlobalWatchpoint_f, xrs_prvm_globalwatchpoint_f)
+XRS_PRVM_COMMAND(PRVM_EdictWatchpoint_f, xrs_prvm_edictwatchpoint_f)
+void xrs_prvm_edicts_f(const cmd_state_t *cmd);
+void PRVM_ED_PrintEdicts_f(cmd_state_t *cmd)
+{
+	xrs_prvm_edicts_f(cmd);
+}
+#endif // XRS_RUST
 
 /*
 ===============
@@ -3940,6 +4157,7 @@ void PRVM_FreeString(prvm_prog_t *prog, int num)
 }
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict)
 {
 	char vabuf[1024];
@@ -3992,7 +4210,6 @@ static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict)
 	return false;
 }
 
-#ifndef XRS_RUST
 static qbool PRVM_IsEdictReferenced(prvm_prog_t *prog, prvm_edict_t *edict, int mark)
 {
 	int i, j;
@@ -4085,16 +4302,6 @@ static void PRVM_MarkReferencedEdicts(prvm_prog_t *prog)
 	while(found_new);
 	Con_DPrintf("leak check used %d stages to find all references\n", stage);
 }
-#else // XRS_RUST
-static void PRVM_MarkReferencedEdicts(prvm_prog_t *prog)
-{
-	int bad = 0;
-	qbool follow = prog == SVVM_prog && prvm_leaktest_follow_targetname.integer;
-	if (xrs_progs_markedicts(prog, follow ? prog->fieldoffsets.targetname : -1, follow ? prog->fieldoffsets.target : -1, &bad))
-		PRVM_EDICT_NUM_ERROR(prog, bad, __FILE__, __LINE__);
-}
-#endif // XRS_RUST
-
 void PRVM_LeakTest(prvm_prog_t *prog)
 {
 	int i, j;
@@ -4104,9 +4311,6 @@ void PRVM_LeakTest(prvm_prog_t *prog)
 		return;
 
 	// 1. Strings
-#ifdef XRS_RUST
-	leaked = xrs_progs_leakedstrings(prog);
-#else
 	for (i = 0; i < prog->numknownstrings; ++i)
 	{
 		if(prog->knownstrings[i])
@@ -4118,7 +4322,6 @@ void PRVM_LeakTest(prvm_prog_t *prog)
 			leaked = true;
 		}
 	}
-#endif
 
 	// 2. Edicts
 	PRVM_MarkReferencedEdicts(prog);
@@ -4174,7 +4377,6 @@ void PRVM_LeakTest(prvm_prog_t *prog)
 		Con_Printf("Congratulations. No leaks found.\n");
 }
 
-#ifndef XRS_RUST
 void PRVM_GarbageCollection(prvm_prog_t *prog)
 {
 	int limit = prvm_garbagecollection_scan_limit.integer * (prog == SVVM_prog ? sv.frametime : cl.realframetime);
@@ -4306,6 +4508,16 @@ void PRVM_GarbageCollection(prvm_prog_t *prog)
 	}
 }
 #else // XRS_RUST
+static qbool PRVM_IsEdictRelevant(prvm_prog_t *prog, prvm_edict_t *edict)
+{
+	return xrs_prvm_isedictrelevant(prog, edict);
+}
+
+void PRVM_LeakTest(prvm_prog_t *prog)
+{
+	xrs_prvm_leaktest(prog, prvm_leaktest_follow_targetname.integer != 0);
+}
+
 void PRVM_GarbageCollection(prvm_prog_t *prog)
 {
 	int limit = prvm_garbagecollection_scan_limit.integer * (prog == SVVM_prog ? sv.frametime : cl.realframetime);

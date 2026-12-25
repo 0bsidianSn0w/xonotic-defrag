@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "progsvm.h"
 #include "prvm_native.h"
 
+#ifndef XRS_RUST
 // Should only contain the opcodes DP actually implements, so unknown opcodes
 // are more readably marked as such in disassembly. Thus, best keep this in sync
 // with the list in prvm_execprogram.h.
@@ -781,6 +782,80 @@ void PRVM_Crash(void)
 	// and free memory, unset prog->loaded, etc
 	PRVM_Prog_Reset(prog);
 }
+#else // XRS_RUST
+// xonotic-rs: stack traces, disassembly, profiles, coverage and the entering and leaving of functions are in
+// crates/xrs/src/prvm/ (trace.rs, profile.rs, exec.rs, commands.rs); the interpreter loop stays C
+void xrs_prvm_printfunction_f(const cmd_state_t *cmd);
+void xrs_prvm_callprofile_f(const cmd_state_t *cmd);
+void xrs_prvm_profile_f(const cmd_state_t *cmd);
+void xrs_prvm_childprofile_f(const cmd_state_t *cmd);
+void xrs_prvm_profile(prvm_prog_t *prog, int maxfunctions, double mintime, qbool sortby);
+void xrs_prvm_stacktrace(prvm_prog_t *prog);
+void xrs_prvm_shortstacktrace(prvm_prog_t *prog, char *buf, size_t bufsize);
+void xrs_prvm_printstate(prvm_prog_t *prog, int stack_index);
+prvm_prog_t *xrs_prvm_crash(void);
+void xrs_prvm_functioncoverage(prvm_prog_t *prog, const mfunction_t *func);
+void xrs_prvm_statementcoverage(prvm_prog_t *prog, const mfunction_t *func, int statement, qbool explicitevent);
+void xrs_prvm_printstatement(prvm_prog_t *prog, int statement);
+#define PRVM_PrintStatement(prog, st) xrs_prvm_printstatement(prog, (int)((st) - (prog)->statements))
+int xrs_prvm_enter(prvm_prog_t *prog, mfunction_t *f);
+int xrs_prvm_leave(prvm_prog_t *prog);
+_Static_assert(sizeof(void *) != 8 || (sizeof(prvm_stack_t) == 40 && offsetof(prvm_prog_t, stack) == 456 && offsetof(prvm_prog_t, depth) == 41456 && offsetof(prvm_prog_t, localstack) == 41460), "prog layout (crates/xrs/src/sys.rs)");
+_Static_assert(PRVM_MAX_STACK_DEPTH == 1024 && PRVM_LOCALSTACK_SIZE == 16384 && OP_IF == 49 && OP_IFNOT == 50 && OP_GOTO == 61, "constants of prvm/exec.rs and trace.rs");
+
+extern cvar_t prvm_coverage;
+extern cvar_t prvm_statementprofiling;
+extern cvar_t prvm_timeprofiling;
+
+void PRVM_PrintFunction_f(cmd_state_t *cmd)
+{
+	xrs_prvm_printfunction_f(cmd);
+}
+
+void PRVM_StackTrace (prvm_prog_t *prog)
+{
+	xrs_prvm_stacktrace(prog);
+}
+
+void PRVM_ShortStackTrace(prvm_prog_t *prog, char *buf, size_t bufsize)
+{
+	xrs_prvm_shortstacktrace(prog, buf, bufsize);
+}
+
+void PRVM_Profile (prvm_prog_t *prog, int maxfunctions, double mintime, int sortby)
+{
+	xrs_prvm_profile(prog, maxfunctions, mintime, sortby != 0);
+}
+
+void PRVM_CallProfile_f(cmd_state_t *cmd)
+{
+	xrs_prvm_callprofile_f(cmd);
+}
+
+void PRVM_Profile_f(cmd_state_t *cmd)
+{
+	xrs_prvm_profile_f(cmd);
+}
+
+void PRVM_ChildProfile_f(cmd_state_t *cmd)
+{
+	xrs_prvm_childprofile_f(cmd);
+}
+
+void PRVM_PrintState(prvm_prog_t *prog, int stack_index)
+{
+	xrs_prvm_printstate(prog, stack_index);
+}
+
+void PRVM_Crash(void)
+{
+	prvm_prog_t *prog = xrs_prvm_crash();
+	// dump the stack so host_error can shutdown functions
+	// and free memory, unset prog->loaded, etc
+	if (prog)
+		PRVM_Prog_Reset(prog);
+}
+#endif // XRS_RUST
 
 /*
 ============================================================================
@@ -790,6 +865,7 @@ The interpretation main loop
 ============================================================================
 */
 
+#ifndef XRS_RUST
 /*
 ====================
 PRVM_EnterFunction
@@ -889,6 +965,10 @@ static int PRVM_LeaveFunction (prvm_prog_t *prog)
 
 	return prog->stack[prog->depth].s;
 }
+#else // XRS_RUST
+#define PRVM_EnterFunction xrs_prvm_enter
+#define PRVM_LeaveFunction xrs_prvm_leave
+#endif // XRS_RUST
 
 void PRVM_Init_Exec(prvm_prog_t *prog)
 {
@@ -899,6 +979,7 @@ void PRVM_Init_Exec(prvm_prog_t *prog)
 	// nothing here yet
 }
 
+#ifndef XRS_RUST
 /*
 ==================
 Coverage
@@ -934,6 +1015,14 @@ static void PRVM_StatementCoverageEvent(prvm_prog_t *prog, mfunction_t *func, in
 	++prog->statements_covered;
 	Con_Printf("prvm_coverage: %s just executed a statement at %s for the first time. Coverage: %.2f%%.\n", prog->name, PRVM_WhereAmI(vabuf, sizeof(vabuf), prog, func, statement), prog->statements_covered * 100.0 / prog->numstatements);
 }
+#else // XRS_RUST
+#define PRVM_FunctionCoverageEvent xrs_prvm_functioncoverage
+#define PRVM_StatementCoverageEvent(prog, func, statement) xrs_prvm_statementcoverage(prog, func, statement, false)
+void PRVM_ExplicitCoverageEvent(prvm_prog_t *prog, mfunction_t *func, int statement)
+{
+	xrs_prvm_statementcoverage(prog, func, statement, true);
+}
+#endif // XRS_RUST
 
 #if defined (__GNUC__) || (__clang__) || (__TINYC__)
 #  ifndef CONFIG_PEDANTIC
