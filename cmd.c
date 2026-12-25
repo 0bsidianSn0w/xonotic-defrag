@@ -1478,16 +1478,6 @@ static void Cmd_ExecuteAlias (cmd_state_t *cmd, cmd_alias_t *alias)
 	Cmd_QuoteString(buffer2, sizeof(buffer2), buffer, "$", false);
 	Cbuf_InsertText(cmd, buffer2);
 }
-#else
-static size_t Cmd_PreprocessString(cmd_state_t *cmd, const char *intext, char *outtext, unsigned maxoutlen, cmd_alias_t *alias)
-{
-	return xrs_cmd_preprocess(cmd, intext, outtext, maxoutlen, alias);
-}
-
-static void Cmd_ExecuteAlias (cmd_state_t *cmd, cmd_alias_t *alias)
-{
-	xrs_cmd_execute_alias(cmd, alias);
-}
 #endif // XRS_RUST
 
 #ifndef XRS_RUST
@@ -1843,11 +1833,6 @@ static void Cmd_TokenizeString (cmd_state_t *cmd, const char *text)
 			cmd->argc++;
 		}
 	}
-}
-#else
-static void Cmd_TokenizeString (cmd_state_t *cmd, const char *text)
-{
-	xrs_cmd_tokenize(cmd, text);
 }
 #endif // XRS_RUST
 
