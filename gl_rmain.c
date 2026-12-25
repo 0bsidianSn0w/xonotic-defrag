@@ -35,6 +35,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // xonotic-rs: defined at the end of the file
 extern const xrs_material_env_t xrs_material_env;
 extern const xrs_rmain_env_t xrs_rmain_env;
+extern const xrs_frame_env_t xrs_frame_env;
 #endif
 
 #ifdef WIN32
@@ -1473,7 +1474,8 @@ static void R_GLSL_AnnouncePermutation(unsigned int mode, uint64_t permutation)
 {
 	Con_DPrintf("Compiling shader mode %u permutation %" PRIx64 "\n", mode, permutation);
 }
-static const xrs_program_env_t xrs_program_env =
+extern const xrs_program_env_t xrs_program_env;
+const xrs_program_env_t xrs_program_env =
 {
 	&xrs_material_env,
 	&r_glsl_permutation,
@@ -3177,6 +3179,7 @@ static void R_Main_FreeViewCache(void)
 	memset(&r_refdef.viewcache, 0, sizeof(r_refdef.viewcache));
 }
 
+#ifndef XRS_RUST
 static void R_Main_ResizeViewCache(void)
 {
 	int numentities = r_refdef.scene.numentities;
@@ -3205,6 +3208,12 @@ static void R_Main_ResizeViewCache(void)
 		r_refdef.viewcache.world_surfacevisible = (unsigned char *)Mem_Alloc(r_main_mempool, r_refdef.viewcache.world_numsurfaces);
 	}
 }
+#else
+static void R_Main_ResizeViewCache(void)
+{
+	xrs_frame_resizeviewcache(&xrs_frame_env);
+}
+#endif
 
 extern rtexture_t *loadingscreentexture;
 static void gl_main_start(void)
@@ -4263,6 +4272,7 @@ static r_meshbuffer_t *R_StoreUniformData(size_t size, const void *data, int *re
 }
 #endif
 
+#ifndef XRS_RUST
 void R_AnimCache_CacheVisibleEntities(void)
 {
 	int i;
@@ -4274,6 +4284,12 @@ void R_AnimCache_CacheVisibleEntities(void)
 		if (r_refdef.viewcache.entityvisible[i])
 			R_AnimCache_GetEntity(r_refdef.scene.entities[i], true, true);
 }
+#else
+void R_AnimCache_CacheVisibleEntities(void)
+{
+	xrs_frame_animcache(&xrs_frame_env);
+}
+#endif
 
 //==================================================================================
 
@@ -4503,6 +4519,7 @@ static void R_View_UpdateEntityVisible (void)
 #endif
 
 /// only used if skyrendermasked, and normally returns false
+#ifndef XRS_RUST
 static int R_DrawBrushModelsSky (void)
 {
 	int i, sky;
@@ -4521,8 +4538,15 @@ static int R_DrawBrushModelsSky (void)
 	}
 	return sky;
 }
+#else
+static int R_DrawBrushModelsSky (void)
+{
+	return xrs_frame_sky(&xrs_frame_env);
+}
+#endif
 
 static void R_DrawNoModel(entity_render_t *ent);
+#ifndef XRS_RUST
 static void R_DrawModels(void)
 {
 	int i;
@@ -4541,7 +4565,14 @@ static void R_DrawModels(void)
 			R_DrawNoModel(ent);
 	}
 }
+#else
+static void R_DrawModels(void)
+{
+	xrs_frame_draw(&xrs_frame_env);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_DrawModelsDepth(void)
 {
 	int i;
@@ -4556,7 +4587,14 @@ static void R_DrawModelsDepth(void)
 			ent->model->DrawDepth(ent);
 	}
 }
+#else
+static void R_DrawModelsDepth(void)
+{
+	xrs_frame_depth(&xrs_frame_env);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_DrawModelsDebug(void)
 {
 	int i;
@@ -4571,7 +4609,14 @@ static void R_DrawModelsDebug(void)
 			ent->model->DrawDebug(ent);
 	}
 }
+#else
+static void R_DrawModelsDebug(void)
+{
+	xrs_frame_debug(&xrs_frame_env);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_DrawModelsAddWaterPlanes(void)
 {
 	int i;
@@ -4586,9 +4631,18 @@ static void R_DrawModelsAddWaterPlanes(void)
 			ent->model->DrawAddWaterPlanes(ent);
 	}
 }
+#else
+static void R_DrawModelsAddWaterPlanes(void)
+{
+	xrs_frame_waterplanes(&xrs_frame_env);
+}
+#endif
 
+#ifndef XRS_RUST
 static float irisvecs[7][3] = {{0, 0, 0}, {-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+#endif
 
+#ifndef XRS_RUST
 void R_HDR_UpdateIrisAdaptation(const vec3_t point)
 {
 	if (r_hdr_irisadaptation.integer)
@@ -4630,6 +4684,12 @@ void R_HDR_UpdateIrisAdaptation(const vec3_t point)
 	else if (r_hdr_irisadaptation_value.value != 1.0f)
 		Cvar_SetValueQuick(&r_hdr_irisadaptation_value, 1.0f);
 }
+#else
+void R_HDR_UpdateIrisAdaptation(const vec3_t point)
+{
+	xrs_frame_iris(&xrs_frame_env, point);
+}
+#endif
 
 extern cvar_t r_lockvisibility;
 extern cvar_t r_lockpvs;
@@ -4838,6 +4898,7 @@ static void R_View_Update(const int *myscissor)
 
 float viewscalefpsadjusted = 1.0f;
 
+#ifndef XRS_RUST
 void R_SetupView(qbool allowwaterclippingplane, int viewfbo, rtexture_t *viewdepthtexture, rtexture_t *viewcolortexture, int viewx, int viewy, int viewwidth, int viewheight)
 {
 	const float *customclipplane = NULL;
@@ -4870,6 +4931,12 @@ void R_SetupView(qbool allowwaterclippingplane, int viewfbo, rtexture_t *viewdep
 	R_Mesh_SetRenderTargets(viewfbo);
 	R_SetViewport(&r_refdef.view.viewport);
 }
+#else
+void R_SetupView(qbool allowwaterclippingplane, int viewfbo, rtexture_t *viewdepthtexture, rtexture_t *viewcolortexture, int viewx, int viewy, int viewwidth, int viewheight)
+{
+	xrs_frame_setupview(&xrs_frame_env, allowwaterclippingplane, viewfbo, viewx, viewy, viewwidth, viewheight);
+}
+#endif
 
 #ifndef XRS_RUST
 void R_EntityMatrix(const matrix4x4_t *matrix)
@@ -4974,6 +5041,7 @@ void R_ResetViewRendering3D(int viewfbo, rtexture_t *viewdepthtexture, rtexture_
 R_RenderView_UpdateViewVectors
 ================
 */
+#ifndef XRS_RUST
 void R_RenderView_UpdateViewVectors(void)
 {
 	// break apart the view matrix into vectors for various purposes
@@ -4984,7 +5052,14 @@ void R_RenderView_UpdateViewVectors(void)
 	// make an inverted copy of the view matrix for tracking sprites
 	Matrix4x4_Invert_Full(&r_refdef.view.inverse_matrix, &r_refdef.view.matrix);
 }
+#else
+void R_RenderView_UpdateViewVectors(void)
+{
+	xrs_frame_viewvectors(&xrs_frame_env);
+}
+#endif
 
+#ifndef XRS_RUST
 void R_RenderTarget_FreeUnused(qbool force)
 {
 	unsigned int i, j, end;
@@ -5008,7 +5083,14 @@ void R_RenderTarget_FreeUnused(qbool force)
 		}
 	}
 }
+#else
+void R_RenderTarget_FreeUnused(qbool force)
+{
+	xrs_frame_freetargets(&xrs_frame_env, force);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_CalcTexCoordsForView(float x, float y, float w, float h, float tw, float th, float *texcoord2f)
 {
 	float iw = 1.0f / tw, ih = 1.0f / th, x1, y1, x2, y2;
@@ -5025,7 +5107,9 @@ static void R_CalcTexCoordsForView(float x, float y, float w, float h, float tw,
 	texcoord2f[5] = y2;
 	texcoord2f[7] = y2;
 }
+#endif
 
+#ifndef XRS_RUST
 r_rendertarget_t *R_RenderTarget_Get(int texturewidth, int textureheight, textype_t depthtextype, qbool depthisrenderbuffer, textype_t colortextype0, textype_t colortextype1, textype_t colortextype2, textype_t colortextype3)
 {
 	unsigned int i, j, end;
@@ -5069,7 +5153,31 @@ r_rendertarget_t *R_RenderTarget_Get(int texturewidth, int textureheight, textyp
 	R_CalcTexCoordsForView(0, 0, r->texturewidth, r->textureheight, r->texturewidth, r->textureheight, r->texcoord2f);
 	return r;
 }
+#else
+static void R_RenderTarget_CreateTextures(r_rendertarget_t *r, unsigned int i)
+{
+	unsigned int j;
+	char vabuf[256];
+	for (j = 0; j < 4; j++)
+		if (r->colortextype[j])
+			r->colortexture[j] = R_LoadTexture2D(r_main_texturepool, va(vabuf, sizeof(vabuf), "rendertarget%i_%i_type%i", i, j, (int)r->colortextype[j]), r->texturewidth, r->textureheight, NULL, r->colortextype[j], TEXF_RENDERTARGET | TEXF_FORCELINEAR | TEXF_CLAMP, -1, NULL);
+	if (r->depthtextype)
+	{
+		if (r->depthisrenderbuffer)
+			r->depthtexture = R_LoadTextureRenderBuffer(r_main_texturepool, va(vabuf, sizeof(vabuf), "renderbuffer%i_depth_type%i", i, (int)r->depthtextype), r->texturewidth, r->textureheight, r->depthtextype);
+		else
+			r->depthtexture = R_LoadTexture2D(r_main_texturepool, va(vabuf, sizeof(vabuf), "rendertarget%i_depth_type%i", i, (int)r->depthtextype), r->texturewidth, r->textureheight, NULL, r->depthtextype, TEXF_RENDERTARGET | TEXF_FORCELINEAR | TEXF_CLAMP, -1, NULL);
+	}
+	r->fbo = R_Mesh_CreateFramebufferObject(r->depthtexture, r->colortexture[0], r->colortexture[1], r->colortexture[2], r->colortexture[3]);
+}
 
+r_rendertarget_t *R_RenderTarget_Get(int texturewidth, int textureheight, textype_t depthtextype, qbool depthisrenderbuffer, textype_t colortextype0, textype_t colortextype1, textype_t colortextype2, textype_t colortextype3)
+{
+	return xrs_frame_target(&xrs_frame_env, texturewidth, textureheight, depthtextype, depthisrenderbuffer, colortextype0, colortextype1, colortextype2, colortextype3);
+}
+#endif
+
+#ifndef XRS_RUST
 static void R_Water_StartFrame(int viewwidth, int viewheight)
 {
 	int waterwidth, waterheight;
@@ -5101,6 +5209,12 @@ static void R_Water_StartFrame(int viewwidth, int viewheight)
 	r_fb.water.maxwaterplanes = MAX_WATERPLANES;
 	r_fb.water.numwaterplanes = 0;
 }
+#else
+static void R_Water_StartFrame(int viewwidth, int viewheight)
+{
+	xrs_frame_startwater(&xrs_frame_env, viewwidth, viewheight);
+}
+#endif
 
 void R_Water_AddWaterPlane(msurface_t *surface, int entno)
 {
@@ -5211,6 +5325,7 @@ void R_Water_AddWaterPlane(msurface_t *surface, int entno)
 	if (!p)
 		return;
 #endif
+#ifndef XRS_RUST
 	if(!(p->materialflags & MATERIALFLAG_CAMERA))
 	{
 		// merge this surface's PVS into the waterplane
@@ -5221,11 +5336,15 @@ void R_Water_AddWaterPlane(msurface_t *surface, int entno)
 			p->pvsvalid = true;
 		}
 	}
+#else
+	xrs_frame_waterplanepvs(&xrs_frame_env, p, center);
+#endif
 }
 
 extern cvar_t r_drawparticles;
 extern cvar_t r_drawdecals;
 
+#ifndef XRS_RUST
 static void R_Water_ProcessPlanes(int fbo, rtexture_t *depthtexture, rtexture_t *colortexture, int viewx, int viewy, int viewwidth, int viewheight)
 {
 	int myscissor[4];
@@ -5487,7 +5606,23 @@ finish:
 		}
 	}
 }
+#else
+static void R_FatPVS(const float *org, unsigned char **pvsbuffer, qbool merge)
+{
+	r_refdef.scene.worldmodel->brush.FatPVS(r_refdef.scene.worldmodel, org, 2, pvsbuffer, r_main_mempool, merge);
+}
+static void R_Water_Error(void)
+{
+	Cvar_SetValueQuick(&r_water, 0);
+	Con_Printf("R_Water_ProcessPlanes: Error: texture creation failed!  Turned off r_water.\n");
+}
+static void R_Water_ProcessPlanes(int fbo, rtexture_t *depthtexture, rtexture_t *colortexture, int viewx, int viewy, int viewwidth, int viewheight)
+{
+	xrs_frame_waterplanetextures(&xrs_frame_env, fbo, depthtexture, colortexture, viewx, viewy, viewwidth, viewheight);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_Bloom_StartFrame(void)
 {
 	int screentexturewidth, screentextureheight;
@@ -5581,7 +5716,19 @@ static void R_Bloom_StartFrame(void)
 
 	r_refdef.view.clear = true;
 }
+#else
+static xrs_blur_t xrs_blur;
+static rtexture_t *R_CreateGhostTexture(int width, int height, textype_t textype)
+{
+	return R_LoadTexture2D(r_main_texturepool, "framebuffermotionblur", width, height, NULL, textype, TEXF_RENDERTARGET | TEXF_FORCELINEAR | TEXF_CLAMP, -1, NULL);
+}
+static void R_Bloom_StartFrame(void)
+{
+	xrs_frame_startbloom(&xrs_frame_env);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_Bloom_MakeTexture(void)
 {
 	int x, range, dir;
@@ -5692,7 +5839,9 @@ static void R_Bloom_MakeTexture(void)
 	// now we have the bloom image, so keep track of it
 	r_fb.rt_bloom = cur;
 }
+#endif
 
+#ifndef XRS_RUST
 static qbool R_BlendView_IsTrivial(int viewwidth, int viewheight, int width, int height)
 {
 	// Scaling requested?
@@ -5719,7 +5868,14 @@ static qbool R_BlendView_IsTrivial(int viewwidth, int viewheight, int width, int
 		return false;
 	return true;
 }
+#else
+static qbool R_BlendView_IsTrivial(int viewwidth, int viewheight, int width, int height)
+{
+	return xrs_frame_blendistrivial(&xrs_frame_env, viewwidth, viewheight, width, height);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_MotionBlurView(int viewfbo, rtexture_t *viewdepthtexture, rtexture_t *viewcolortexture, int viewx, int viewy, int viewwidth, int viewheight)
 {
 	R_EntityMatrix(&identitymatrix);
@@ -5785,7 +5941,14 @@ static void R_MotionBlurView(int viewfbo, rtexture_t *viewdepthtexture, rtexture
 		r_fb.ghosttexture_valid = true;
 	}
 }
+#else
+static void R_MotionBlurView(int viewfbo, rtexture_t *viewdepthtexture, rtexture_t *viewcolortexture, int viewx, int viewy, int viewwidth, int viewheight)
+{
+	xrs_frame_motionblur(&xrs_frame_env, viewfbo, viewdepthtexture, viewcolortexture, viewx, viewy, viewwidth, viewheight);
+}
+#endif
 
+#ifndef XRS_RUST
 static void R_BlendView(rtexture_t *viewcolortexture, int fbo, rtexture_t *depthtexture, rtexture_t *colortexture, int x, int y, int width, int height)
 {
 	uint64_t permutation;
@@ -5862,6 +6025,27 @@ static void R_BlendView(rtexture_t *viewcolortexture, int fbo, rtexture_t *depth
 	R_Mesh_Draw(0, 4, 0, 2, polygonelement3i, NULL, 0, polygonelement3s, NULL, 0);
 	r_refdef.stats[r_stat_bloom_drawpixels] += r_refdef.view.width * r_refdef.view.height;
 }
+#else
+#if _MSC_VER >= 1400
+#define sscanf sscanf_s
+#endif
+/// uservecs is all zero
+static void R_PostProcess_UserVecs(float (*uservecs)[4])
+{
+	if (r_glsl_postprocess_uservec1_enable.integer)
+		sscanf(r_glsl_postprocess_uservec1.string, "%f %f %f %f", &uservecs[0][0], &uservecs[0][1], &uservecs[0][2], &uservecs[0][3]);
+	if (r_glsl_postprocess_uservec2_enable.integer)
+		sscanf(r_glsl_postprocess_uservec2.string, "%f %f %f %f", &uservecs[1][0], &uservecs[1][1], &uservecs[1][2], &uservecs[1][3]);
+	if (r_glsl_postprocess_uservec3_enable.integer)
+		sscanf(r_glsl_postprocess_uservec3.string, "%f %f %f %f", &uservecs[2][0], &uservecs[2][1], &uservecs[2][2], &uservecs[2][3]);
+	if (r_glsl_postprocess_uservec4_enable.integer)
+		sscanf(r_glsl_postprocess_uservec4.string, "%f %f %f %f", &uservecs[3][0], &uservecs[3][1], &uservecs[3][2], &uservecs[3][3]);
+}
+static void R_BlendView(rtexture_t *viewcolortexture, int fbo, rtexture_t *depthtexture, rtexture_t *colortexture, int x, int y, int width, int height)
+{
+	xrs_frame_blend(&xrs_frame_env, viewcolortexture, fbo, depthtexture, colortexture, x, y, width, height);
+}
+#endif
 
 matrix4x4_t r_waterscrollmatrix;
 
@@ -6126,6 +6310,7 @@ r_refdef_scene_t * R_GetScenePointer( r_refdef_scene_type_t scenetype )
 	}
 }
 
+#ifndef XRS_RUST
 static int R_SortEntities_Compare(const void *ap, const void *bp)
 {
 	const entity_render_t *a = *(const entity_render_t **)ap;
@@ -6156,6 +6341,12 @@ static void R_SortEntities(void)
 	// sort
 	qsort(r_refdef.scene.entities, r_refdef.scene.numentities, sizeof(*r_refdef.scene.entities), R_SortEntities_Compare);
 }
+#else
+static void R_SortEntities(void)
+{
+	xrs_frame_sort(&xrs_frame_env);
+}
+#endif
 
 /*
 ================
@@ -10765,19 +10956,17 @@ static void R_DrawDebugModel(void)
 
 int r_maxsurfacelist = 0;
 const msurface_t **r_surfacelist = NULL;
+#ifndef XRS_RUST
 /// xonotic-rs: sortedpos[j - start] = i where modelsurfaces_sorted[i] == j, if the range maps onto itself
 static void R_MakeSortedSurfacePositions(model_t *model)
 {
 	int start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
-#ifndef XRS_RUST
 	int i;
-#endif
 	int *pos;
 	model->modelsurfaces_sortedpos_checked = true;
 	if (n <= 0 || !model->modelsurfaces_sorted)
 		return;
 	pos = (int *)Mem_Alloc(model->mempool, n * sizeof(int));
-#ifndef XRS_RUST
 	for (i = 0; i < n; i++)
 		pos[i] = -1;
 	for (i = 0; i < n; i++)
@@ -10790,13 +10979,6 @@ static void R_MakeSortedSurfacePositions(model_t *model)
 		}
 		pos[j] = i;
 	}
-#else
-	if (!xrs_material_sorted_positions(model->modelsurfaces_sorted + start, start, n, pos))
-	{
-		Mem_Free(pos);
-		return;
-	}
-#endif
 	model->modelsurfaces_sortedpos = pos;
 }
 
@@ -10809,9 +10991,7 @@ static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
 	static int maxwords;
 	int start = model->submodelsurfaces_start, n = model->submodelsurfaces_end - start;
 	int words = (n + 63) >> 6;
-#ifndef XRS_RUST
 	int i, w, count = 0;
-#endif
 	const unsigned char *visible = r_refdef.viewcache.world_surfacevisible + start;
 	if (maxwords < words)
 	{
@@ -10820,7 +11000,6 @@ static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
 		maxwords = words;
 		bits = (uint64_t *)Mem_Alloc(r_main_mempool, maxwords * sizeof(uint64_t));
 	}
-#ifndef XRS_RUST
 	memset(bits, 0, words * sizeof(uint64_t));
 	for (i = 0; i < n; i++)
 	{
@@ -10861,9 +11040,6 @@ static int R_VisibleSurfacesSorted(model_t *model, msurface_t *surfaces)
 		}
 	}
 	return count;
-#else
-	return xrs_material_visible_surfaces(surfaces, visible, model->modelsurfaces_sorted + start, model->modelsurfaces_sortedpos, n, bits, r_surfacelist);
-#endif
 }
 
 void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedepth, qbool depthonly, qbool debug, qbool prepass, qbool ui)
@@ -10925,16 +11101,12 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 		if (model->modelsurfaces_sortedpos)
 			numsurfacelist = R_VisibleSurfacesSorted(model, surfaces);
 		else
-#ifndef XRS_RUST
 		for (i = model->submodelsurfaces_start;i < model->submodelsurfaces_end;i++)
 		{
 			j = model->modelsurfaces_sorted[i];
 			if (r_refdef.viewcache.world_surfacevisible[j])
 				r_surfacelist[numsurfacelist++] = surfaces + j;
 		}
-#else
-			numsurfacelist = xrs_material_surfaces(surfaces, model->modelsurfaces_sorted, r_refdef.viewcache.world_surfacevisible, model->submodelsurfaces_start, model->submodelsurfaces_end, r_surfacelist);
-#endif
 
 		// don't do anything if there were no surfaces added (none of the world entity is visible)
 		if (!numsurfacelist)
@@ -10946,22 +11118,14 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 	else if (ui)
 	{
 		// for ui we have to preserve the order of surfaces (not using modelsurfaces_sorted)
-#ifndef XRS_RUST
 		for (i = model->submodelsurfaces_start; i < model->submodelsurfaces_end; i++)
 			r_surfacelist[numsurfacelist++] = surfaces + i;
-#else
-		numsurfacelist = xrs_material_surfaces(surfaces, NULL, NULL, model->submodelsurfaces_start, model->submodelsurfaces_end, r_surfacelist);
-#endif
 	}
 	else
 	{
 		// add all surfaces
-#ifndef XRS_RUST
 		for (i = model->submodelsurfaces_start; i < model->submodelsurfaces_end; i++)
 			r_surfacelist[numsurfacelist++] = surfaces + model->modelsurfaces_sorted[i];
-#else
-		numsurfacelist = xrs_material_surfaces(surfaces, model->modelsurfaces_sorted, NULL, model->submodelsurfaces_start, model->submodelsurfaces_end, r_surfacelist);
-#endif
 	}
 
 	/*
@@ -10972,7 +11136,6 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 	 */
 	if (update && !skysurfaces && !depthonly && !prepass && model->brushq1.num_lightstyles && r_refdef.scene.lightmapintensity > 0 && r_q1bsp_lightmap_updates_enabled.integer)
 	{
-#ifndef XRS_RUST
 		model_brush_lightstyleinfo_t *style;
 
 		// For each lightstyle, check if its value changed and mark the lightmaps as dirty if so
@@ -10987,9 +11150,6 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 					update[list[j]] = true;
 			}
 		}
-#else
-		xrs_material_dirty_lightmaps(model->brushq1.data_lightstyleinfo, model->brushq1.num_lightstyles, r_refdef.scene.lightstylevalue, update);
-#endif
 		// Now check if update flags are set on any surfaces that are visible
 		if (r_q1bsp_lightmap_updates_hidden_surfaces.integer)
 		{
@@ -11023,6 +11183,16 @@ void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedep
 
 	rsurface.entity = NULL; // used only by R_GetCurrentTexture and RSurf_ActiveModelEntity
 }
+#else
+static void *R_Model_Alloc(model_t *model, size_t size)
+{
+	return Mem_Alloc(model->mempool, size);
+}
+void R_DrawModelSurfaces(entity_render_t *ent, qbool skysurfaces, qbool writedepth, qbool depthonly, qbool debug, qbool prepass, qbool ui)
+{
+	xrs_frame_modelsurfaces(&xrs_frame_env, ent, skysurfaces, writedepth, depthonly, debug, prepass, ui);
+}
+#endif
 
 void R_DebugLine(vec3_t start, vec3_t end)
 {
@@ -11122,6 +11292,164 @@ const xrs_rmain_env_t xrs_rmain_env =
 	Mem_ExpandableArray_AllocRecord,
 	R_SkinFrame_PurgeSkinFrame,
 	Image_StripImageExtension,
+};
+#endif
+
+#ifdef XRS_RUST
+// xonotic-rs: what crates/xrs/src/rmain2 uses, except for program.rs
+const xrs_frame_env_t xrs_frame_env =
+{
+	// the rest of the renderer's state
+	&xrs_material_env,
+	&xrs_program_env,
+	&r_refdef.view,
+	&r_refdef.viewcache,
+	&r_fb,
+	r_refdef.viewblend,
+	&r_refdef.nearclip,
+	&r_refdef.farclip,
+	&r_refdef.scene.lightmapintensity,
+	&r_refdef.scene.ambientintensity,
+	r_refdef.scene.lightstylevalue,
+	&r_refdef.envmap,
+	&r_refdef.lastdrawscreentime,
+	&viewscalefpsadjusted,
+	&xrs_blur,
+	// entities
+	&r_refdef.scene.entities,
+	&r_refdef.scene.numentities,
+	&r_surfacelist,
+	&r_maxsurfacelist,
+	// the client and the screen
+	&host.realtime,
+	&cl.time,
+	&cl.oldtime,
+	&cl.realframetime,
+	&cl.motionbluralpha,
+	cl.movement_velocity,
+	cl.viewangles,
+	&cl.cshifts[CSHIFT_DAMAGE].percent,
+	&vid.renderpath,
+	&vid.mode.height,
+	&vid.mode.samples,
+	&vid.maxtexturesize_2d,
+	&vid.stencil,
+	r_screenvertex3f,
+	polygonelement3i,
+	polygonelement3s,
+	// cvars
+	&r_hdr_irisadaptation,
+	&r_hdr_irisadaptation_multiplier,
+	&r_hdr_irisadaptation_minvalue,
+	&r_hdr_irisadaptation_maxvalue,
+	&r_hdr_irisadaptation_value,
+	&r_hdr_irisadaptation_fade_up,
+	&r_hdr_irisadaptation_fade_down,
+	&r_hdr_irisadaptation_radius,
+	&r_useinfinitefarclip,
+	&r_showsurfaces,
+	&r_speeds,
+	&r_lockvisibility,
+	&r_lockpvs,
+	&r_q1bsp_lightmap_updates_enabled,
+	&r_q1bsp_lightmap_updates_hidden_surfaces,
+	&r_q1bsp_lightmap_updates_combine,
+	&r_usedepthtextures,
+	&r_viewfbo,
+	&r_viewscale,
+	&r_viewscale_fpsscaling,
+	&r_viewscale_fpsscaling_target,
+	&r_viewscale_fpsscaling_multiply,
+	&r_viewscale_fpsscaling_stepmax,
+	&r_viewscale_fpsscaling_stepsize,
+	&r_viewscale_fpsscaling_min,
+	&r_bloom,
+	&r_bloom_resolution,
+	&r_bloom_blur,
+	&r_bloom_colorscale,
+	&r_bloom_colorexponent,
+	&r_bloom_brighten,
+	&r_bloom_colorsubtract,
+	&r_motionblur,
+	&r_damageblur,
+	&r_motionblur_velocityfactor,
+	&r_motionblur_velocityfactor_minspeed,
+	&r_motionblur_velocityfactor_maxspeed,
+	&r_motionblur_mousefactor,
+	&r_motionblur_mousefactor_minspeed,
+	&r_motionblur_mousefactor_maxspeed,
+	&r_motionblur_averaging,
+	&r_motionblur_minblur,
+	&r_motionblur_maxblur,
+	&r_motionblur_randomize,
+	&r_glsl_postprocess,
+	&r_glsl_saturation,
+	&r_fxaa,
+	&r_colorfringe,
+	&r_rendertarget_debug,
+	&r_water,
+	&r_water_clippingplanebias,
+	&r_water_resolutionmultiplier,
+	&r_water_lowquality,
+	&r_water_cameraentitiesonly,
+	&r_water_scissormode,
+	&r_water_hideplayer,
+	&chase_active,
+	&r_shadows,
+	&r_shadow_realtime_world,
+	&r_shadow_realtime_dlight,
+	&r_dynamic,
+	&r_drawparticles,
+	&r_drawdecals,
+	// memory
+	R_Main_Alloc,
+	R_Model_Alloc,
+	R_Main_Free,
+	Cvar_SetValueQuick,
+	Mem_ExpandableArray_AllocRecord,
+	Mem_ExpandableArray_FreeRecord,
+	Mem_ExpandableArray_IndexRange,
+	// entities and surfaces
+	R_AnimCache_GetEntity,
+	R_DrawNoModel,
+	R_CompleteLightPoint,
+	RSurf_ActiveModelEntity,
+	R_DrawDebugModel,
+	R_BuildLightMap,
+	R_QueueModelSurfaceList,
+	// views and render targets
+	R_Viewport_InitOrtho,
+	R_Viewport_InitOrtho3D,
+	R_Viewport_InitPerspective,
+	R_Viewport_InitPerspectiveInfinite,
+	R_SetViewport,
+	R_Mesh_SetRenderTargets,
+	R_RenderTarget_CreateTextures,
+	R_CreateGhostTexture,
+	R_FreeTexture,
+	R_Mesh_DestroyFramebufferObject,
+	R_Mesh_CopyToTexture,
+	R_ResetViewRendering2D,
+	R_ResetViewRendering3D,
+	R_View_Update,
+	R_RenderScene,
+	CL_VM_TransformView,
+	R_FatPVS,
+	R_ScissorForBBox,
+	R_Water_Error,
+	R_PostProcess_UserVecs,
+	R_Stereo_Active,
+	R_Stereo_ColorMasking,
+	// drawing
+	R_EntityMatrix,
+	R_ClearScreen,
+	GL_Scissor,
+	GL_ScissorTest,
+	GL_Clear,
+	GL_Color,
+	R_Mesh_PrepareVertices_Generic_Arrays,
+	R_Mesh_PrepareVertices_Mesh_Arrays,
+	R_Mesh_Draw,
 };
 #endif
 
