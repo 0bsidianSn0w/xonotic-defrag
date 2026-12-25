@@ -3741,7 +3741,7 @@ static void Mod_Decompile_f(cmd_state_t *cmd)
 	char outname[MAX_QPATH];
 	char mtlname[MAX_QPATH];
 	char basename[MAX_QPATH];
-	char animname[MAX_QPATH];
+	char animname[MAX_QPATH] = {0}; // xonotic-rs: was read behind the end of the name
 	char animname2[MAX_QPATH];
 	char zymtextbuffer[16384];
 	char dpmtextbuffer[16384];

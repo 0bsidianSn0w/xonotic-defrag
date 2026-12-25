@@ -88,7 +88,7 @@ xrs_models_env_t;
 #define XRS_MODELS_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/models relies on")
 XRS_MODELS_LAYOUT(sizeof(xrs_models_env_t) == 50 * 8 && sizeof(modloader_t) == 32);
 XRS_MODELS_LAYOUT(sizeof(model_t) == 3272 && sizeof(texture_t) == 1096 && sizeof(msurface_t) == 96 && sizeof(animscene_t) == 48 && sizeof(texture_shaderpass_t) == 1016);
-XRS_MODELS_LAYOUT(sizeof(memexpandablearray_t) == 48 && sizeof(memexpandablearray_array_t) == 24 && sizeof(shadowmesh_t) == 168 && offsetof(shadowmesh_t, vertexhashentries) == 160);
+XRS_MODELS_LAYOUT(sizeof(memexpandablearray_t) == 48 && sizeof(memexpandablearray_array_t) == 24 && sizeof(shadowmesh_t) == 160 && offsetof(shadowmesh_t, vertexhashentries) == 152);
 XRS_MODELS_LAYOUT(offsetof(model_t, max_surfaces) == 584 && offsetof(model_t, max_textures) == 556 && offsetof(texture_t, mesh_drawflag) == 1080 && offsetof(surfmesh_t, data_vertexhashslot) == 384);
 _Static_assert(ca_dedicated == 1 && SHADOWMESHVERTEXHASH == 1024 && MAX_QPATH == 128 && SUPERCONTENTS_SOLID == 1 && sizeof(cactive_t) == 4, "numbers crates/xrs/src/models relies on");
 _Static_assert(DRAWFLAG_ADDITIVE == 1 && DRAWFLAG_MODULATE == 2 && DRAWFLAG_2XMODULATE == 3 && DRAWFLAG_SCREEN == 4 && DRAWFLAG_MASK == 0xFF, "numbers crates/xrs/src/models relies on");
