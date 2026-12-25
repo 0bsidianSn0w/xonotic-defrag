@@ -24,6 +24,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifndef XRS_RMAIN2_H
 #define XRS_RMAIN2_H
 
+// In gl_rmain.c this and not XRS_RUST chooses between the C and the port. So the tests of other ports, which take
+// slices of that file and don't include this, get the original functions around what they test.
+#define XRS_RMAIN2
+
 /// rmain2/program.rs
 typedef struct xrs_program_env_s
 {
