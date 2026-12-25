@@ -31,6 +31,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "xrs_shadow.h"
 #include "xrs_material.h"
 #include "xrs_rmain.h"
+#include "xrs_rmain2.h"
 // xonotic-rs: defined at the end of the file
 extern const xrs_material_env_t xrs_material_env;
 extern const xrs_rmain_env_t xrs_rmain_env;
@@ -976,6 +977,7 @@ r_glsl_permutation_t *r_glsl_permutation;
 /// storage for permutations linked in the hash table
 memexpandablearray_t r_glsl_permutationarray;
 
+#ifndef XRS_RUST
 static r_glsl_permutation_t *R_GLSL_FindPermutation(unsigned int mode, uint64_t permutation)
 {
 	//unsigned int hashdepth = 0;
@@ -1000,6 +1002,7 @@ static r_glsl_permutation_t *R_GLSL_FindPermutation(unsigned int mode, uint64_t 
 	//	Con_Printf("R_GLSL_FindPermutation: Warning: %i:%i has hashdepth %i\n", mode, permutation, hashdepth);
 	return p;
 }
+#endif
 
 static char *R_ShaderStrCat(const char **strings)
 {
@@ -1396,6 +1399,7 @@ static void (GL_APIENTRY *const xrs_glUniform3f)(GLint, GLfloat, GLfloat, GLfloa
 static void (GL_APIENTRY *const xrs_glUniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat) = glUniform4f;
 static void (GL_APIENTRY *const xrs_glUniformMatrix3fv)(GLint, GLsizei, GLboolean, const GLfloat *) = glUniformMatrix3fv;
 static void (GL_APIENTRY *const xrs_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *) = glUniformMatrix4fv;
+static void (GL_APIENTRY *const xrs_glUseProgram)(GLuint) = glUseProgram;
 #define XRS_GL(name) (void *)&xrs_gl##name
 #undef qglUniform1f
 #undef qglUniform2f
@@ -1415,6 +1419,7 @@ static void (GL_APIENTRY *const xrs_glUniformMatrix4fv)(GLint, GLsizei, GLboolea
 #define qglUniformMatrix4fv(location, n, transpose, v) xrs_material_uniform(&xrs_material_env, &(location), 16, v)
 #endif
 
+#ifndef XRS_RUST
 static void R_SetupShader_SetPermutationGLSL(unsigned int mode, uint64_t permutation)
 {
 	r_glsl_permutation_t *perm = R_GLSL_FindPermutation(mode, permutation);
@@ -1462,6 +1467,35 @@ static void R_SetupShader_SetPermutationGLSL(unsigned int mode, uint64_t permuta
 	if (r_glsl_permutation->loc_ClientTime >= 0) qglUniform1f(r_glsl_permutation->loc_ClientTime, cl.time);
 	CHECKGLERROR
 }
+
+#else
+static void R_GLSL_AnnouncePermutation(unsigned int mode, uint64_t permutation)
+{
+	Con_DPrintf("Compiling shader mode %u permutation %" PRIx64 "\n", mode, permutation);
+}
+static const xrs_program_env_t xrs_program_env =
+{
+	&xrs_material_env,
+	&r_glsl_permutation,
+	r_glsl_permutationhash,
+	&r_glsl_permutationarray,
+	Mem_ExpandableArray_AllocRecord,
+	R_GLSL_AnnouncePermutation,
+	R_GLSL_CompilePermutation,
+	XRS_GL(UseProgram),
+	gl_modelviewprojection16f,
+	gl_modelview16f,
+	&cl.time,
+	&v_glslgamma_2d.integer,
+	&vid.sRGB2D,
+	&vid_gammatables_trivial,
+	&r_refdef.view.viewport.viewmatrix,
+};
+static void R_SetupShader_SetPermutationGLSL(unsigned int mode, uint64_t permutation)
+{
+	xrs_program_select(&xrs_program_env, mode, permutation);
+}
+#endif
 
 void R_GLSL_Restart_f(cmd_state_t *cmd)
 {
@@ -1530,6 +1564,7 @@ static void R_GLSL_DumpShader_f(cmd_state_t *cmd)
 	}
 }
 
+#ifndef XRS_RUST
 void R_SetupShader_Generic(rtexture_t *t, qbool usegamma, qbool notrippy, qbool suppresstexalpha)
 {
 	uint64_t permutation = 0;
@@ -1556,12 +1591,19 @@ void R_SetupShader_Generic(rtexture_t *t, qbool usegamma, qbool notrippy, qbool 
 		break;
 	}
 }
+#else
+void R_SetupShader_Generic(rtexture_t *t, qbool usegamma, qbool notrippy, qbool suppresstexalpha)
+{
+	xrs_program_generic(&xrs_program_env, t, usegamma, notrippy, suppresstexalpha);
+}
+#endif
 
 void R_SetupShader_Generic_NoTexture(qbool usegamma, qbool notrippy)
 {
 	R_SetupShader_Generic(NULL, usegamma, notrippy, false);
 }
 
+#ifndef XRS_RUST
 void R_SetupShader_DepthOrShadow(qbool notrippy, qbool depthrgb, qbool skeletal)
 {
 	uint64_t permutation = 0;
@@ -1585,6 +1627,12 @@ void R_SetupShader_DepthOrShadow(qbool notrippy, qbool depthrgb, qbool skeletal)
 		break;
 	}
 }
+#else
+void R_SetupShader_DepthOrShadow(qbool notrippy, qbool depthrgb, qbool skeletal)
+{
+	xrs_program_depth(&xrs_program_env, notrippy, depthrgb, skeletal);
+}
+#endif
 
 #ifndef XRS_RUST
 #define BLENDFUNC_ALLOWS_COLORMOD      1
@@ -2173,6 +2221,7 @@ static void R_BindSkeletalUniformBlock(void)
 }
 #endif
 
+#ifndef XRS_RUST
 void R_SetupShader_DeferredLight(const rtlight_t *rtlight)
 {
 	// select a permutation of the lighting shader appropriate to this
@@ -2238,6 +2287,12 @@ void R_SetupShader_DeferredLight(const rtlight_t *rtlight)
 		break;
 	}
 }
+#else
+void R_SetupShader_DeferredLight(const rtlight_t *rtlight)
+{
+	xrs_program_deferredlight(&xrs_program_env, rtlight);
+}
+#endif
 
 #define SKINFRAME_HASH 1024
 
