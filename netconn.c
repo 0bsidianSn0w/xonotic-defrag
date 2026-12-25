@@ -289,7 +289,6 @@ static const xrs_slist_t xrs_slist =
 	&gameversion.integer, &gameversion_min.integer, &gameversion_max.integer, &net_slist_pause.integer, &net_slist_debug.integer, &developer_networking.integer, &net_slist_maxping.value
 };
 void xrs_net_slist_rebuild(const xrs_slist_t *list);
-void xrs_net_slist_remove(const xrs_slist_t *list, unsigned i);
 #define XRS_REPLY_STATUS 0
 #define XRS_REPLY_INFO 1
 #define XRS_REPLY_QUAKEWORLD 2
@@ -1012,11 +1011,6 @@ void ServerList_RebuildViewList(cvar_t *var)
 }
 
 #else
-static void ServerList_ViewList_Remove( serverlist_entry_t *entry )
-{
-	xrs_net_slist_remove(&xrs_slist, (unsigned)(entry - serverlist_cache));
-}
-
 void ServerList_RebuildViewList(cvar_t *var)
 {
 	xrs_net_slist_rebuild(&xrs_slist);
