@@ -24,6 +24,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "libcurl.h"
 #include "csprogs.h"
 #include "thread.h"
+#ifdef XRS_RUST
+#include "xrs_svsend.h"
+#endif
 
 // current client
 client_t *host_client;
@@ -228,6 +231,7 @@ mempool_t *sv_mempool = NULL;
 extern cvar_t host_timescale;
 extern float		scr_centertime_off;
 
+#ifndef XRS_RUST
 // MUST match effectnameindex_t in client.h
 static const char *standardeffectnames[EFFECT_TOTAL] =
 {
@@ -268,6 +272,7 @@ static const char *standardeffectnames[EFFECT_TOTAL] =
 	"TR_GLOWTRAIL",
 	"SVC_PARTICLE"
 };
+#endif
 
 
 static void SV_CheckRequiredFuncs(prvm_prog_t *prog, const char *filename)
@@ -738,6 +743,7 @@ CLIENT SPAWNING
 ==============================================================================
 */
 
+#ifndef XRS_RUST
 /*
 ================
 SV_SendServerinfo
@@ -1156,6 +1162,88 @@ void SV_DropClient(qbool leaving, const char *fmt, ... )
 		}
 	}
 }
+#else
+// crates/xrs/src/svsend
+
+void SV_SendServerinfo (client_t *client)
+{
+	xrs_svsend_serverinfo(client);
+}
+
+void SV_ConnectClient (int clientnum, netconn_t *netconnection)
+{
+	xrs_svsend_connect(clientnum, netconnection);
+}
+
+void SV_DropClient(qbool leaving, const char *fmt, ... )
+{
+	va_list argptr;
+	char reason[512] = "";
+
+	if(fmt)
+	{
+		va_start(argptr, fmt);
+		dpvsnprintf(reason, sizeof(reason), fmt, argptr);
+		va_end(argptr);
+	}
+	xrs_svsend_drop(leaving, fmt ? reason : NULL);
+}
+
+/// sv_autodemo_perclient: a new file named after the time, map and client
+void xrs_svsend_autodemo(client_t *client)
+{
+	prvm_prog_t *prog = SVVM_prog;
+	char demofile[MAX_OSPATH];
+	char ipaddress[MAX_QPATH];
+	char timestring[128];
+	size_t j;
+
+	// start a new demo file
+	LHNETADDRESS_ToString(&(client->netconnection->peeraddress), ipaddress, sizeof(ipaddress), true);
+	for(j = 0; ipaddress[j]; ++j)
+		if(!isalnum(ipaddress[j]))
+			ipaddress[j] = '-';
+	Sys_TimeString(timestring, sizeof(timestring), sv_autodemo_perclient_nameformat.string);
+	dpsnprintf(demofile, sizeof(demofile), "%s_%s_%d_%s.dem", timestring,
+			sv.worldbasename, PRVM_NUM_FOR_EDICT(client->edict), ipaddress);
+
+	SV_StartDemoRecording(client, demofile, -1);
+}
+
+/// csprogs.dat as a download, for the demo of a client
+void xrs_svsend_demoprogs(client_t *client)
+{
+	int k;
+	static char buf[NET_MAXMESSAGE];
+	sizebuf_t sb;
+
+	sb.data = (unsigned char *) buf;
+	sb.maxsize = sizeof(buf);
+	k = 0;
+	while(MakeDownloadPacket(sv.csqc_progname, svs.csqc_progdata, sv.csqc_progsize, sv.csqc_progcrc, k++, &sb, sv.protocol))
+		SV_WriteDemoMessage(client, &sb, false);
+}
+
+/// tells who a new client is
+void xrs_svsend_connected(client_t *client)
+{
+	Con_DPrintf("Client %s connected\n", client->netconnection ? client->netconnection->address : "botclient");
+
+	if(client->netconnection && client->netconnection->crypto.authenticated)
+	{
+		Con_Printf("%s connection to %s has been established: client is %s@%s%.*s, I am %.*s@%s%.*s\n",
+				client->netconnection->crypto.use_aes ? "Encrypted" : "Authenticated",
+				client->netconnection->address,
+				client->netconnection->crypto.client_idfp[0] ? client->netconnection->crypto.client_idfp : "-",
+				(client->netconnection->crypto.client_issigned || !client->netconnection->crypto.client_keyfp[0]) ? "" : "~",
+				crypto_keyfp_recommended_length, client->netconnection->crypto.client_keyfp[0] ? client->netconnection->crypto.client_keyfp : "-",
+				crypto_keyfp_recommended_length, client->netconnection->crypto.server_idfp[0] ? client->netconnection->crypto.server_idfp : "-",
+				(client->netconnection->crypto.server_issigned || !client->netconnection->crypto.server_keyfp[0]) ? "" : "~",
+				crypto_keyfp_recommended_length, client->netconnection->crypto.server_keyfp[0] ? client->netconnection->crypto.server_keyfp : "-"
+				);
+	}
+}
+#endif
 
 static void SV_StartDownload_f(cmd_state_t *cmd)
 {
@@ -1402,6 +1490,7 @@ SERVER SPAWNING
 ==============================================================================
 */
 
+#ifndef XRS_RUST
 /*
 ================
 SV_ModelIndex
@@ -1700,6 +1789,37 @@ static void SV_CreateBaseline (void)
 		}
 	}
 }
+#else
+int SV_ModelIndex(const char *s, int precachemode)
+{
+	return xrs_svsend_modelindex(s, precachemode);
+}
+
+int SV_SoundIndex(const char *s, int precachemode)
+{
+	return xrs_svsend_soundindex(s, precachemode);
+}
+
+int SV_ParticleEffectIndex(const char *name)
+{
+	return xrs_svsend_particleeffectindex(name);
+}
+
+model_t *SV_GetModelByIndex(int modelindex)
+{
+	return xrs_svsend_modelbyindex(modelindex);
+}
+
+model_t *SV_GetModelFromEdict(prvm_edict_t *ed)
+{
+	return xrs_svsend_modelfromedict(ed);
+}
+
+static void SV_CreateBaseline (void)
+{
+	xrs_svsend_baselines();
+}
+#endif
 
 /*
 ================
@@ -1750,6 +1870,7 @@ static void SV_Prepare_CSQC(void)
 	}
 }
 
+#ifndef XRS_RUST
 /*
 ================
 SV_SaveSpawnparms
@@ -1778,6 +1899,12 @@ void SV_SaveSpawnparms (void)
 			host_client->spawn_parms[j] = (&PRVM_serverglobalfloat(parm1))[j];
 	}
 }
+#else
+void SV_SaveSpawnparms (void)
+{
+	xrs_svsend_savespawnparms();
+}
+#endif
 
 // Returns 1 if we're singleplayer, > 1 if we're a listen server
 int SV_IsLocalServer(void)
@@ -1914,6 +2041,9 @@ void SV_SpawnServer (const char *map)
 // set up the new server
 //
 	memset (&sv, 0, sizeof(sv));
+#ifdef XRS_RUST
+	xrs_svsend_forgetnames();
+#endif
 
 	// tell SV_Frame() to reset its timers
 	sv.spawnframe = host.framecount;

@@ -20,6 +20,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "sv_demo.h"
+#ifdef XRS_RUST
+#include "xrs_svsend.h"
+#endif
 
 extern cvar_t sv_airaccel_qw_stretchfactor;
 extern cvar_t sv_qcstats;
@@ -36,6 +39,7 @@ extern cvar_t sv_cullentities_trace_expand;
 extern cvar_t sv_cullentities_trace_delay_players;
 extern cvar_t sv_cullentities_trace_spectators;
 
+#ifndef XRS_RUST
 /*
 =============================================================================
 
@@ -1732,3 +1736,107 @@ void SV_SendClientMessages(void)
 // clear muzzle flashes
 	SV_CleanupEnts();
 }
+#else
+// crates/xrs/src/svsend
+
+const double *const xrs_svsend_realtime = &host.realtime;
+
+void SV_ClientPrint(const char *msg)
+{
+	xrs_svsend_clientprint(msg);
+}
+
+void SV_ClientPrintf(const char *fmt, ...)
+{
+	va_list argptr;
+	char msg[MAX_INPUTLINE];
+
+	va_start(argptr,fmt);
+	dpvsnprintf(msg,sizeof(msg),fmt,argptr);
+	va_end(argptr);
+
+	xrs_svsend_clientprint(msg);
+}
+
+void SV_BroadcastPrint(const char *msg)
+{
+	xrs_svsend_broadcastprint(msg);
+}
+
+void SV_BroadcastPrintf(const char *fmt, ...)
+{
+	va_list argptr;
+	char msg[MAX_INPUTLINE];
+
+	va_start(argptr,fmt);
+	dpvsnprintf(msg,sizeof(msg),fmt,argptr);
+	va_end(argptr);
+
+	xrs_svsend_broadcastprint(msg);
+}
+
+void SV_ClientCommands(const char *fmt, ...)
+{
+	va_list argptr;
+	char string[MAX_INPUTLINE];
+
+	if (!host_client->netconnection)
+		return;
+
+	va_start(argptr,fmt);
+	dpvsnprintf(string, sizeof(string), fmt, argptr);
+	va_end(argptr);
+
+	xrs_svsend_clientcommands(string);
+}
+
+void SV_StartParticle (vec3_t org, vec3_t dir, int color, int count)
+{
+	xrs_svsend_particle(org, dir, color, count);
+}
+
+void SV_StartEffect (vec3_t org, int modelindex, int startframe, int framecount, int framerate)
+{
+	xrs_svsend_effect(org, modelindex, startframe, framecount, framerate);
+}
+
+void SV_StartSound (prvm_edict_t *entity, int channel, const char *sample, int nvolume, float attenuation, qbool reliable, float speed)
+{
+	xrs_svsend_sound(entity, channel, sample, nvolume, attenuation, reliable, speed);
+}
+
+void SV_StartPointSound (vec3_t origin, const char *sample, int nvolume, float attenuation, float speed)
+{
+	xrs_svsend_pointsound(origin, sample, nvolume, attenuation, speed);
+}
+
+qbool SV_CanSeeBox(int numtraces, vec_t eyejitter, vec_t enlarge, vec_t entboxexpand, vec3_t eye, vec3_t entboxmins, vec3_t entboxmaxs)
+{
+	return xrs_svsend_canseebox(numtraces, eyejitter, enlarge, entboxexpand, eye, entboxmins, entboxmaxs);
+}
+
+void SV_MarkWriteEntityStateToClient(entity_state_t *s, client_t *client)
+{
+	xrs_svsend_markentity(s, client);
+}
+
+void SV_AddCameraEyes(void)
+{
+	xrs_svsend_addcameraeyes();
+}
+
+void SV_WriteClientdataToMessage (client_t *client, prvm_edict_t *ent, sizebuf_t *msg, int *stats)
+{
+	xrs_svsend_clientdata(client, ent, msg, stats);
+}
+
+void SV_FlushBroadcastMessages(void)
+{
+	xrs_svsend_flushbroadcast();
+}
+
+void SV_SendClientMessages(void)
+{
+	xrs_svsend_clientmessages();
+}
+#endif

@@ -1,4 +1,7 @@
 #include "quakedef.h"
+#ifdef XRS_RUST
+#include "xrs_svsend.h"
+#endif
 
 // this is 88 bytes (must match entity_state_t in protocol.h)
 entity_state_t defaultstate =
@@ -115,6 +118,7 @@ void Protocol_Names(char *buffer, size_t buffersize)
 	}
 }
 
+#ifndef XRS_RUST
 void Protocol_UpdateClientStats(const int *stats)
 {
 	int i;
@@ -192,3 +196,14 @@ void Protocol_WriteStatsReliable(void)
 		}
 	}
 }
+#else
+void Protocol_UpdateClientStats(const int *stats)
+{
+	xrs_svsend_updatestats(stats);
+}
+
+void Protocol_WriteStatsReliable(void)
+{
+	xrs_svsend_writestats();
+}
+#endif
