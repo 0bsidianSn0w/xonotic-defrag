@@ -23,6 +23,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "image.h"
 #include "wad.h"
 
+#ifdef XRS_RUST
+// xonotic-rs: all of this file is crates/xrs/src/wad.rs
+void xrs_wad_unload(void);
+unsigned char *xrs_wad_lump(void *pool, const char *name, int64_t *size);
+void xrs_wad_load_textures(const char *filename, int complain);
+unsigned char *xrs_wad_convert_texture(void *pool, const unsigned char *data, int size, int *width, int *height);
+unsigned char *xrs_wad_texture(void *pool, const char *name, int *width, int *height);
+#else
 typedef struct mwad_s
 {
 	qfile_t *file;
@@ -84,6 +92,9 @@ static void W_SwapLumps(int numlumps, lumpinfo_t *lumps)
 	}
 }
 
+#endif // XRS_RUST
+
+#ifndef XRS_RUST
 void W_UnloadAll(void)
 {
 	unsigned int i;
@@ -110,7 +121,14 @@ void W_UnloadAll(void)
 	// clear all state
 	memset(&wad, 0, sizeof(wad));
 }
+#else
+void W_UnloadAll(void)
+{
+	xrs_wad_unload();
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 unsigned char *W_GetLumpName(const char *name, fs_offset_t *returnfilesize)
 {
 	int i;
@@ -156,12 +174,19 @@ unsigned char *W_GetLumpName(const char *name, fs_offset_t *returnfilesize)
 	}
 	return NULL;
 }
+#else
+unsigned char *W_GetLumpName(const char *name, fs_offset_t *returnfilesize)
+{
+	return xrs_wad_lump(cls.permanentmempool, name, returnfilesize);
+}
+#endif // XRS_RUST
 
 /*
 ====================
 W_LoadTextureWadFile
 ====================
 */
+#ifndef XRS_RUST
 void W_LoadTextureWadFile (char *filename, int complain)
 {
 	wadinfo_t		header;
@@ -222,7 +247,14 @@ void W_LoadTextureWadFile (char *filename, int complain)
 
 	// leaves the file open
 }
+#else
+void W_LoadTextureWadFile (char *filename, int complain)
+{
+	xrs_wad_load_textures(filename, complain);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 unsigned char *W_ConvertWAD3TextureBGRA(sizebuf_t *sb)
 {
 	unsigned char *in, *data, *out, *pal;
@@ -273,7 +305,14 @@ unsigned char *W_ConvertWAD3TextureBGRA(sizebuf_t *sb)
 	}
 	return data;
 }
+#else
+unsigned char *W_ConvertWAD3TextureBGRA(sizebuf_t *sb)
+{
+	return xrs_wad_convert_texture(tempmempool, sb->data, sb->cursize, &image_width, &image_height);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 unsigned char *W_GetTextureBGRA(char *name)
 {
 	unsigned int i, k;
@@ -315,4 +354,10 @@ unsigned char *W_GetTextureBGRA(char *name)
 	image_width = image_height = 0;
 	return NULL;
 }
+#else
+unsigned char *W_GetTextureBGRA(char *name)
+{
+	return xrs_wad_texture(tempmempool, name, &image_width, &image_height);
+}
+#endif // XRS_RUST
 

@@ -919,10 +919,18 @@ size_t u8_strpad_colorcodes(char *out, size_t outsize, const char *in, qbool lef
 #endif // XRS_RUST
 
 #ifdef WIN32
+#ifdef XRS_RUST
+// crates/xrs/src/wtf8.rs
+int xrs_towtf8(const wchar *wstr, int wlen, char *str, int maxlen);
+int xrs_fromwtf8(const char *str, int len, wchar *wstr, int maxwlen);
+int xrs_wstrlen(const wchar *wstr);
+_Static_assert(sizeof(wchar) == 2 && !WTF8U32 && WTF8CHECKS, "crates/xrs/src/wtf8.rs relies on this");
+#endif
 
 /**
  * Convert Windows "wide" characters to WTF-8 for internal manipulation
  */
+#ifndef XRS_RUST
 int towtf8(const wchar *wstr, int wlen, char *str, int maxlen)
 {
 	int p = 0;
@@ -968,10 +976,17 @@ int towtf8(const wchar *wstr, int wlen, char *str, int maxlen)
 	str[p] = 0x00;
 	return p;
 }
+#else
+int towtf8(const wchar *wstr, int wlen, char *str, int maxlen)
+{
+	return xrs_towtf8(wstr, wlen, str, maxlen);
+}
+#endif // XRS_RUST
 
 /**
  * Convert WTF-8 string to "wide" characters used by Windows
  */
+#ifndef XRS_RUST
 int fromwtf8(const char *str, int len, wchar *wstr, int maxwlen)
 {
 	int p = 0;
@@ -1024,7 +1039,14 @@ int fromwtf8(const char *str, int len, wchar *wstr, int maxwlen)
 	wstr[p] = 0x00;
 	return p;
 }
+#else
+int fromwtf8(const char *str, int len, wchar *wstr, int maxwlen)
+{
+	return xrs_fromwtf8(str, len, wstr, maxwlen);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 int wstrlen(const wchar *wstr)
 {
 	int i;
@@ -1032,6 +1054,12 @@ int wstrlen(const wchar *wstr)
 		;
 	return i;
 }
+#else
+int wstrlen(const wchar *wstr)
+{
+	return xrs_wstrlen(wstr);
+}
+#endif // XRS_RUST
 
 #endif // WIN32
 
