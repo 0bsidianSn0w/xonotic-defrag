@@ -418,12 +418,17 @@ static void R_BuildWhiteCube(void)
 
 static void R_BuildNormalizationCube(void)
 {
+#ifndef XRS_RMAIN2
 	int x, y, side;
 	vec3_t v;
 	vec_t s, t, intensity;
+#endif
 #define NORMSIZE 64
 	unsigned char *data;
 	data = (unsigned char *)Mem_Alloc(tempmempool, 6*NORMSIZE*NORMSIZE*4);
+#ifdef XRS_RMAIN2
+	xrs_table_normalcube(data);
+#else
 	for (side = 0;side < 6;side++)
 	{
 		for (y = 0;y < NORMSIZE;y++)
@@ -474,23 +479,35 @@ static void R_BuildNormalizationCube(void)
 			}
 		}
 	}
+#endif
 	r_texture_normalizationcube = R_LoadTextureCubeMap(r_main_texturepool, "normalcube", NORMSIZE, data, TEXTYPE_BGRA, TEXF_CLAMP | TEXF_PERSISTENT, -1, NULL);
 	Mem_Free(data);
 }
 
+#ifdef XRS_RMAIN2
+static void R_TraceFogTexture(double d, double alpha, double visible)
+{
+	Con_DPrintf("%f  : %f  = %f\n", d, alpha, visible);
+}
+#endif
 static void R_BuildFogTexture(void)
 {
+#ifndef XRS_RMAIN2
 	int x, b;
+	double d, r, alpha;
+#endif
 #define FOGWIDTH 256
 	unsigned char data1[FOGWIDTH][4];
 	//unsigned char data2[FOGWIDTH][4];
-	double d, r, alpha;
 
 	r_refdef.fogmasktable_start = r_refdef.fog_start;
 	r_refdef.fogmasktable_alpha = r_refdef.fog_alpha;
 	r_refdef.fogmasktable_range = r_refdef.fogrange;
 	r_refdef.fogmasktable_density = r_refdef.fog_density;
 
+#ifdef XRS_RMAIN2
+	xrs_table_fog(r_refdef.fogmasktable, &r_refdef.fogmasktable_start, r_fog_exp2.integer != 0, developer_extra.integer ? R_TraceFogTexture : NULL, data1);
+#else
 	r = r_refdef.fogmasktable_range / FOGMASKTABLEWIDTH;
 	for (x = 0;x < FOGMASKTABLEWIDTH;x++)
 	{
@@ -522,6 +539,7 @@ static void R_BuildFogTexture(void)
 		//data2[x][2] = 255 - b;
 		//data2[x][3] = 255;
 	}
+#endif
 	if (r_texture_fogattenuation)
 	{
 		R_UpdateTexture(r_texture_fogattenuation, &data1[0][0], 0, 0, 0, FOGWIDTH, 1, 1, 0);
@@ -538,11 +556,13 @@ static void R_BuildFogHeightTexture(void)
 {
 	unsigned char *inpixels;
 	int size;
+#ifndef XRS_RMAIN2
 	int x;
 	int y;
 	int j;
 	float c[4];
 	float f;
+#endif
 	inpixels = NULL;
 	dp_strlcpy(r_refdef.fogheighttexturename, r_refdef.fog_height_texturename, sizeof(r_refdef.fogheighttexturename));
 	if (r_refdef.fogheighttexturename[0])
@@ -570,6 +590,9 @@ static void R_BuildFogHeightTexture(void)
 	// LadyHavoc: now the magic - what is that table2d for?  it is a cooked
 	// average fog color table accounting for every fog layer between a point
 	// and the camera.  (Note: attenuation is handled separately!)
+#ifdef XRS_RMAIN2
+	xrs_table_fogheight(r_refdef.fog_height_table1d, size, r_refdef.fog_height_table2d);
+#else
 	for (y = 0;y < size;y++)
 	{
 		for (x = 0;x < size;x++)
@@ -599,6 +622,7 @@ static void R_BuildFogHeightTexture(void)
 			r_refdef.fog_height_table2d[(y*size+x)*4+3] = (unsigned char)(c[3] * f);
 		}
 	}
+#endif
 	r_texture_fogheighttexture = R_LoadTexture2D(r_main_texturepool, "fogheighttable", size, size, r_refdef.fog_height_table2d, TEXTYPE_BGRA, TEXF_ALPHA | TEXF_CLAMP, -1, NULL);
 }
 
@@ -10240,6 +10264,7 @@ static void R_DecalSystem_SplatTriangle(decalsystem_t *decalsystem, float r, flo
 			R_DecalSystem_SpawnTriangle(decalsystem, v[0], v[cornerindex+1], v[cornerindex+2], tc[0], tc[cornerindex+1], tc[cornerindex+2], c[0], c[cornerindex+1], c[cornerindex+2], -1, surfaceindex, decalsequence);
 }
 #endif
+#ifndef XRS_RMAIN2
 static void R_DecalSystem_SplatEntity(entity_render_t *ent, const vec3_t worldorigin, const vec3_t worldnormal, float r, float g, float b, float a, float s1, float t1, float s2, float t2, float worldsize, unsigned int decalsequence)
 {
 	matrix4x4_t projection;
@@ -10420,8 +10445,10 @@ static void R_DecalSystem_SplatEntity(entity_render_t *ent, const vec3_t worldor
 	}
 #endif
 }
+#endif
 
 // do not call this outside of rendering code - use R_DecalSystem_SplatEntities instead
+#ifndef XRS_RMAIN2
 static void R_DecalSystem_ApplySplatEntities(const vec3_t worldorigin, const vec3_t worldnormal, float r, float g, float b, float a, float s1, float t1, float s2, float t2, float worldsize, unsigned int decalsequence)
 {
 	int renderentityindex;
@@ -10447,6 +10474,7 @@ static void R_DecalSystem_ApplySplatEntities(const vec3_t worldorigin, const vec
 		R_DecalSystem_SplatEntity(ent, worldorigin, worldnormal, r, g, b, a, s1, t1, s2, t2, worldsize, decalsequence);
 	}
 }
+#endif
 
 typedef struct r_decalsystem_splatqueue_s
 {
@@ -10478,6 +10506,7 @@ void R_DecalSystem_SplatEntities(const vec3_t worldorigin, const vec3_t worldnor
 	queue->decalsequence = cl.decalsequence++;
 }
 
+#ifndef XRS_RMAIN2
 static void R_DecalSystem_ApplySplatEntitiesQueue(void)
 {
 	int i;
@@ -10487,10 +10516,23 @@ static void R_DecalSystem_ApplySplatEntitiesQueue(void)
 		R_DecalSystem_ApplySplatEntities(queue->worldorigin, queue->worldnormal, queue->color[0], queue->color[1], queue->color[2], queue->color[3], queue->tcrange[0], queue->tcrange[1], queue->tcrange[2], queue->tcrange[3], queue->worldsize, queue->decalsequence);
 	r_decalsystem_numqueued = 0;
 }
+#else
+XRS_RMAIN2_LAYOUT(sizeof(r_decalsystem_splatqueue_t) == 64 && offsetof(r_decalsystem_splatqueue_t, color) == 24 && offsetof(r_decalsystem_splatqueue_t, worldsize) == 56 && offsetof(r_decalsystem_splatqueue_t, decalsequence) == 60);
+static void R_DecalSystem_ApplySplatEntitiesQueue(void)
+{
+	xrs_frame_decals_splat(&xrs_frame_env);
+}
+static void R_DecalSystem_Activate(entity_render_t *ent, int numdecals, int numtris)
+{
+	decalsystem_t *decalsystem = &ent->decalsystem;
+	RSurf_ActiveCustomEntity(&rsurface.matrix, &rsurface.inversematrix, rsurface.ent_flags, ent->shadertime, 1, 1, 1, 1, numdecals*3, decalsystem->vertex3f, decalsystem->texcoord2f, NULL, NULL, NULL, decalsystem->color4f, numtris, decalsystem->element3i, decalsystem->element3s, false, false);
+}
+#endif
 
 extern cvar_t cl_decals_max;
 static void R_DrawModelDecals_FadeEntity(entity_render_t *ent)
 {
+#ifndef XRS_RMAIN2
 	decalsystem_t *decalsystem = &ent->decalsystem;
 	unsigned int killsequence;
 #ifndef XRS_RUST
@@ -10540,11 +10582,15 @@ static void R_DrawModelDecals_FadeEntity(entity_render_t *ent)
 		// if there are no decals left, reset decalsystem
 		R_DecalSystem_Reset(decalsystem);
 	}
+#else
+	xrs_frame_decals_fade(&xrs_frame_env, ent);
+#endif
 }
 
 extern skinframe_t *decalskinframe;
 static void R_DrawModelDecals_Entity(entity_render_t *ent)
 {
+#ifndef XRS_RMAIN2
 	decalsystem_t *decalsystem = &ent->decalsystem;
 	int numdecals;
 	float faderate;
@@ -10685,6 +10731,9 @@ static void R_DrawModelDecals_Entity(entity_render_t *ent)
 		R_SetupShader_Generic(decalskinframe->base, false, false, false);
 		R_Mesh_Draw(0, numtris * 3, 0, numtris, decalsystem->element3i, NULL, 0, decalsystem->element3s, NULL, 0);
 	}
+#else
+	xrs_frame_decals_draw(&xrs_frame_env, ent);
+#endif
 }
 
 static void R_DrawModelDecals(void)
@@ -11314,6 +11363,12 @@ const xrs_frame_env_t xrs_frame_env =
 	&r_refdef.scene.numentities,
 	&r_surfacelist,
 	&r_maxsurfacelist,
+	// decals
+	&r_refdef.scene.time,
+	&cl.decalsequence,
+	r_decalsystem_queue,
+	&r_decalsystem_numqueued,
+	&decalskinframe,
 	// the client and the screen
 	&host.realtime,
 	&cl.time,
@@ -11389,6 +11444,14 @@ const xrs_frame_env_t xrs_frame_env =
 	&r_water_scissormode,
 	&r_water_hideplayer,
 	&chase_active,
+	&cl_decals_models,
+	&cl_decals_bias,
+	&cl_decals_newsystem_intensitymultiplier,
+	&cl_decals_max,
+	&cl_decals_time,
+	&cl_decals_fadetime,
+	&r_polygonoffset_decals_factor,
+	&r_polygonoffset_decals_offset,
 	&r_shadows,
 	&r_shadow_realtime_world,
 	&r_shadow_realtime_dlight,
@@ -11411,6 +11474,11 @@ const xrs_frame_env_t xrs_frame_env =
 	R_DrawDebugModel,
 	R_BuildLightMap,
 	R_QueueModelSurfaceList,
+	// decals
+	R_DecalSystem_Reset,
+	R_DecalSystem_Expand,
+	BIH_GetTriangleListForBox,
+	R_DecalSystem_Activate,
 	// views and render targets
 	R_Viewport_InitOrtho,
 	R_Viewport_InitOrtho3D,

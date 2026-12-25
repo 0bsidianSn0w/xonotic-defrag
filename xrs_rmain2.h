@@ -81,6 +81,12 @@ typedef struct xrs_frame_env_s
 	const int *numentities;
 	const msurface_t ***surfacelist;
 	int *maxsurfacelist;
+	// decals
+	const double *scenetime;
+	const unsigned int *decalsequence;
+	const void *decalqueue;
+	int *numqueueddecals;
+	skinframe_t **decalskinframe;
 	// the client and the screen
 	const double *realtime;
 	const double *time;
@@ -156,6 +162,14 @@ typedef struct xrs_frame_env_s
 	cvar_t *r_water_scissormode;
 	cvar_t *r_water_hideplayer;
 	cvar_t *chase_active;
+	cvar_t *cl_decals_models;
+	cvar_t *cl_decals_bias;
+	cvar_t *cl_decals_newsystem_intensitymultiplier;
+	cvar_t *cl_decals_max;
+	cvar_t *cl_decals_time;
+	cvar_t *cl_decals_fadetime;
+	cvar_t *r_polygonoffset_decals_factor;
+	cvar_t *r_polygonoffset_decals_offset;
 	cvar_t *r_shadows;
 	cvar_t *r_shadow_realtime_world;
 	cvar_t *r_shadow_realtime_dlight;
@@ -178,6 +192,11 @@ typedef struct xrs_frame_env_s
 	void (*drawdebugmodel)(void);
 	void (*buildlightmap)(const entity_render_t *ent, msurface_t *surface, int combine);
 	void (*queuesurfaces)(entity_render_t *ent, int numsurfaces, const msurface_t **surfacelist, int flagsmask, qbool writedepth, qbool depthonly, qbool prepass, qbool ui);
+	// decals
+	void (*resetdecals)(decalsystem_t *decalsystem);
+	void (*expanddecals)(decalsystem_t *decalsystem);
+	int (*trianglesforbox)(const bih_t *bih, int maxtriangles, int *trianglelist_idx, int *trianglelist_surf, const float *mins, const float *maxs);
+	void (*decalentity)(entity_render_t *ent, int numdecals, int numtris);
 	// views and render targets
 	void (*ortho)(r_viewport_t *v, const matrix4x4_t *cameramatrix, int x, int y, int width, int height, float x1, float y1, float x2, float y2, float zNear, float zFar, const float *nearplane);
 	void (*ortho3d)(r_viewport_t *v, const matrix4x4_t *cameramatrix, int x, int y, int width, int height, float frustumx, float frustumy, float nearclip, float farclip, const float *nearplane);
@@ -230,6 +249,14 @@ void xrs_frame_sort(const xrs_frame_env_t *env);
 void xrs_frame_iris(const xrs_frame_env_t *env, const vec3_t point);
 // surfaces.rs
 void xrs_frame_modelsurfaces(const xrs_frame_env_t *env, entity_render_t *ent, qbool skysurfaces, qbool writedepth, qbool depthonly, qbool debug, qbool prepass, qbool ui);
+// decals.rs
+void xrs_frame_decals_splat(const xrs_frame_env_t *env);
+void xrs_frame_decals_fade(const xrs_frame_env_t *env, entity_render_t *ent);
+void xrs_frame_decals_draw(const xrs_frame_env_t *env, entity_render_t *ent);
+// tables.rs
+void xrs_table_normalcube(void *pixels);
+void xrs_table_fog(float *table, const float *params, qbool exp2, void (*trace)(double distance, double left, double visible), void *pixels);
+void xrs_table_fogheight(const void *layers, int size, void *table);
 // view.rs
 void xrs_frame_setupview(const xrs_frame_env_t *env, qbool allowwaterclippingplane, int fbo, int x, int y, int width, int height);
 void xrs_frame_viewvectors(const xrs_frame_env_t *env);
@@ -252,7 +279,7 @@ XRS_RMAIN2_LAYOUT(offsetof(rtlight_t, currentcolor) == 288 && offsetof(rtlight_t
 _Static_assert(SHADERMODE_DEPTH_OR_SHADOW == 2 && SHADERMODE_DEFERREDLIGHTSOURCE == 16 && SHADERMODE_COUNT == 17 && SHADERPERMUTATION_COUNT == 32, "rmain2/program.rs has these");
 _Static_assert(SHADERPERMUTATION_VIEWTINT == (1u << 2) && SHADERPERMUTATION_GAMMARAMPS == (1u << 9), "rmain2/program.rs has these");
 
-XRS_RMAIN2_LAYOUT(sizeof(xrs_frame_env_t) == 143 * 8);
+XRS_RMAIN2_LAYOUT(sizeof(xrs_frame_env_t) == 160 * 8);
 XRS_RMAIN2_LAYOUT(sizeof(r_refdef_view_t) == 724 && offsetof(r_refdef_view_t, colormask) == 688 && offsetof(r_refdef_view_t, clear) == 708 && offsetof(r_refdef_view_t, isoverlay) == 709 && offsetof(r_refdef_view_t, ismain) == 710 && offsetof(r_refdef_view_t, showdebug) == 711);
 XRS_RMAIN2_LAYOUT(offsetof(r_refdef_view_t, cullface_front) == 712 && offsetof(r_refdef_view_t, cullface_back) == 716 && offsetof(r_refdef_view_t, usecustompvs) == 337 && offsetof(r_refdef_view_t, usevieworiginculling) == 424);
 XRS_RMAIN2_LAYOUT(sizeof(r_refdef_viewcache_t) == 56 && offsetof(r_refdef_viewcache_t, world_numsurfaces) == 8 && offsetof(r_refdef_viewcache_t, entityvisible) == 16 && offsetof(r_refdef_viewcache_t, world_pvsbits) == 24);
@@ -263,8 +290,10 @@ XRS_RMAIN2_LAYOUT(offsetof(r_framebufferstate_t, textype) == 0 && offsetof(r_fra
 XRS_RMAIN2_LAYOUT(offsetof(r_framebufferstate_t, ghosttexcoord2f) == 40 && offsetof(r_framebufferstate_t, bloomwidth) == 72 && offsetof(r_framebufferstate_t, offsettexcoord2f) == 80 && offsetof(r_framebufferstate_t, water) == 112);
 XRS_RMAIN2_LAYOUT(offsetof(r_framebufferstate_t, ghosttexture_valid) == 1704 && offsetof(r_framebufferstate_t, usedepthtextures) == 1705 && offsetof(r_framebufferstate_t, rendertargets) == 1712);
 _Static_assert(sizeof(textype_t) == 4 && TEXTYPE_UNUSED == 0 && TEXTYPE_COLORBUFFER == 17 && TEXTYPE_COLORBUFFER16F == 18 && TEXTYPE_COLORBUFFER32F == 19 && TEXTYPE_DEPTHBUFFER24STENCIL8 == 22, "rmain2/env.rs has these");
-_Static_assert(r_stat_entities == 3 && r_stat_entities_surfaces == 4 && r_stat_entities_triangles == 5 && r_stat_bloom == 33 && r_stat_bloom_copypixels == 34 && r_stat_bloom_drawpixels == 35 && r_stat_rendertargets_used == 36 && r_stat_rendertargets_pixels == 37, "rmain2/env.rs has these");
+_Static_assert(r_stat_entities == 3 && r_stat_entities_surfaces == 4 && r_stat_entities_triangles == 5 && r_stat_drawndecals == 13 && r_stat_bloom == 33 && r_stat_bloom_copypixels == 34 && r_stat_bloom_drawpixels == 35 && r_stat_rendertargets_used == 36 && r_stat_rendertargets_pixels == 37, "rmain2/env.rs has these");
 _Static_assert(SHADERMODE_POSTPROCESS == 1 && SHADERPERMUTATION_SATURATION == (1u << 4) && SHADERPERMUTATION_BLOOM == (1u << 12) && SHADERPERMUTATION_POSTPROCESSING == (1u << 14), "rmain2/post.rs has these");
 _Static_assert(GL_FRONT == 0x404 && GL_BACK == 0x405 && GL_COLOR_BUFFER_BIT == 0x4000 && RENDERPATH_GL32 == 0 && LP_LIGHTMAP + LP_RTWORLD + LP_DYNLIGHT == 7, "crates/xrs/src/rmain2 has these");
+_Static_assert(Q3SURFACEFLAG_NOMARKS == 32, "rmain2/decals.rs has this");
+_Static_assert(offsetof(r_refdef_t, fogmasktable_density) == offsetof(r_refdef_t, fogmasktable_start) + 12 && offsetof(r_refdef_t, fogmasktable_alpha) == offsetof(r_refdef_t, fogmasktable_start) + 4, "xrs_table_fog takes these four together");
 
 #endif
