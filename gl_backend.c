@@ -196,7 +196,7 @@ typedef struct gl_state_s
 	unsigned int arraysenabled; // bit per GLSLATTRIB_
 	int vertexbufferobject;
 	unsigned int unit;
-	int pad;
+	int elementbufferobject;
 	float color4f[4];
 	// copies of the functions the Rust calls, set by GL_Backend_SetFunctions
 	void (GLAPIENTRY *BindBuffer)(GLenum target, GLuint buffer);
@@ -207,34 +207,16 @@ typedef struct gl_state_s
 	void (GLAPIENTRY *ActiveTexture)(GLenum texture);
 	void (GLAPIENTRY *BindTexture)(GLenum target, GLuint texture);
 	r_meshbuffer_t *(*BufferData_Store)(size_t size, const void *data, r_bufferdata_type_t type, int *returnbufferoffset);
+	void (GLAPIENTRY *DrawElements)(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
+	int *stats; // r_refdef.stats
+	const xrs_glenv_t *env;
+	size_t pad;
 	xrs_glarray_t arrays[XRS_NUM_GLARRAYS];
 	xrs_gltexunit_t units[MAX_TEXTUREUNITS];
+	xrs_glraster_t raster;
+	xrs_glfns_t fns;
 
-	int cullface;
-	int cullfaceenable;
-	int blendfunc1;
-	int blendfunc2;
-	int glblendfunc1; // what GL has: set only when blending is on
-	int glblendfunc2;
-	qbool blend;
-	GLboolean depthmask;
-	int colormask; // stored as bottom 4 bits: r g b a (3 2 1 0 order)
-	int depthtest;
-	int depthfunc;
-	float depthrange[2];
-	float polygonoffset[2];
-	qbool alphatocoverage;
-	qbool viewportknown;
-	qbool scissorknown;
-	int scissortest;
-	int viewport[4];
-	int scissor[4];
-	int lockrange_first;
-	int lockrange_count;
-	int elementbufferobject;
-	int uniformbufferobject;
-	int framebufferobject;
-	int defaultframebufferobject; // deal with platforms that use a non-zero default fbo
+	// not for the Rust
 
 	// GL3.2 Core requires that we have a GL_VERTEX_ARRAY_OBJECT, but... just one.
 	unsigned int defaultvao;
@@ -246,8 +228,9 @@ typedef struct gl_state_s
 	qbool active;
 }
 gl_state_t;
-XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, vertexbufferobject) == 4 && offsetof(gl_state_t, unit) == 8 && offsetof(gl_state_t, color4f) == 16 && offsetof(gl_state_t, BindBuffer) == 32 && offsetof(gl_state_t, VertexAttribPointer) == 40 && offsetof(gl_state_t, EnableVertexAttribArray) == 48 && offsetof(gl_state_t, DisableVertexAttribArray) == 56 && offsetof(gl_state_t, VertexAttrib4f) == 64);
-XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, ActiveTexture) == 72 && offsetof(gl_state_t, BindTexture) == 80 && offsetof(gl_state_t, BufferData_Store) == 88 && offsetof(gl_state_t, arrays) == 96 && offsetof(gl_state_t, units) == 336);
+XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, vertexbufferobject) == 4 && offsetof(gl_state_t, unit) == 8 && offsetof(gl_state_t, elementbufferobject) == 12 && offsetof(gl_state_t, color4f) == 16 && offsetof(gl_state_t, BindBuffer) == 32 && offsetof(gl_state_t, VertexAttribPointer) == 40 && offsetof(gl_state_t, EnableVertexAttribArray) == 48 && offsetof(gl_state_t, DisableVertexAttribArray) == 56 && offsetof(gl_state_t, VertexAttrib4f) == 64);
+XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, ActiveTexture) == 72 && offsetof(gl_state_t, BindTexture) == 80 && offsetof(gl_state_t, BufferData_Store) == 88 && offsetof(gl_state_t, DrawElements) == 96 && offsetof(gl_state_t, stats) == 104 && offsetof(gl_state_t, env) == 112);
+XRS_GLSTATE_LAYOUT(offsetof(gl_state_t, arrays) == 128 && offsetof(gl_state_t, units) == 368 && offsetof(gl_state_t, raster) == 880 && offsetof(gl_state_t, fns) == 1016);
 
 static _Alignas(64) gl_state_t gl_state;
 void *const xrs_gl_state = &gl_state; // for rmain/upload.rs
@@ -347,11 +330,34 @@ static void GL_VBOStats_f(cmd_state_t *cmd)
 
 static void GL_Backend_ResetState(void);
 
-static void gl_backend_start(void)
+#ifdef XRS_RUST
+// what crates/xrs/src/backend uses of the engine
+static r_meshbuffer_t *GL_AllocMeshBuffer(void) { return (r_meshbuffer_t *)Mem_ExpandableArray_AllocRecord(&gl_state.meshbufferarray); }
+static void GL_FreeMeshBuffer(r_meshbuffer_t *buffer) { Mem_ExpandableArray_FreeRecord(&gl_state.meshbufferarray, (void *)buffer); }
+static size_t GL_MeshBufferRange(void) { return Mem_ExpandableArray_IndexRange(&gl_state.meshbufferarray); }
+static r_meshbuffer_t *GL_MeshBufferAt(size_t i) { return (r_meshbuffer_t *)Mem_ExpandableArray_RecordAtIndex(&gl_state.meshbufferarray, i); }
+static const xrs_glenv_t xrs_gl_env = {Con_Printf, Con_DPrintf, &developer.integer, &developer_extra.integer, GL_AllocMeshBuffer, GL_FreeMeshBuffer, GL_MeshBufferRange, GL_MeshBufferAt};
+
+/// zeroes gl_state but for what the Rust needs to work at all
+static void GL_Backend_ClearState(void)
 {
 	memset(&gl_state, 0, sizeof(gl_state));
-#ifdef XRS_RUST
 	GL_Backend_SetFunctions();
+	gl_state.DrawElements = qglDrawElements;
+	gl_state.stats = r_refdef.stats;
+	gl_state.env = &xrs_gl_env;
+#define X(name) gl_state.fns.name = qgl##name;
+	XRS_GLFUNCTIONS(X)
+#undef X
+}
+#endif
+
+static void gl_backend_start(void)
+{
+#ifndef XRS_RUST
+	memset(&gl_state, 0, sizeof(gl_state));
+#else
+	GL_Backend_ClearState();
 #endif
 
 	Mem_ExpandableArray_NewArray(&gl_state.meshbufferarray, r_main_mempool, sizeof(r_meshbuffer_t), 128);
@@ -372,7 +378,11 @@ static void gl_backend_start(void)
 	case RENDERPATH_GLES2:
 		// fetch current fbo here (default fbo is not 0 on some GLES devices)
 		CHECKGLERROR
+#ifndef XRS_RUST
 		qglGetIntegerv(GL_FRAMEBUFFER_BINDING, &gl_state.defaultframebufferobject);CHECKGLERROR
+#else
+		qglGetIntegerv(GL_FRAMEBUFFER_BINDING, &gl_state.raster.defaultframebufferobject);CHECKGLERROR
+#endif
 		break;
 	}
 
@@ -395,9 +405,10 @@ static void gl_backend_shutdown(void)
 
 	Mem_ExpandableArray_FreeArray(&gl_state.meshbufferarray);
 
+#ifndef XRS_RUST
 	memset(&gl_state, 0, sizeof(gl_state));
-#ifdef XRS_RUST
-	GL_Backend_SetFunctions();
+#else
+	GL_Backend_ClearState();
 #endif
 }
 
@@ -507,6 +518,7 @@ void R_Viewport_TransformToScreen(const r_viewport_t *v, const vec4_t in, vec4_t
 }
 #endif
 
+#ifndef XRS_RUST
 #ifndef USE_GLES2
 #define MAXFRAMELATENCY 4
 static GLsync gl_framefences[MAXFRAMELATENCY]; // oldest first
@@ -562,6 +574,28 @@ void GL_FrameLatency_Wait(void)
 	}
 #endif
 }
+#else
+/// Forgets all fences, must be called while the context that made them exists.
+void GL_FrameLatency_Reset(void)
+{
+	xrs_gl_latency_reset(&gl_state);
+}
+
+/// Called right after a frame was presented.
+void GL_FrameLatency_EndFrame(void)
+{
+	if (gl_maxframelatency.integer <= 0 || cls.state == ca_dedicated)
+		xrs_gl_latency_reset(&gl_state);
+	else
+		xrs_gl_latency_endframe(&gl_state);
+}
+
+/// Called right before input is sampled: blocks until the GPU has caught up.
+void GL_FrameLatency_Wait(void)
+{
+	xrs_gl_latency_wait(&gl_state, gl_maxframelatency.integer);
+}
+#endif
 
 void GL_Finish(void)
 {
@@ -1119,14 +1153,11 @@ void R_SetViewport(const r_viewport_t *v)
 	case RENDERPATH_GL32:
 	case RENDERPATH_GLES2:
 		CHECKGLERROR
-#ifdef XRS_RUST
-		// nothing but this function sets it
-		if (gl_state.viewportknown && gl_state.viewport[0] == v->x && gl_state.viewport[1] == v->y && gl_state.viewport[2] == v->width && gl_state.viewport[3] == v->height)
-			break;
-		gl_state.viewportknown = true;
-		Vector4Set(gl_state.viewport, v->x, v->y, v->width, v->height);
-#endif
+#ifndef XRS_RUST
 		qglViewport(v->x, v->y, v->width, v->height);CHECKGLERROR
+#else
+		xrs_gl_viewport(&gl_state, v->x, v->y, v->width, v->height);
+#endif
 		break;
 	}
 
@@ -1140,6 +1171,7 @@ void R_GetViewport(r_viewport_t *v)
 	*v = gl_viewport;
 }
 
+#ifndef XRS_RUST
 static void GL_BindVBO(int bufferobject)
 {
 	if (gl_state.vertexbufferobject != bufferobject)
@@ -1287,19 +1319,33 @@ void R_Mesh_SetRenderTargets(int fbo)
 		break;
 	}
 }
+#else
+int R_Mesh_CreateFramebufferObject(rtexture_t *depthtexture, rtexture_t *colortexture, rtexture_t *colortexture2, rtexture_t *colortexture3, rtexture_t *colortexture4)
+{
+	rtexture_t *const colors[4] = {colortexture, colortexture2, colortexture3, colortexture4};
+	return xrs_gl_createfbo(&gl_state, depthtexture, colors);
+}
+
+void R_Mesh_DestroyFramebufferObject(int fbo)
+{
+	xrs_gl_destroyfbo(&gl_state, fbo);
+}
+
+void R_Mesh_SetRenderTargets(int fbo)
+{
+	if (gl_state.raster.framebufferobject != fbo)
+		xrs_gl_setrendertargets(&gl_state, fbo);
+}
+#endif
 
 static void GL_Backend_ResetState(void)
 {
 	gl_state.active = true;
+#ifndef XRS_RUST
 	gl_state.depthtest = true;
 	gl_state.alphatocoverage = false;
-#ifndef XRS_RUST
 	gl_state.blendfunc1 = GL_ONE;
 	gl_state.blendfunc2 = GL_ZERO;
-#else
-	gl_state.blendfunc1 = gl_state.glblendfunc1 = GL_ONE;
-	gl_state.blendfunc2 = gl_state.glblendfunc2 = GL_ZERO;
-#endif
 	gl_state.blend = false;
 	gl_state.depthmask = GL_TRUE;
 	gl_state.colormask = 15;
@@ -1312,6 +1358,7 @@ static void GL_Backend_ResetState(void)
 	gl_state.polygonoffset[1] = 0;
 	gl_state.framebufferobject = 0;
 	gl_state.depthfunc = GL_LEQUAL;
+#endif
 
 	switch(vid.renderpath)
 	{
@@ -1338,6 +1385,7 @@ static void GL_Backend_ResetState(void)
 			qglDebugMessageCallbackARB(GL_DebugOutputCallback, NULL);
 		}
 		CHECKGLERROR
+#ifndef XRS_RUST
 		qglColorMask(1, 1, 1, 1);CHECKGLERROR
 		qglBlendFunc(gl_state.blendfunc1, gl_state.blendfunc2);CHECKGLERROR
 		qglDisable(GL_BLEND);CHECKGLERROR
@@ -1354,11 +1402,15 @@ static void GL_Backend_ResetState(void)
 		qglDisableVertexAttribArray(GLSLATTRIB_COLOR);
 		qglVertexAttrib4f(GLSLATTRIB_COLOR, 1, 1, 1, 1);
 		gl_state.unit = MAX_TEXTUREUNITS;
+#else
+		xrs_gl_resetstate(&gl_state);
+#endif
 		CHECKGLERROR
 		break;
 	}
 }
 
+#ifndef XRS_RUST
 void GL_ActiveTexture(unsigned int num)
 {
 	if (gl_state.unit != num)
@@ -1375,7 +1427,6 @@ void GL_ActiveTexture(unsigned int num)
 	}
 }
 
-#ifndef XRS_RUST
 void GL_BlendFunc(int blendfunc1, int blendfunc2)
 {
 	if (gl_state.blendfunc1 != blendfunc1 || gl_state.blendfunc2 != blendfunc2)
@@ -1413,44 +1464,6 @@ void GL_BlendFunc(int blendfunc1, int blendfunc2)
 		}
 	}
 }
-#else
-void GL_BlendFunc(int blendfunc1, int blendfunc2)
-{
-	if (gl_state.blendfunc1 != blendfunc1 || gl_state.blendfunc2 != blendfunc2)
-	{
-		qbool blendenable = blendfunc1 != GL_ONE || blendfunc2 != GL_ZERO;
-		gl_state.blendfunc1 = blendfunc1;
-		gl_state.blendfunc2 = blendfunc2;
-		CHECKGLERROR
-		// the function matters only while blending is on, so GL keeps the last one through GL_ONE, GL_ZERO
-		if (blendenable && (gl_state.glblendfunc1 != blendfunc1 || gl_state.glblendfunc2 != blendfunc2))
-		{
-			gl_state.glblendfunc1 = blendfunc1;
-			gl_state.glblendfunc2 = blendfunc2;
-			if (qglBlendFuncSeparate)
-			{
-				qglBlendFuncSeparate(blendfunc1, blendfunc2, GL_ZERO, GL_ONE);CHECKGLERROR // ELUAN: Adreno 225 (and others) compositing workaround
-			}
-			else
-			{
-				qglBlendFunc(blendfunc1, blendfunc2);CHECKGLERROR
-			}
-		}
-		if (gl_state.blend != blendenable)
-		{
-			gl_state.blend = blendenable;
-			if (blendenable)
-			{
-				qglEnable(GL_BLEND);CHECKGLERROR
-			}
-			else
-			{
-				qglDisable(GL_BLEND);CHECKGLERROR
-			}
-		}
-	}
-}
-#endif
 
 void GL_DepthMask(int state)
 {
@@ -1678,7 +1691,6 @@ void GL_ColorMask(int r, int g, int b, int a)
 	}
 }
 
-#ifndef XRS_RUST
 void GL_Color(float cr, float cg, float cb, float ca)
 {
 	if (gl_state.pointer_color_enabled || gl_state.color4f[0] != cr || gl_state.color4f[1] != cg || gl_state.color4f[2] != cb || gl_state.color4f[3] != ca)
@@ -1696,21 +1708,6 @@ void GL_Color(float cr, float cg, float cb, float ca)
 		}
 	}
 }
-#else
-void GL_Color(float cr, float cg, float cb, float ca)
-{
-	// while the color array is on GL doesn't use it, and it's set again when the array is turned off
-	qbool arrayenabled = (gl_state.arraysenabled & (1 << GLSLATTRIB_COLOR)) != 0;
-	if (arrayenabled || gl_state.color4f[0] != cr || gl_state.color4f[1] != cg || gl_state.color4f[2] != cb || gl_state.color4f[3] != ca)
-	{
-		Vector4Set(gl_state.color4f, cr, cg, cb, ca);
-		if (!arrayenabled)
-		{
-			qglVertexAttrib4f(GLSLATTRIB_COLOR, cr, cg, cb, ca);CHECKGLERROR
-		}
-	}
-}
-#endif
 
 void GL_Scissor (int x, int y, int width, int height)
 {
@@ -1719,13 +1716,6 @@ void GL_Scissor (int x, int y, int width, int height)
 	case RENDERPATH_GL32:
 	case RENDERPATH_GLES2:
 		CHECKGLERROR
-#ifdef XRS_RUST
-		// nothing but this function sets it
-		if (gl_state.scissorknown && gl_state.scissor[0] == x && gl_state.scissor[1] == y && gl_state.scissor[2] == width && gl_state.scissor[3] == height)
-			break;
-		gl_state.scissorknown = true;
-		Vector4Set(gl_state.scissor, x, y, width, height);
-#endif
 		qglScissor(x, y,width,height);CHECKGLERROR
 		break;
 	}
@@ -1821,7 +1811,110 @@ void GL_ReadPixelsBGRA(int x, int y, int width, int height, unsigned char *outpi
 		break;
 	}
 }
+#else
+// The setters that are called for every draw call compare here, as that is cheaper than a call.
 
+void GL_ActiveTexture(unsigned int num)
+{
+	if (gl_state.unit != num)
+		xrs_gl_activetexture(&gl_state, num);
+}
+
+void GL_BlendFunc(int blendfunc1, int blendfunc2)
+{
+	if (gl_state.raster.blendfunc1 != blendfunc1 || gl_state.raster.blendfunc2 != blendfunc2)
+		xrs_gl_blendfunc(&gl_state, blendfunc1, blendfunc2);
+}
+
+void GL_DepthMask(int state)
+{
+	if (gl_state.raster.depthmask != state)
+		xrs_gl_depthmask(&gl_state, state);
+}
+
+void GL_DepthTest(int state)
+{
+	if (gl_state.raster.depthtest != state)
+		xrs_gl_depthtest(&gl_state, state);
+}
+
+void GL_DepthFunc(int state)
+{
+	if (gl_state.raster.depthfunc != state)
+		xrs_gl_depthfunc(&gl_state, state);
+}
+
+void GL_DepthRange(float nearfrac, float farfrac)
+{
+	if (gl_state.raster.depthrange[0] != nearfrac || gl_state.raster.depthrange[1] != farfrac)
+		xrs_gl_depthrange(&gl_state, nearfrac, farfrac);
+}
+
+void R_SetStencil(qbool enable, int writemask, int fail, int zfail, int zpass, int compare, int comparereference, int comparemask)
+{
+	xrs_gl_stencil(&gl_state, enable, writemask, fail, zfail, zpass, compare, comparereference, comparemask);
+}
+
+void GL_PolygonOffset(float planeoffset, float depthoffset)
+{
+	if (gl_state.raster.polygonoffset[0] != planeoffset || gl_state.raster.polygonoffset[1] != depthoffset)
+		xrs_gl_polygonoffset(&gl_state, planeoffset, depthoffset);
+}
+
+void GL_SetMirrorState(qbool state)
+{
+	if (v_flipped_state != state)
+	{
+		v_flipped_state = state;
+		xrs_gl_mirror(&gl_state);
+	}
+}
+
+void GL_CullFace(int state)
+{
+	xrs_gl_cullface(&gl_state, state, v_flipped_state);
+}
+
+void GL_AlphaToCoverage(qbool state)
+{
+	if (gl_state.raster.alphatocoverage != state)
+		xrs_gl_alphatocoverage(&gl_state, state);
+}
+
+void GL_ColorMask(int r, int g, int b, int a)
+{
+	int state = (r ? 1 : 0) | (g ? 2 : 0) | (b ? 4 : 0) | (a ? 8 : 0);
+	if (gl_state.raster.colormask != state)
+		xrs_gl_colormask(&gl_state, state);
+}
+
+void GL_Color(float cr, float cg, float cb, float ca)
+{
+	if (gl_state.color4f[0] != cr || gl_state.color4f[1] != cg || gl_state.color4f[2] != cb || gl_state.color4f[3] != ca)
+		xrs_gl_color(&gl_state, cr, cg, cb, ca);
+}
+
+void GL_Scissor (int x, int y, int width, int height)
+{
+	xrs_gl_scissor(&gl_state, x, y, width, height);
+}
+
+void GL_ScissorTest(int state)
+{
+	if (gl_state.raster.scissortest != state)
+		xrs_gl_scissortest(&gl_state, state);
+}
+
+void GL_Clear(int mask, const float *colorvalue, float depthvalue, int stencilvalue)
+{
+	xrs_gl_clear(&gl_state, mask, colorvalue, depthvalue, stencilvalue, vid.stencil);
+}
+
+void GL_ReadPixelsBGRA(int x, int y, int width, int height, unsigned char *outpixels)
+{
+	xrs_gl_readpixels(&gl_state, x, y, width, height, outpixels);
+}
+#endif
 
 #ifdef CONFIG_VIDEO_CAPTURE
 /*
@@ -1831,6 +1924,7 @@ void GL_ReadPixelsBGRA(int x, int y, int width, int height, unsigned char *outpi
  * Minimum GLES version: 3.0, for glBlitFramebuffer and GL_PIXEL_PACK_BUFFER (PBOs)
  */
 
+#ifndef XRS_RUST
 void GL_CaptureVideo_BeginVideo(void)
 {
 	int width = cls.capturevideo.width, height = cls.capturevideo.height;
@@ -1922,6 +2016,33 @@ void GL_CaptureVideo_EndVideo(void)
 	qglDeleteFramebuffers(1, &cls.capturevideo.FBO);
 	qglDeleteBuffers(PBO_COUNT, cls.capturevideo.PBOs);
 }
+#else
+static xrs_glcapture_t GL_CaptureVideo(void)
+{
+	xrs_glcapture_t c = {cls.capturevideo.PBOs, &cls.capturevideo.PBOindex, &cls.capturevideo.FBO, &cls.capturevideo.FBOtex, cls.capturevideo.width, cls.capturevideo.height, vid.mode.width, vid.mode.height, cls.capturevideo.framestepframe, cls.capturevideo.writeVideoFrame};
+	_Static_assert(PBO_COUNT == 3, "constants crates/xrs/src/backend relies on");
+	return c;
+}
+
+void GL_CaptureVideo_BeginVideo(void)
+{
+	xrs_glcapture_t c = GL_CaptureVideo();
+	xrs_gl_capture_begin(&gl_state, &c);
+}
+
+void GL_CaptureVideo_VideoFrame(int newframestepframenum)
+{
+	xrs_glcapture_t c = GL_CaptureVideo();
+	xrs_gl_capture_frame(&gl_state, &c, newframestepframenum);
+}
+
+void GL_CaptureVideo_EndVideo(void)
+{
+	xrs_glcapture_t c = GL_CaptureVideo();
+	xrs_gl_capture_end(&gl_state, &c);
+}
+#endif
+
 #endif
 
 
@@ -1939,6 +2060,7 @@ void R_Mesh_Start(void)
 #endif
 }
 
+#ifndef XRS_RUST
 static qbool GL_Backend_CompileShader(int programobject, GLenum shadertypeenum, const char *shadertype, int numstrings, const char **strings)
 {
 	int shaderobject;
@@ -2042,7 +2164,20 @@ void GL_Backend_FreeProgram(unsigned int prog)
 	qglDeleteProgram(prog);
 	CHECKGLERROR
 }
+#else
+unsigned int GL_Backend_CompileProgram(int vertexstrings_count, const char **vertexstrings_list, int geometrystrings_count, const char **geometrystrings_list, int fragmentstrings_count, const char **fragmentstrings_list)
+{
+	const xrs_glstage_t stages[3] = {{vertexstrings_count, vertexstrings_list}, {geometrystrings_count, geometrystrings_list}, {fragmentstrings_count, fragmentstrings_list}};
+	return xrs_gl_compileprogram(&gl_state, stages);
+}
 
+void GL_Backend_FreeProgram(unsigned int prog)
+{
+	xrs_gl_freeprogram(&gl_state, prog);
+}
+#endif
+
+#ifndef XRS_RUST
 // renders triangles using vertices from the active arrays
 void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtriangles, const int *element3i, const r_meshbuffer_t *element3i_indexbuffer, int element3i_bufferoffset, const unsigned short *element3s, const r_meshbuffer_t *element3s_indexbuffer, int element3s_bufferoffset)
 {
@@ -2086,7 +2221,6 @@ void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtri
 	r_refdef.stats[r_stat_draws_elements] += numelements;
 	if (gl_paranoid.integer)
 	{
-#ifndef XRS_RUST
 		unsigned int i;
 		if (element3i)
 		{
@@ -2110,19 +2244,6 @@ void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtri
 				}
 			}
 		}
-#else
-		int bad;
-		if (element3i && (bad = xrs_gl_badelement3i(element3i, numelements, firstvertex, numvertices)) >= 0)
-		{
-			Con_Printf(CON_WARN "R_Mesh_Draw: invalid vertex index %i (outside range %i - %i) in element3i array\n", element3i[bad], firstvertex, firstvertex + numvertices);
-			return;
-		}
-		if (element3s && (bad = xrs_gl_badelement3s(element3s, numelements, firstvertex, numvertices)) >= 0)
-		{
-			Con_Printf(CON_WARN "R_Mesh_Draw: invalid vertex index %i (outside range %i - %i) in element3s array\n", element3s[bad], firstvertex, firstvertex + numvertices);
-			return;
-		}
-#endif
 	}
 	if (r_render.integer || r_refdef.draw2dstage)
 	{
@@ -2149,6 +2270,19 @@ void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtri
 		}
 	}
 }
+#else
+// renders triangles using vertices from the active arrays
+void R_Mesh_Draw(int firstvertex, int numvertices, int firsttriangle, int numtriangles, const int *element3i, const r_meshbuffer_t *element3i_indexbuffer, int element3i_bufferoffset, const unsigned short *element3s, const r_meshbuffer_t *element3s_indexbuffer, int element3s_bufferoffset)
+{
+	if (numvertices < 3 || numtriangles < 1)
+	{
+		if (numvertices < 0 || numtriangles < 0 || developer_extra.integer)
+			Con_DPrintf("R_Mesh_Draw(%d, %d, %d, %d, %8p, %8p, %8x, %8p, %8p, %8x);\n", firstvertex, numvertices, firsttriangle, numtriangles, (void *)element3i, (void *)element3i_indexbuffer, (int)element3i_bufferoffset, (void *)element3s, (void *)element3s_indexbuffer, (int)element3s_bufferoffset);
+		return;
+	}
+	xrs_gl_draw(&gl_state, firstvertex, numvertices, firsttriangle, numtriangles, element3i, element3i_indexbuffer, element3i_bufferoffset, element3s, element3s_indexbuffer, element3s_bufferoffset, r_render.integer || r_refdef.draw2dstage, gl_paranoid.integer != 0);
+}
+#endif
 
 // restores backend state, used when done with 3D rendering
 void R_Mesh_Finish(void)
@@ -2156,6 +2290,7 @@ void R_Mesh_Finish(void)
 	R_Mesh_SetRenderTargets(0);
 }
 
+#ifndef XRS_RUST
 r_meshbuffer_t *R_Mesh_CreateMeshBuffer(const void *data, size_t size, const char *name, qbool isindexbuffer, qbool isuniformbuffer, qbool isdynamic, qbool isindex16)
 {
 	r_meshbuffer_t *buffer;
@@ -2291,10 +2426,6 @@ void R_Mesh_DestroyMeshBuffer(r_meshbuffer_t *buffer)
 			gl_state.vertexbufferobject = 0;
 		if (gl_state.elementbufferobject == buffer->bufferobject)
 			gl_state.elementbufferobject = 0;
-#ifdef XRS_RUST
-		// and the arrays in it (the C goes on as if they were still set if the next buffer gets the same name)
-		xrs_gl_forgetbuffer(&gl_state, buffer->bufferobject);
-#endif
 		CHECKGLERROR
 		qglDeleteBuffers(1, (GLuint *)&buffer->bufferobject);CHECKGLERROR
 		break;
@@ -2348,6 +2479,36 @@ void GL_Mesh_ListVBOs(qbool printeach)
 	totalmem = index16mem + index32mem + vertexmem + uniformmem;
 	Con_Printf("%i 16bit indexbuffers totalling %i bytes (%.3f MB)\n%i 32bit indexbuffers totalling %i bytes (%.3f MB)\n%i vertexbuffers totalling %i bytes (%.3f MB)\n%i uniformbuffers totalling %i bytes (%.3f MB)\ncombined %i buffers totalling %i bytes (%.3fMB)\n", index16count, index16mem, index16mem / 10248576.0, index32count, index32mem, index32mem / 10248576.0, vertexcount, vertexmem, vertexmem / 10248576.0, uniformcount, uniformmem, uniformmem / 10248576.0, totalcount, totalmem, totalmem / 10248576.0);
 }
+#else
+r_meshbuffer_t *R_Mesh_CreateMeshBuffer(const void *data, size_t size, const char *name, qbool isindexbuffer, qbool isuniformbuffer, qbool isdynamic, qbool isindex16)
+{
+	return xrs_gl_createbuffer(&gl_state, data, size, name, isindexbuffer, isuniformbuffer, isdynamic, isindex16);
+}
+
+/// xonotic-rs: a buffer with immutable storage, mapped for writing once for its whole life; NULL when not supported.
+r_meshbuffer_t *R_Mesh_CreateStreamBuffer(size_t size, const char *name, qbool isindexbuffer, qbool isuniformbuffer, qbool isindex16)
+{
+	return vid.support.arb_buffer_storage ? xrs_gl_createstream(&gl_state, size, name, isindexbuffer, isuniformbuffer, isindex16) : NULL;
+}
+
+void R_Mesh_UpdateMeshBuffer(r_meshbuffer_t *buffer, const void *data, size_t size, qbool subdata, size_t offset)
+{
+	if (buffer)
+		xrs_gl_updatebuffer(&gl_state, buffer, data, size, subdata, offset);
+}
+
+void R_Mesh_DestroyMeshBuffer(r_meshbuffer_t *buffer)
+{
+	if (buffer)
+		xrs_gl_destroybuffer(&gl_state, buffer);
+}
+
+void GL_Mesh_ListVBOs(qbool printeach)
+{
+	xrs_gl_listbuffers(&gl_state, printeach);
+}
+#endif
+
 
 
 
@@ -2557,8 +2718,12 @@ void R_Mesh_CopyToTexture(rtexture_t *tex, int tx, int ty, int sx, int sy, int w
 	case RENDERPATH_GL32:
 	case RENDERPATH_GLES2:
 		R_Mesh_TexBind(0, tex);
+#ifndef XRS_RUST
 		GL_ActiveTexture(0);CHECKGLERROR
 		qglCopyTexSubImage2D(GL_TEXTURE_2D, 0, tx, ty, sx, sy, width, height);CHECKGLERROR
+#else
+		xrs_gl_copytotexture(&gl_state, tx, ty, sx, sy, width, height);
+#endif
 		break;
 	}
 }
@@ -2622,11 +2787,7 @@ void R_Mesh_TexBind(unsigned int unitnum, rtexture_t *tex)
 #else
 void R_Mesh_ClearBindingsForTexture(int texnum)
 {
-	unsigned int unitnum;
-	// unbind the texture from any units it is bound on - this prevents accidental reuse of certain textures whose bindings can linger far too long otherwise (e.g. bouncegrid which is a 3D texture) and confuse the driver later.
-	for (unitnum = 0; unitnum < MAX_TEXTUREUNITS; unitnum++)
-		if (gl_state.units[unitnum].texnum == texnum && gl_state.units[unitnum].texture)
-			R_Mesh_TexBind(unitnum, NULL);
+	xrs_gl_unbindtexture(&gl_state, texnum);
 }
 
 void R_Mesh_TexBind(unsigned int unitnum, rtexture_t *tex)
@@ -2762,6 +2923,7 @@ void R_Mesh_PrepareVertices_Mesh_Arrays(int numvertices, const float *vertex3f, 
 }
 #endif
 
+#ifndef XRS_RUST
 void GL_BlendEquationSubtract(qbool negated)
 {
 	CHECKGLERROR
@@ -2786,3 +2948,9 @@ void GL_BlendEquationSubtract(qbool negated)
 		}
 	}
 }
+#else
+void GL_BlendEquationSubtract(qbool negated)
+{
+	xrs_gl_blendequation(&gl_state, negated);
+}
+#endif
