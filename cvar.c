@@ -40,15 +40,26 @@ const char **xrs_cvar_complete_list(const cvar_state_t *cvars, const char *parti
 void xrs_cvar_complete_print(const cvar_state_t *cvars, const char *partial, unsigned neededflags);
 void xrs_cvar_print_help(const cvar_t *cvar, const char *name, qbool full);
 void xrs_cvar_parse_vector(const char *s, float *out);
-qbool xrs_cvar_store(cvar_t *var, const char *value);
-void xrs_cvar_format_value(char *out, size_t size, float value);
 void xrs_cvar_register_virtual(cvar_state_t *cvars, const cmd_state_t *cmd, cvar_t *variable, const char *name);
 void xrs_cvar_register(cvar_state_t *cvars, const cmd_state_t *cmd, cvar_t *variable);
-cvar_t *xrs_cvar_create(cvar_state_t *cvars, const cmd_state_t *cmd, const char *name, const char *value, unsigned flags, const char *description);
-qbool xrs_cvar_delete(cvar_state_t *cvars, const char *name, const char *callername);
 void xrs_cvar_write_variables(const cvar_state_t *cvars, qfile_t *f);
 void xrs_cvar_list(const cmd_state_t *cmd);
+void xrs_cvar_set_quick(cvar_t *var, const char *value);
+void xrs_cvar_set(cvar_state_t *cvars, const char *var_name, const char *value);
+void xrs_cvar_set_value_quick(cvar_t *var, float value);
+void xrs_cvar_set_value(cvar_state_t *cvars, const char *var_name, float value);
+cvar_t *xrs_cvar_get(cvar_state_t *cvars, const cmd_state_t *cmd, const char *name, const char *value, unsigned flags, const char *description);
+qbool xrs_cvar_readonly(const cvar_t *var, const char *cmd_name);
+qbool xrs_cvar_command(cmd_state_t *cmd);
+void xrs_cvar_unlock_defaults(cvar_state_t *cvars);
+void xrs_cvar_lock_defaults(cvar_state_t *cvars);
+void xrs_cvar_save_init_state(cvar_state_t *cvars);
+void xrs_cvar_restore_init_state(cvar_state_t *cvars);
+void xrs_cvar_reset_to_defaults(cvar_state_t *cvars, int which);
+void xrs_cvar_set_f(cmd_state_t *cmd, const cmd_state_t *local, qbool archive);
+void xrs_cvar_del_f(const cmd_state_t *cmd);
 // called from there
+void xrs_cvar_changed(cvar_t *var);
 void *xrs_cvar_alloc(size_t size);
 void *xrs_cvar_alloc_node(size_t size);
 void *xrs_cvar_alloc_list(size_t size);
@@ -63,7 +74,7 @@ XRS_CVAR_LAYOUT(offsetof(cvar_t, aliases) == 72 && offsetof(cvar_t, aliases_size
 XRS_CVAR_LAYOUT(offsetof(cvar_hash_t, cvar) == 0 && offsetof(cvar_hash_t, next) == 8 && offsetof(cvar_hash_t, namelen) == 16 && offsetof(cvar_hash_t, name) == 20);
 XRS_CVAR_LAYOUT(sizeof(cvar_state_t) == 8 + 8 * 65536 && offsetof(cvar_state_t, vars) == 0 && offsetof(cvar_state_t, hashtable) == 8);
 _Static_assert(CVAR_HASHSIZE == 65536 && MAX_INPUTLINE == 16384 && PRVM_PROG_MAX == 3 && sizeof(vec_t) == 4, "sizes crates/xrs/src/cmdcvar relies on");
-_Static_assert(CF_ARCHIVE == 1u<<5 && CF_PRIVATE == 1u<<11 && CF_REGISTERED == 1u<<29 && CF_DEFAULTSET == 1u<<30 && CF_ALLOCATED == 1u<<31, "flags crates/xrs/src/cmdcvar relies on");
+_Static_assert(CF_ARCHIVE == 1u<<5 && CF_READONLY == 1u<<6 && CF_PERSISTENT == 1u<<10 && CF_PRIVATE == 1u<<11 && CF_REGISTERED == 1u<<29 && CF_DEFAULTSET == 1u<<30 && CF_ALLOCATED == 1u<<31, "flags crates/xrs/src/cmdcvar relies on");
 
 // the engine's allocator for the Rust side
 void *xrs_cvar_alloc(size_t size)
@@ -507,12 +518,9 @@ Cvar_Set
 ============
 */
 extern cvar_t sv_disablenotify;
+#ifndef XRS_RUST
 static void Cvar_SetQuick_Internal (cvar_t *var, const char *value)
 {
-#ifdef XRS_RUST
-	if (!xrs_cvar_store(var, value))
-		goto cvar_callback;
-#else
 	qbool changed;
 	size_t valuelen;
 
@@ -532,7 +540,6 @@ static void Cvar_SetQuick_Internal (cvar_t *var, const char *value)
 	memcpy ((char *)var->string, value, valuelen + 1);
 	var->value = atof (var->string);
 	var->integer = (int) var->value;
-#endif // XRS_RUST
 	if ((var->flags & CF_NOTIFY) && sv.active && !sv_disablenotify.integer)
 		SV_BroadcastPrintf("\003^3Server cvar \"%s\" changed to \"%s\"\n", var->name, var->string);
 #if 0
@@ -557,7 +564,18 @@ cvar_callback:
 	// Call the function stored in the cvar for bounds checking, cleanup, etc
 	Cvar_Callback(var);
 }
+#else
+void xrs_cvar_changed(cvar_t *var)
+{
+	if ((var->flags & CF_NOTIFY) && sv.active && !sv_disablenotify.integer)
+		SV_BroadcastPrintf("\003^3Server cvar \"%s\" changed to \"%s\"\n", var->name, var->string);
+	if (var->flags & CF_USERINFO)
+		CL_SetInfo(var->name, var->string, true, false, false, false);
+	Cvar_UpdateAutoCvar(var);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_SetQuick (cvar_t *var, const char *value)
 {
 	if (var == NULL)
@@ -577,7 +595,14 @@ void Cvar_SetQuick (cvar_t *var, const char *value)
 
 	Cvar_SetQuick_Internal(var, value);
 }
+#else
+void Cvar_SetQuick (cvar_t *var, const char *value)
+{
+	xrs_cvar_set_quick(var, value);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_Set(cvar_state_t *cvars, const char *var_name, const char *value)
 {
 	cvar_t *var;
@@ -589,41 +614,53 @@ void Cvar_Set(cvar_state_t *cvars, const char *var_name, const char *value)
 	}
 	Cvar_SetQuick(var, value);
 }
+#else
+void Cvar_Set(cvar_state_t *cvars, const char *var_name, const char *value)
+{
+	xrs_cvar_set(cvars, var_name, value);
+}
+#endif // XRS_RUST
 
 /*
 ============
 Cvar_SetValue
 ============
 */
+#ifndef XRS_RUST
 void Cvar_SetValueQuick(cvar_t *var, float value)
 {
 	char val[MAX_INPUTLINE];
 
-#ifdef XRS_RUST
-	xrs_cvar_format_value(val, sizeof(val), value);
-#else
 	if ((float)((int)value) == value)
 		dpsnprintf(val, sizeof(val), "%i", (int)value);
 	else
 		dpsnprintf(val, sizeof(val), "%f", value);
-#endif
 	Cvar_SetQuick(var, val);
 }
+#else
+void Cvar_SetValueQuick(cvar_t *var, float value)
+{
+	xrs_cvar_set_value_quick(var, value);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_SetValue(cvar_state_t *cvars, const char *var_name, float value)
 {
 	char val[MAX_INPUTLINE];
 
-#ifdef XRS_RUST
-	xrs_cvar_format_value(val, sizeof(val), value);
-#else
 	if ((float)((int)value) == value)
 		dpsnprintf(val, sizeof(val), "%i", (int)value);
 	else
 		dpsnprintf(val, sizeof(val), "%f", value);
-#endif
 	Cvar_Set(cvars, var_name, val);
 }
+#else
+void Cvar_SetValue(cvar_state_t *cvars, const char *var_name, float value)
+{
+	xrs_cvar_set_value(cvars, var_name, value);
+}
+#endif // XRS_RUST
 
 void Cvar_RegisterCallback(cvar_t *variable, void (*callback)(cvar_t *))
 {
@@ -839,12 +876,11 @@ Cvar_Get
 Adds a newly allocated variable to the variable list or sets its value.
 ============
 */
+#ifndef XRS_RUST
 cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsigned flags, const char *newdescription)
 {
 	cvar_t *cvar;
-#ifndef XRS_RUST
 	int i;
-#endif
 
 	if (developer_extra.integer)
 		Con_DPrintf("Cvar_Get(\"%s\", \"%s\", %i);\n", name, value, flags);
@@ -868,9 +904,6 @@ cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsig
 		return cvar;
 	}
 
-#ifdef XRS_RUST
-	return xrs_cvar_create(cvars, cmd_local, name, value, flags, newdescription);
-#else
 	// check for pure evil
 	if (!*name)
 	{
@@ -911,8 +944,13 @@ cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsig
 	Cvar_Link(cvar, cvars);
 
 	return cvar;
-#endif // XRS_RUST
 }
+#else
+cvar_t *Cvar_Get(cvar_state_t *cvars, const char *name, const char *value, unsigned flags, const char *newdescription)
+{
+	return xrs_cvar_get(cvars, cmd_local, name, value, flags, newdescription);
+}
+#endif // XRS_RUST
 
 /// For "quiet" mode pass NULL as the callername.
 /// Returns true if the cvar was deleted.
@@ -963,13 +1001,9 @@ static qbool Cvar_Delete(cvar_state_t *cvars, const char *name, const char *call
 
 	return true;
 }
-#else
-static qbool Cvar_Delete(cvar_state_t *cvars, const char *name, const char *callername)
-{
-	return xrs_cvar_delete(cvars, name, callername);
-}
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 qbool Cvar_Readonly (cvar_t *var, const char *cmd_name)
 {
 	if (var->flags & CF_READONLY)
@@ -982,6 +1016,12 @@ qbool Cvar_Readonly (cvar_t *var, const char *cmd_name)
 	}
 	return false;
 }
+#else
+qbool Cvar_Readonly (cvar_t *var, const char *cmd_name)
+{
+	return xrs_cvar_readonly(var, cmd_name);
+}
+#endif // XRS_RUST
 
 /*
 ============
@@ -990,6 +1030,7 @@ Cvar_Command
 Handles variable inspection and changing from the console
 ============
 */
+#ifndef XRS_RUST
 qbool	Cvar_Command (cmd_state_t *cmd)
 {
 	cvar_state_t	*cvars = cmd->cvars;
@@ -1018,7 +1059,14 @@ qbool	Cvar_Command (cmd_state_t *cmd)
 		Con_DPrint("\n");
 	return true;
 }
+#else
+qbool	Cvar_Command (cmd_state_t *cmd)
+{
+	return xrs_cvar_command(cmd);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_UnlockDefaults(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1027,7 +1075,14 @@ void Cvar_UnlockDefaults(cmd_state_t *cmd)
 	for (var = cvars->vars ; var ; var = var->next)
 		var->flags &= ~CF_DEFAULTSET;
 }
+#else
+void Cvar_UnlockDefaults(cmd_state_t *cmd)
+{
+	xrs_cvar_unlock_defaults(cmd->cvars);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_LockDefaults_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1048,7 +1103,14 @@ void Cvar_LockDefaults_f(cmd_state_t *cmd)
 		}
 	}
 }
+#else
+void Cvar_LockDefaults_f(cmd_state_t *cmd)
+{
+	xrs_cvar_lock_defaults(cmd->cvars);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_SaveInitState(cvar_state_t *cvars)
 {
 	cvar_t *c;
@@ -1057,7 +1119,14 @@ void Cvar_SaveInitState(cvar_state_t *cvars)
 		if ((c->flags & (CF_PERSISTENT | CF_READONLY)) == 0)
 			c->initstring = Z_strdup(c->string);
 }
+#else
+void Cvar_SaveInitState(cvar_state_t *cvars)
+{
+	xrs_cvar_save_init_state(cvars);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_RestoreInitState(cvar_state_t *cvars)
 {
 	cvar_t *c, *cp;
@@ -1096,7 +1165,14 @@ void Cvar_RestoreInitState(cvar_state_t *cvars)
 		}
 	}
 }
+#else
+void Cvar_RestoreInitState(cvar_state_t *cvars)
+{
+	xrs_cvar_restore_init_state(cvars);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_ResetToDefaults_All_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1108,7 +1184,14 @@ void Cvar_ResetToDefaults_All_f(cmd_state_t *cmd)
 			Cvar_SetQuick(var, var->defstring);
 	}
 }
+#else
+void Cvar_ResetToDefaults_All_f(cmd_state_t *cmd)
+{
+	xrs_cvar_reset_to_defaults(cmd->cvars, 0);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_ResetToDefaults_NoSaveOnly_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1120,8 +1203,15 @@ void Cvar_ResetToDefaults_NoSaveOnly_f(cmd_state_t *cmd)
 			Cvar_SetQuick(var, var->defstring);
 	}
 }
+#else
+void Cvar_ResetToDefaults_NoSaveOnly_f(cmd_state_t *cmd)
+{
+	xrs_cvar_reset_to_defaults(cmd->cvars, 1);
+}
+#endif // XRS_RUST
 
 
+#ifndef XRS_RUST
 void Cvar_ResetToDefaults_SaveOnly_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1133,6 +1223,12 @@ void Cvar_ResetToDefaults_SaveOnly_f(cmd_state_t *cmd)
 			Cvar_SetQuick(var, var->defstring);
 	}
 }
+#else
+void Cvar_ResetToDefaults_SaveOnly_f(cmd_state_t *cmd)
+{
+	xrs_cvar_reset_to_defaults(cmd->cvars, 2);
+}
+#endif // XRS_RUST
 
 /*
 ============
@@ -1231,6 +1327,7 @@ void Cvar_List_f(cmd_state_t *cmd)
 #endif // XRS_RUST
 // 2000-01-09 CvarList command by Maddes
 
+#ifndef XRS_RUST
 void Cvar_Set_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1255,7 +1352,14 @@ void Cvar_Set_f(cmd_state_t *cmd)
 	// all looks ok, create/modify the cvar
 	Cvar_Get(cvars, Cmd_Argv(cmd, 1), Cmd_Argv(cmd, 2), cmd->cvars_flagsmask, Cmd_Argc(cmd) > 3 ? Cmd_Argv(cmd, 3) : NULL);
 }
+#else
+void Cvar_Set_f(cmd_state_t *cmd)
+{
+	xrs_cvar_set_f(cmd, cmd_local, false);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_SetA_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1280,7 +1384,14 @@ void Cvar_SetA_f(cmd_state_t *cmd)
 	// all looks ok, create/modify the cvar
 	Cvar_Get(cvars, Cmd_Argv(cmd, 1), Cmd_Argv(cmd, 2), cmd->cvars_flagsmask | CF_ARCHIVE, Cmd_Argc(cmd) > 3 ? Cmd_Argv(cmd, 3) : NULL);
 }
+#else
+void Cvar_SetA_f(cmd_state_t *cmd)
+{
+	xrs_cvar_set_f(cmd, cmd_local, true);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cvar_Del_f(cmd_state_t *cmd)
 {
 	cvar_state_t *cvars = cmd->cvars;
@@ -1294,6 +1405,12 @@ void Cvar_Del_f(cmd_state_t *cmd)
 	for(i = 1; i < Cmd_Argc(cmd); ++i)
 		Cvar_Delete(cvars, Cmd_Argv(cmd, i), Cmd_Argv(cmd, 0));
 }
+#else
+void Cvar_Del_f(cmd_state_t *cmd)
+{
+	xrs_cvar_del_f(cmd);
+}
+#endif // XRS_RUST
 
 #ifdef FILLALLCVARSWITHRUBBISH
 void Cvar_FillAll_f(cmd_state_t *cmd)

@@ -38,10 +38,23 @@ static cmd_iter_t *cmd_iter_all;
 mempool_t *cbuf_mempool;
 
 #ifdef XRS_RUST
-// xonotic-rs: splitting, expanding and tokenizing command text, and finding, listing and completing names are
-// crates/xrs/src/cmdcvar/. Running commands, locks, files and allocations stay here.
-void xrs_cbuf_link(cmd_state_t *cmd, llist_t *head, cmd_input_t *existing, const char *text, qbool leavepending, unsigned int cmdsize);
-void xrs_cbuf_parse(cmd_state_t *cmd, llist_t *head, cmd_input_t *existing, const char *text, qbool allowpending);
+// xonotic-rs: the command buffer, splitting, expanding, tokenizing and running commands, and adding, finding, listing
+// and completing names are crates/xrs/src/cmdcvar/. The handlers of commands, exec, locks and allocations stay here.
+void xrs_cbuf_add_text(cmd_state_t *cmd, const char *text);
+void xrs_cbuf_insert_text(cmd_state_t *cmd, const char *text);
+void xrs_cbuf_execute(cmd_buf_t *cbuf, unsigned limit);
+void xrs_cbuf_execute_deferred(cmd_buf_t *cbuf, double realtime);
+void xrs_cbuf_clear(cmd_buf_t *cbuf);
+void xrs_cmd_defer(cmd_state_t *cmd);
+void xrs_cmd_stuffcmds(cmd_state_t *cmd, int argc, const char *const *argv, qbool *done);
+void xrs_cmd_execute_string(cmd_state_t *cmd, const char *text, size_t textlen, unsigned src, qbool lockmutex);
+void xrs_cmd_preprocess_and_execute(cmd_state_t *cmd, const char *text, size_t textlen, unsigned src, qbool lockmutex);
+int xrs_cmd_checkparm(const cmd_state_t *cmd, const char *parm);
+void xrs_cmd_init_index(void);
+qbool xrs_cmd_add(cmd_state_t *cmd, unsigned flags, const char *cmd_name, xcommand_t function, const char *description);
+void xrs_cmd_clear_quakec(cmd_state_t *cmd);
+void xrs_cmd_save_init_state(cmd_state_t *const *cmds, size_t count, cvar_state_t *cvars);
+void xrs_cmd_restore_init_state(cmd_state_t *const *cmds, size_t count, cvar_state_t *cvars);
 const char *xrs_cmd_toggle_value(const cmd_state_t *cmd, const cvar_t *var);
 cmd_alias_t *xrs_cmd_alias(const cmd_state_t *cmd);
 void xrs_cmd_unalias(const cmd_state_t *cmd);
@@ -52,8 +65,6 @@ void xrs_cmd_list(const cmd_state_t *cmd);
 void xrs_cmd_apropos(const cmd_state_t *cmd);
 void xrs_cmd_tokenize(cmd_state_t *cmd, const char *text);
 qbool xrs_cmd_exists(const cmd_state_t *cmd, const char *cmd_name);
-cmd_function_t *xrs_cmd_find_function(cmd_function_t *func, const char *name, qbool sorted);
-cmd_alias_t *xrs_cmd_find_alias(cmd_alias_t *alias, const char *name);
 const char *xrs_cmd_complete_command(const cmd_state_t *cmd, const char *partial);
 int xrs_cmd_complete_count(const cmd_state_t *cmd, const char *partial);
 const char **xrs_cmd_complete_list(const cmd_state_t *cmd, const char *partial);
@@ -65,6 +76,9 @@ void xrs_cmd_complete_alias_print(const cmd_state_t *cmd, const char *partial);
 // called from there
 cmd_input_t *xrs_cbuf_alloc_node(void);
 char *xrs_cbuf_realloc_text(char *text, size_t size);
+const char *xrs_cmd_client_name(void);
+qbool xrs_cmd_tell_unknown(void);
+void *xrs_cmd_alloc(void *pool, size_t size);
 
 // the structs and constants the Rust side mirrors (cmdcvar/types.rs)
 #define XRS_CMD_LAYOUT(cond) _Static_assert(sizeof(void *) != 8 || (cond), "layout crates/xrs/src/cmdcvar relies on")
@@ -75,6 +89,9 @@ XRS_CMD_LAYOUT(sizeof(cmd_buf_t) == 16560 && offsetof(cmd_buf_t, free) == 32 && 
 XRS_CMD_LAYOUT(sizeof(cmd_state_t) == 736 && offsetof(cmd_state_t, argc) == 8 && offsetof(cmd_state_t, cmdline) == 16 && offsetof(cmd_state_t, argv) == 24 && offsetof(cmd_state_t, null_string) == 664 && offsetof(cmd_state_t, args) == 672);
 XRS_CMD_LAYOUT(offsetof(cmd_state_t, cbuf) == 688 && offsetof(cmd_state_t, userdefined) == 696 && offsetof(cmd_state_t, engine_functions) == 704 && offsetof(cmd_state_t, cvars) == 712 && offsetof(cmd_state_t, cvars_flagsmask) == 720);
 XRS_CMD_LAYOUT(sizeof(cmd_input_t) == 64 && offsetof(cmd_input_t, list) == 0 && offsetof(cmd_input_t, source) == 16 && offsetof(cmd_input_t, size) == 32 && offsetof(cmd_input_t, length) == 40 && offsetof(cmd_input_t, text) == 48 && offsetof(cmd_input_t, pending) == 56);
+XRS_CMD_LAYOUT(offsetof(cmd_state_t, Handle) == 728 && offsetof(cmd_buf_t, maxsize) == 56 && offsetof(cmd_buf_t, deferred_oldtime) == 16544 && offsetof(cmd_alias_t, initialvalue) == 56);
+XRS_CMD_LAYOUT(offsetof(cmd_function_t, function) == 32 && offsetof(cmd_function_t, qcfunc) == 40 && offsetof(cmd_function_t, overridden) == 48 && offsetof(cmd_function_t, autofunc) == 56 && offsetof(cmd_function_t, initstate) == 57);
+_Static_assert(src_client == 0 && src_local == 1, "cmd_source_t crates/xrs/src/cmdcvar relies on");
 _Static_assert(MAX_INPUTLINE == 16384 && MAX_ARGS == 80 && MAX_ALIAS_NAME == 32 && CMD_TOKENIZELENGTH == 16464, "sizes crates/xrs/src/cmdcvar relies on");
 
 // the command buffer's memory for the Rust side
@@ -85,6 +102,19 @@ cmd_input_t *xrs_cbuf_alloc_node(void)
 char *xrs_cbuf_realloc_text(char *text, size_t size)
 {
 	return (char *)Mem_Realloc(cbuf_mempool, text, size);
+}
+const char *xrs_cmd_client_name(void)
+{
+	return host_client->name;
+}
+// Xonotic is still maintained so we don't want to hide problems from getting fixed
+qbool xrs_cmd_tell_unknown(void)
+{
+	return host.framecount > 0 || gamemode == GAME_XONOTIC;
+}
+void *xrs_cmd_alloc(void *pool, size_t size)
+{
+	return Mem_Alloc((mempool_t *)pool, size);
 }
 #endif // XRS_RUST
 
@@ -125,8 +155,11 @@ Cmd_Defer_f
 Cause a command to be executed after a delay.
 ============
 */
+#ifndef XRS_RUST
 static void Cbuf_ParseText(cmd_state_t *cmd, llist_t *head, cmd_input_t *existing, const char *text, qbool allowpending);
 static void Cbuf_LinkString(cmd_state_t *cmd, llist_t *head, cmd_input_t *existing, const char *text, qbool leavepending, unsigned int cmdsize);
+#endif
+#ifndef XRS_RUST
 static void Cmd_Defer_f (cmd_state_t *cmd)
 {
 	cmd_input_t *current;
@@ -167,6 +200,12 @@ static void Cmd_Defer_f (cmd_state_t *cmd)
 		return;
 	}
 }
+#else
+static void Cmd_Defer_f (cmd_state_t *cmd)
+{
+	xrs_cmd_defer(cmd);
+}
+#endif // XRS_RUST
 
 /*
 =============================================================================
@@ -305,16 +344,6 @@ static void Cbuf_ParseText(cmd_state_t *cmd, llist_t *head, cmd_input_t *existin
 	if (cmdsize) // the line didn't end yet but we do have a string
 		Cbuf_LinkString(cmd, head, existing, &text[start], allowpending, cmdsize);
 }
-#else
-static void Cbuf_LinkString(cmd_state_t *cmd, llist_t *head, cmd_input_t *existing, const char *text, qbool leavepending, unsigned int cmdsize)
-{
-	xrs_cbuf_link(cmd, head, existing, text, leavepending, cmdsize);
-}
-
-static void Cbuf_ParseText(cmd_state_t *cmd, llist_t *head, cmd_input_t *existing, const char *text, qbool allowpending)
-{
-	xrs_cbuf_parse(cmd, head, existing, text, allowpending);
-}
 #endif // XRS_RUST
 
 /*
@@ -324,6 +353,7 @@ Cbuf_AddText
 Adds command text at the end of the buffer
 ============
 */
+#ifndef XRS_RUST
 void Cbuf_AddText (cmd_state_t *cmd, const char *text)
 {
 	size_t l = strlen(text);
@@ -344,6 +374,12 @@ void Cbuf_AddText (cmd_state_t *cmd, const char *text)
 
 	Cbuf_Unlock(cbuf);
 }
+#else
+void Cbuf_AddText (cmd_state_t *cmd, const char *text)
+{
+	xrs_cbuf_add_text(cmd, text);
+}
+#endif // XRS_RUST
 
 /*
 ============
@@ -352,6 +388,7 @@ Cbuf_InsertText
 Adds command text immediately after the current command
 ============
 */
+#ifndef XRS_RUST
 void Cbuf_InsertText (cmd_state_t *cmd, const char *text)
 {
 	cmd_buf_t *cbuf = cmd->cbuf;
@@ -374,12 +411,19 @@ void Cbuf_InsertText (cmd_state_t *cmd, const char *text)
 
 	Cbuf_Unlock(cbuf);
 }
+#else
+void Cbuf_InsertText (cmd_state_t *cmd, const char *text)
+{
+	xrs_cbuf_insert_text(cmd, text);
+}
+#endif // XRS_RUST
 
 /*
 ============
 Cbuf_Execute_Deferred --blub
 ============
 */
+#ifndef XRS_RUST
 static void Cbuf_Execute_Deferred (cmd_buf_t *cbuf)
 {
 	cmd_input_t *current, *n;
@@ -404,6 +448,12 @@ static void Cbuf_Execute_Deferred (cmd_buf_t *cbuf)
 		}
 	}
 }
+#else
+static void Cbuf_Execute_Deferred (cmd_buf_t *cbuf)
+{
+	xrs_cbuf_execute_deferred(cbuf, host.realtime);
+}
+#endif // XRS_RUST
 
 /*
 ============
@@ -411,6 +461,7 @@ Cbuf_Execute
 ============
 */
 extern qbool prvm_runawaycheck;
+#ifndef XRS_RUST
 void Cbuf_Execute (cmd_buf_t *cbuf)
 {
 	cmd_input_t *current;
@@ -457,6 +508,12 @@ void Cbuf_Execute (cmd_buf_t *cbuf)
 		}
 	}
 }
+#else
+void Cbuf_Execute (cmd_buf_t *cbuf)
+{
+	xrs_cbuf_execute(cbuf, 1000000);
+}
+#endif // XRS_RUST
 
 /*
 ===================
@@ -496,6 +553,7 @@ void Cbuf_Frame(cmd_buf_t *cbuf)
 //	R_TimeReport("console");
 }
 
+#ifndef XRS_RUST
 void Cbuf_Clear(cmd_buf_t *cbuf)
 {
 	while (!List_Is_Empty(&cbuf->start))
@@ -504,6 +562,12 @@ void Cbuf_Clear(cmd_buf_t *cbuf)
 		List_Move_Tail(cbuf->deferred.next, &cbuf->free);
 	cbuf->size = 0;
 }
+#else
+void Cbuf_Clear(cmd_buf_t *cbuf)
+{
+	xrs_cbuf_clear(cbuf);
+}
+#endif // XRS_RUST
 
 /*
 ==============================================================================
@@ -523,6 +587,7 @@ quake +prog jctest.qp +cmd amlev1
 quake -nosound +cmd amlev1
 ===============
 */
+#ifndef XRS_RUST
 static void Cmd_StuffCmds_f (cmd_state_t *cmd)
 {
 	int		i, j, l;
@@ -575,6 +640,12 @@ static void Cmd_StuffCmds_f (cmd_state_t *cmd)
 	build[l++] = 0;
 	Cbuf_InsertText (cmd, build);
 }
+#else
+static void Cmd_StuffCmds_f (cmd_state_t *cmd)
+{
+	xrs_cmd_stuffcmds(cmd, sys.argc, sys.argv, &host_stuffcmdsrun);
+}
+#endif // XRS_RUST
 
 static void Cmd_Exec(cmd_state_t *cmd, const char *filename)
 {
@@ -1419,6 +1490,7 @@ static void Cmd_ExecuteAlias (cmd_state_t *cmd, cmd_alias_t *alias)
 }
 #endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cmd_PreprocessAndExecuteString(cmd_state_t *cmd, const char *text, size_t textlen, cmd_source_t src, qbool lockmutex)
 {
 	char preprocessed[MAX_INPUTLINE];
@@ -1438,6 +1510,12 @@ void Cmd_PreprocessAndExecuteString(cmd_state_t *cmd, const char *text, size_t t
 	else
 		Cmd_ExecuteString(cmd, text, textlen, src, lockmutex);
 }
+#else
+void Cmd_PreprocessAndExecuteString(cmd_state_t *cmd, const char *text, size_t textlen, cmd_source_t src, qbool lockmutex)
+{
+	xrs_cmd_preprocess_and_execute(cmd, text, textlen, src, lockmutex);
+}
+#endif // XRS_RUST
 
 /*
 ========
@@ -1605,6 +1683,9 @@ void Cmd_Init(void)
 	cmd_buf_t *cbuf;
 	unsigned cvars_flagsmask, cmds_flagsmask;
 
+#ifdef XRS_RUST
+	xrs_cmd_init_index();
+#endif
 	cbuf_mempool = Mem_AllocPool("Command buffer", 0, NULL);
 	cbuf = (cmd_buf_t *)Mem_Alloc(cbuf_mempool, sizeof(cmd_buf_t));
 	cbuf->maxsize = CMDBUFSIZE;
@@ -1776,6 +1857,7 @@ static void Cmd_TokenizeString (cmd_state_t *cmd, const char *text)
 Cmd_AddCommand
 ============
 */
+#ifndef XRS_RUST
 void Cmd_AddCommand(unsigned flags, const char *cmd_name, xcommand_t function, const char *description)
 {
 	cmd_function_t *func;
@@ -1871,6 +1953,15 @@ void Cmd_AddCommand(unsigned flags, const char *cmd_name, xcommand_t function, c
 		}
 	}
 }
+#else
+void Cmd_AddCommand(unsigned flags, const char *cmd_name, xcommand_t function, const char *description)
+{
+	int i;
+	for (i = 0; i < 2; i++)
+		if ((flags & cmd_iter_all[i].cmd->cmd_flagsmask) && !xrs_cmd_add(cmd_iter_all[i].cmd, flags, cmd_name, function, description))
+			return;
+}
+#endif // XRS_RUST
 
 /*
 ============
@@ -2143,6 +2234,7 @@ const char **Cmd_CompleteAliasBuildList (cmd_state_t *cmd, const char *partial)
 #endif // XRS_RUST
 
 // TODO: Make this more generic?
+#ifndef XRS_RUST
 void Cmd_ClearCSQCCommands (cmd_state_t *cmd)
 {
 	cmd_function_t *func;
@@ -2155,6 +2247,12 @@ void Cmd_ClearCSQCCommands (cmd_state_t *cmd)
 		Z_Free(func);
 	}
 }
+#else
+void Cmd_ClearCSQCCommands (cmd_state_t *cmd)
+{
+	xrs_cmd_clear_quakec(cmd);
+}
+#endif // XRS_RUST
 
 extern cvar_t sv_cheats;
 
@@ -2230,6 +2328,7 @@ A complete command line has been parsed, so try to execute it
 FIXME: lookupnoadd the token to speed search?
 ============
 */
+#ifndef XRS_RUST
 void Cmd_ExecuteString(cmd_state_t *cmd, const char *text, size_t textlen, cmd_source_t src, qbool lockmutex)
 {
 	int oldpos;
@@ -2248,15 +2347,6 @@ void Cmd_ExecuteString(cmd_state_t *cmd, const char *text, size_t textlen, cmd_s
 		goto done; // no tokens
 
 // check functions
-#ifdef XRS_RUST
-	for (func = cmd->userdefined->qc_functions; (func = xrs_cmd_find_function(func, cmd->argv[0], false)); func = func->next)
-		if(cmd->Handle(cmd, func, text, textlen, src))
-			goto functions_done;
-
-	for (func = cmd->engine_functions; (func = xrs_cmd_find_function(func, cmd->argv[0], true)); func = func->next)
-		if(cmd->Handle(cmd, func, text, textlen, src))
-			goto functions_done;
-#else
 	for (func = cmd->userdefined->qc_functions; func; func = func->next)
 		if (!strcasecmp(cmd->argv[0], func->name))
 			if(cmd->Handle(cmd, func, text, textlen, src))
@@ -2266,7 +2356,6 @@ void Cmd_ExecuteString(cmd_state_t *cmd, const char *text, size_t textlen, cmd_s
 		if (!strcasecmp (cmd->argv[0], func->name))
 			if(cmd->Handle(cmd, func, text, textlen, src))
 				goto functions_done;
-#endif // XRS_RUST
 
 functions_done:
 	// If it's a client command and wasn't found and handled, say so.
@@ -2280,13 +2369,6 @@ functions_done:
 
 // check alias
 	// Execute any alias with the same name as a command after the command.
-#ifdef XRS_RUST
-	if ((a = xrs_cmd_find_alias(cmd->userdefined->alias, cmd->argv[0])))
-	{
-		Cmd_ExecuteAlias(cmd, a);
-		goto done;
-	}
-#else
 	for (a=cmd->userdefined->alias ; a ; a=a->next)
 	{
 		if (!strcasecmp (cmd->argv[0], a->name))
@@ -2295,7 +2377,6 @@ functions_done:
 			goto done;
 		}
 	}
-#endif // XRS_RUST
 
 	// If the command was found and handled don't try to handle it as a cvar.
 	if (func)
@@ -2310,6 +2391,12 @@ done:
 	if (lockmutex)
 		Cbuf_Unlock(cmd->cbuf);
 }
+#else
+void Cmd_ExecuteString(cmd_state_t *cmd, const char *text, size_t textlen, cmd_source_t src, qbool lockmutex)
+{
+	xrs_cmd_execute_string(cmd, text, textlen, src, lockmutex);
+}
+#endif // XRS_RUST
 
 /*
 ================
@@ -2320,6 +2407,7 @@ where the given parameter apears, or 0 if not present
 ================
 */
 
+#ifndef XRS_RUST
 int Cmd_CheckParm (cmd_state_t *cmd, const char *parm)
 {
 	int i;
@@ -2336,9 +2424,16 @@ int Cmd_CheckParm (cmd_state_t *cmd, const char *parm)
 
 	return 0;
 }
+#else
+int Cmd_CheckParm (cmd_state_t *cmd, const char *parm)
+{
+	return xrs_cmd_checkparm(cmd, parm);
+}
+#endif // XRS_RUST
 
 
 
+#ifndef XRS_RUST
 void Cmd_SaveInitState(void)
 {
 	cmd_iter_t *cmd_iter;
@@ -2359,7 +2454,15 @@ void Cmd_SaveInitState(void)
 	}
 	Cvar_SaveInitState(&cvars_all);
 }
+#else
+void Cmd_SaveInitState(void)
+{
+	cmd_state_t *cmds[2] = {cmd_iter_all[0].cmd, cmd_iter_all[1].cmd};
+	xrs_cmd_save_init_state(cmds, 2, &cvars_all);
+}
+#endif // XRS_RUST
 
+#ifndef XRS_RUST
 void Cmd_RestoreInitState(void)
 {
 	cmd_iter_t *cmd_iter;
@@ -2419,6 +2522,13 @@ void Cmd_RestoreInitState(void)
 	}
 	Cvar_RestoreInitState(&cvars_all);
 }
+#else
+void Cmd_RestoreInitState(void)
+{
+	cmd_state_t *cmds[2] = {cmd_iter_all[0].cmd, cmd_iter_all[1].cmd};
+	xrs_cmd_restore_init_state(cmds, 2, &cvars_all);
+}
+#endif // XRS_RUST
 
 void Cmd_NoOperation_f(cmd_state_t *cmd)
 {
