@@ -47,6 +47,7 @@ particletype_t particletype[pt_total] =
 #define PARTICLEEFFECT_FORCENEAREST 4
 #define PARTICLEEFFECT_DEFINED 2147483648U
 
+#ifndef XRS_RUST
 typedef struct particleeffectinfo_s
 {
 	int effectnameindex; // which effect this belongs to
@@ -125,11 +126,14 @@ typedef struct particleeffectinfo_s
 	float rotate[4]; // min/max base angle, min/max rotation over time
 }
 particleeffectinfo_t;
+#endif
 
 char particleeffectname[MAX_PARTICLEEFFECTNAME][64];
 
+#ifndef XRS_RUST
 int numparticleeffectinfo;
 particleeffectinfo_t particleeffectinfo[MAX_PARTICLEEFFECTINFO];
+#endif
 
 static int particlepalette[256];
 /*
@@ -169,7 +173,9 @@ static int particlepalette[256];
 
 int		ramp1[8] = {0x6f, 0x6d, 0x6b, 0x69, 0x67, 0x65, 0x63, 0x61};
 int		ramp2[8] = {0x6f, 0x6e, 0x6d, 0x6c, 0x6b, 0x6a, 0x68, 0x66};
+#ifndef XRS_RUST
 int		ramp3[8] = {0x6d, 0x6b, 6, 5, 4, 3};
+#endif
 
 //static int explosparkramp[8] = {0x4b0700, 0x6f0f00, 0x931f07, 0xb7330f, 0xcf632b, 0xe3974f, 0xffe7b5, 0xffffff};
 
@@ -187,16 +193,17 @@ static particletexture_t particletexture[MAX_PARTICLETEXTURES];
 skinframe_t *decalskinframe;
 
 // texture numbers in particle font
-static const int tex_smoke[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-static const int tex_bulletdecal[8] = {8, 9, 10, 11, 12, 13, 14, 15};
 static const int tex_blooddecal[8] = {16, 17, 18, 19, 20, 21, 22, 23};
-static const int tex_bloodparticle[8] = {24, 25, 26, 27, 28, 29, 30, 31};
-static const int tex_rainsplash = 32;
 static const int tex_square = 33;
 static const int tex_beam = 60;
+static const int tex_particle = 63;
+#ifndef XRS_RUST
+static const int tex_smoke[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+static const int tex_bulletdecal[8] = {8, 9, 10, 11, 12, 13, 14, 15};
+static const int tex_bloodparticle[8] = {24, 25, 26, 27, 28, 29, 30, 31};
+static const int tex_rainsplash = 32;
 static const int tex_bubble = 62;
 static const int tex_raindrop = 61;
-static const int tex_particle = 63;
 
 particleeffectinfo_t baselineparticleeffectinfo =
 {
@@ -275,6 +282,7 @@ particleeffectinfo_t baselineparticleeffectinfo =
 	// other parameters
 	{0.0f, 360.0f, 0.0f, 0.0f}, //float rotate[4]; // min/max base angle, min/max rotation over time
 };
+#endif
 
 cvar_t cl_particles = {CF_CLIENT | CF_ARCHIVE, "cl_particles", "1", "enables particle effects"};
 cvar_t cl_particles_quality = {CF_CLIENT | CF_ARCHIVE, "cl_particles_quality", "1", "multiplies number of particles"};
@@ -311,6 +319,153 @@ cvar_t cl_decals_bias = {CF_CLIENT | CF_ARCHIVE, "cl_decals_bias", "0.125", "dis
 cvar_t cl_decals_max = {CF_CLIENT | CF_ARCHIVE, "cl_decals_max", "4096", "maximum number of decals allowed to exist in the world at once"};
 
 
+#ifdef XRS_RUST
+// xonotic-rs: reading effectinfo.txt and spawning particles are crates/xrs/src/particles (effects.rs, parse.rs,
+// effect.rs, fallback.rs, spawn.rs, burst.rs, decal.rs, font.rs), which has the table of effects. The records here are
+// mirrored there; traces, lights, decals, stains, textures and files are called back.
+
+/// env.rs Light
+typedef struct xrs_particlelight_s
+{
+	float org[3], radius, color[3], decay, lifetime, corona, coronasize, ambient, diffuse, specular;
+	int cubemapnum; ///< 0 or less: none
+	qbool nearest, shadow;
+}
+xrs_particlelight_t;
+/// spawn.rs New: the arguments of CL_NewParticle but the tint
+typedef struct xrs_newparticle_s
+{
+	float sortorigin[3], org[3], vel[3];
+	int color[2], tex;
+	float size, sizeincrease, alpha, alphafade, gravity, bounce, airfriction, liquidfriction, originjitter, velocityjitter, lifetime, stretch;
+	int staincolor[2], staintex;
+	float stainalpha, stainsize, angle, spin;
+	int blendmode, orientation;
+	unsigned char typeindex;
+	qbool qualityreduction;
+}
+xrs_newparticle_t;
+/// effect.rs Spawn
+typedef struct xrs_particlespawn_s
+{
+	float org[2][3], vel[2][3];
+	const float (*tint)[4]; ///< NULL or two colors
+	float *trail_time; ///< NULL without entity
+	int effect;
+	float count;
+	int palettecolor;
+	float fade;
+	qbool dlight, particles, trail;
+}
+xrs_particlespawn_t;
+/// env.rs Env: addresses, so there is nothing to fill in for a call
+typedef struct xrs_particleenv_s
+{
+	particle_t **particles;
+	int *num_particles, *free_particle;
+	const int *max_particles;
+	const double *time, *oldtime;
+	const float *gravity;
+	const qbool *srgb;
+	const gamemode_t *gamemode;
+	const particletexture_t *textures;
+	const int *palette;
+	const float (*normals)[3];
+	char (*names)[64];
+	const cvar_t *particles_on, *quality, *quake, *blood, *blood_alpha, *bloodhack, *bulletimpacts, *explosions_sparks, *explosions_shell;
+	const cvar_t *rain, *snow, *smoke, *smoke_alpha, *smoke_alphafade, *sparks, *bubbles, *forcetraileffects, *decals, *immediatebloodstain;
+	void (*printf)(const char *fmt, ...);
+	void (*dprintf)(const char *fmt, ...);
+	int (*pointcontents)(const float *p);
+	void (*traceline)(const float *start, const float *end, int hitsupercontentsmask, qbool hitsurfaces, trace_t *trace, int *hitent);
+	qbool (*allowdecals)(int hitent);
+	void (*splat)(const vec3_t org, const vec3_t normal, float r, float g, float b, float a, float s1, float t1, float s2, float t2, float size);
+	void (*stain)(const vec3_t origin, float radius, int cr1, int cg1, int cb1, int ca1, int cr2, int cg2, int cb2, int ca2);
+	void (*lightflash)(const xrs_particlelight_t *l);
+	void (*lightscene)(const xrs_particlelight_t *l);
+	void (*explosion)(const vec3_t org);
+}
+xrs_particleenv_t;
+_Static_assert(sizeof(xrs_particlelight_t) == 64 && offsetof(xrs_particlelight_t, decay) == 28 && offsetof(xrs_particlelight_t, cubemapnum) == 56 && offsetof(xrs_particlelight_t, nearest) == 60, "xrs_particlelight_t layout (crates/xrs/src/particles/env.rs)");
+_Static_assert(sizeof(xrs_newparticle_t) == 136 && offsetof(xrs_newparticle_t, color) == 36 && offsetof(xrs_newparticle_t, lifetime) == 88 && offsetof(xrs_newparticle_t, spin) == 120 && offsetof(xrs_newparticle_t, typeindex) == 132, "xrs_newparticle_t layout (crates/xrs/src/particles/spawn.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particlespawn_t) == 88 && offsetof(xrs_particlespawn_t, tint) == 48 && offsetof(xrs_particlespawn_t, effect) == 64 && offsetof(xrs_particlespawn_t, dlight) == 80), "xrs_particlespawn_t layout (crates/xrs/src/particles/effect.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particleenv_t) == 336 && offsetof(xrs_particleenv_t, names) == 96 && offsetof(xrs_particleenv_t, printf) == 256 && offsetof(xrs_particleenv_t, explosion) == 328), "xrs_particleenv_t layout (crates/xrs/src/particles/env.rs)");
+_Static_assert(sizeof(gamemode_t) == 4 && GAME_GOODVSBAD2 == 8 && GAME_PRYDON == 16 && NUMVERTEXNORMALS == 162, "constants crates/xrs/src/particles relies on");
+_Static_assert(MAX_PARTICLEEFFECTNAME == 4096 && MAX_PARTICLEEFFECTINFO == 8192 && MAX_PARTICLETEXTURES == 256 && MAX_QPATH == 128, "sizes in crates/xrs/src/particles/effects.rs, env.rs, font.rs");
+_Static_assert(EFFECT_TE_GUNSHOT == 1 && EFFECT_TE_KNIGHTSPIKE == 8 && EFFECT_TE_EXPLOSION == 9 && EFFECT_TE_LAVASPLASH == 13 && EFFECT_EF_FLAME == 16 && EFFECT_TE_BLOOD == 17 && EFFECT_TE_TEI_G3 == 20 && EFFECT_EF_STARDUST == 24 && EFFECT_TR_ROCKET == 25 && EFFECT_TR_KNIGHTSPIKE == 30 && EFFECT_TR_GLOWTRAIL == 34 && EFFECT_SVC_PARTICLE == 35, "effectnameindex_t (crates/xrs/src/particles/fallback.rs)");
+_Static_assert(SUPERCONTENTS_SKY == 16 && pt_alphastatic == 1 && pt_spark == 3 && pt_raindecal == 6 && pt_smoke == 10 && pt_decal == 11, "constants crates/xrs/src/particles relies on");
+
+particle_t *xrs_particle_new(const xrs_particleenv_t *e, const xrs_newparticle_t *n, const float *tint);
+void xrs_particle_effect(const xrs_particleenv_t *e, const xrs_particlespawn_t *s);
+void xrs_particle_decal(const xrs_particleenv_t *e, int hitent, const float *org, const float *normal, int color1, int color2, int texnum, float size, float alpha);
+void xrs_particle_decal_point(const xrs_particleenv_t *e, const float *org, float maxdist, float size, float alpha, int texnum, int color1, int color2);
+void xrs_particle_explosion(const xrs_particleenv_t *e, const float *org);
+void xrs_particle_explosion2(const xrs_particleenv_t *e, const float *org, int start, int length);
+void xrs_particle_cube(const xrs_particleenv_t *e, const float *mins, const float *maxs, const float *dir, int count, int colorbase, float gravity, float randomvel);
+void xrs_particle_rain(const xrs_particleenv_t *e, const float *mins, const float *maxs, const float *dir, int count, int colorbase, int type, const float *floor, const float *ceiling);
+void xrs_particle_entity(const xrs_particleenv_t *e, const float *org);
+void xrs_particle_effects_reset(const xrs_particleenv_t *e, int standard);
+void xrs_particle_effects_parse(const xrs_particleenv_t *e, const char *data, const char *filename);
+int xrs_particle_effectindex(const char (*names)[64], const char *name);
+void xrs_particlefont_draw(unsigned char *pixels, void (*noise)(unsigned char *noise, int size, int startgrid));
+void xrs_particlefont_beam(unsigned char *pixels, void (*noise)(unsigned char *noise, int size, int startgrid));
+void xrs_particlefont_texcoords(particletexture_t *textures, rtexture_t *texture, int width, int height);
+void xrs_particlefont_parse(particletexture_t *textures, const char *data, rtexture_t *(*load)(const char *name), void (*printf)(const char *fmt, ...));
+
+static int CL_Particle_PointContents(const float *p)
+{
+	return CL_PointSuperContents(p);
+}
+
+static void CL_Particle_TraceLine(const float *start, const float *end, int hitsupercontentsmask, qbool hitsurfaces, trace_t *trace, int *hitent)
+{
+	*trace = CL_TraceLine(start, end, MOVE_NOMONSTERS, NULL, hitsupercontentsmask, 0, 0, collision_extendmovelength.value, true, false, hitent, false, hitsurfaces);
+}
+
+static qbool CL_Particle_AllowDecals(int hitent)
+{
+	return cl.entities[hitent].render.allowdecals;
+}
+
+/// the name of a light's cubemap, NULL for none; `!` is prepended if it must be nearest-filtered
+static char *CL_Particle_Cubemap(char *vabuf, size_t vasize, const xrs_particlelight_t *l)
+{
+	if (l->cubemapnum <= 0)
+		return NULL;
+	return va(vabuf, vasize, l->nearest ? "!cubemaps/%i" : "cubemaps/%i", l->cubemapnum);
+}
+
+static void CL_Particle_LightFlash(const xrs_particlelight_t *l)
+{
+	char vabuf[1024];
+	matrix4x4_t matrix;
+	Matrix4x4_CreateTranslate(&matrix, l->org[0], l->org[1], l->org[2]);
+	CL_AllocLightFlash(NULL, &matrix, l->radius, l->color[0], l->color[1], l->color[2], l->decay, l->lifetime, CL_Particle_Cubemap(vabuf, sizeof(vabuf), l), -1, l->shadow, l->corona, l->coronasize, l->ambient, l->diffuse, l->specular, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
+}
+
+static void CL_Particle_LightScene(const xrs_particlelight_t *l)
+{
+	char vabuf[1024];
+	matrix4x4_t matrix;
+	vec3_t color;
+	if (r_refdef.scene.numlights >= MAX_DLIGHTS)
+		return;
+	Matrix4x4_CreateTranslate(&matrix, l->org[0], l->org[1], l->org[2]);
+	Matrix4x4_Scale(&matrix, l->radius, 1);
+	VectorCopy(l->color, color);
+	R_RTLight_Update(&r_refdef.scene.templights[r_refdef.scene.numlights], false, &matrix, color, -1, CL_Particle_Cubemap(vabuf, sizeof(vabuf), l), l->shadow, l->corona, l->coronasize, l->ambient, l->diffuse, l->specular, LIGHTFLAG_NORMALMODE | LIGHTFLAG_REALTIMEMODE);
+	r_refdef.scene.lights[r_refdef.scene.numlights] = &r_refdef.scene.templights[r_refdef.scene.numlights];r_refdef.scene.numlights++;
+}
+
+static const xrs_particleenv_t particleenv =
+{
+	&cl.particles, &cl.num_particles, &cl.free_particle, &cl.max_particles, &cl.time, &cl.oldtime, &cl.movevars_gravity, &vid.sRGB3D, &gamemode,
+	particletexture, particlepalette, (const float (*)[3])m_bytenormals, particleeffectname,
+	&cl_particles, &cl_particles_quality, &cl_particles_quake, &cl_particles_blood, &cl_particles_blood_alpha, &cl_particles_blood_bloodhack, &cl_particles_bulletimpacts, &cl_particles_explosions_sparks, &cl_particles_explosions_shell,
+	&cl_particles_rain, &cl_particles_snow, &cl_particles_smoke, &cl_particles_smoke_alpha, &cl_particles_smoke_alphafade, &cl_particles_sparks, &cl_particles_bubbles, &cl_particles_forcetraileffects, &cl_decals, &cl_decals_newsystem_immediatebloodstain,
+	Con_Printf, Con_DPrintf, CL_Particle_PointContents, CL_Particle_TraceLine, CL_Particle_AllowDecals, R_DecalSystem_SplatEntities, R_Stain, CL_Particle_LightFlash, CL_Particle_LightScene, R_NewExplosion
+};
+#else
 static void CL_Particles_ParseEffectInfo(const char *textstart, const char *textend, const char *filename)
 {
 	int arrayindex;
@@ -477,7 +632,14 @@ static void CL_Particles_ParseEffectInfo(const char *textstart, const char *text
 #undef readfloat
 	}
 }
+#endif
 
+#ifdef XRS_RUST
+int CL_ParticleEffectIndexForName(const char *name)
+{
+	return xrs_particle_effectindex((const char (*)[64])particleeffectname, name);
+}
+#else
 int CL_ParticleEffectIndexForName(const char *name)
 {
 	int i;
@@ -486,6 +648,7 @@ int CL_ParticleEffectIndexForName(const char *name)
 			return i;
 	return 0;
 }
+#endif
 
 const char *CL_ParticleEffectNameForIndex(int i)
 {
@@ -542,11 +705,16 @@ static void CL_Particles_LoadEffectInfo(const char *customfile)
 	unsigned char *filedata;
 	fs_offset_t filesize;
 	char filename[MAX_QPATH];
+#ifndef XRS_RUST
 	numparticleeffectinfo = 0;
 	memset(particleeffectinfo, 0, sizeof(particleeffectinfo));
+#endif
 	memset(particleeffectname, 0, sizeof(particleeffectname));
 	for (i = 0;i < EFFECT_TOTAL;i++)
 		dp_strlcpy(particleeffectname[i], standardeffectnames[i], sizeof(particleeffectname[i]));
+#ifdef XRS_RUST
+	xrs_particle_effects_reset(&particleenv, EFFECT_TOTAL);
+#endif
 	for (filepass = 0;;filepass++)
 	{
 		if (filepass == 0)
@@ -567,7 +735,11 @@ static void CL_Particles_LoadEffectInfo(const char *customfile)
 		filedata = FS_LoadFile(filename, tempmempool, true, &filesize);
 		if (!filedata)
 			continue;
+#ifdef XRS_RUST
+		xrs_particle_effects_parse(&particleenv, (const char *)filedata, filename);
+#else
 		CL_Particles_ParseEffectInfo((const char *)filedata, (const char *)filedata + filesize, filename);
+#endif
 		Mem_Free(filedata);
 	}
 }
@@ -665,6 +837,71 @@ void CL_SpawnDecalParticleForPoint(const vec3_t org, float maxdist, float size, 
  *
  * @return     Pointer to the new particle
  */
+#ifdef XRS_RUST
+particle_t *CL_NewParticle(
+	const vec3_t sortorigin,
+	unsigned short ptypeindex,
+	int pcolor1, int pcolor2,
+	int ptex,
+	float psize,
+	float psizeincrease,
+	float palpha,
+	float palphafade,
+	float pgravity,
+	float pbounce,
+	float px, float py, float pz,
+	float pvx, float pvy, float pvz,
+	float pairfriction,
+	float pliquidfriction,
+	float originjitter,
+	float velocityjitter,
+	qbool pqualityreduction,
+	float lifetime,
+	float stretch,
+	pblend_t blendmode,
+	porientation_t orientation,
+	int staincolor1,
+	int staincolor2,
+	int staintex,
+	float stainalpha,
+	float stainsize,
+	float angle,
+	float spin,
+	float tint[4])
+{
+	xrs_newparticle_t n;
+	VectorCopy(sortorigin, n.sortorigin);
+	VectorSet(n.org, px, py, pz);
+	VectorSet(n.vel, pvx, pvy, pvz);
+	n.color[0] = pcolor1;
+	n.color[1] = pcolor2;
+	n.tex = ptex;
+	n.size = psize;
+	n.sizeincrease = psizeincrease;
+	n.alpha = palpha;
+	n.alphafade = palphafade;
+	n.gravity = pgravity;
+	n.bounce = pbounce;
+	n.airfriction = pairfriction;
+	n.liquidfriction = pliquidfriction;
+	n.originjitter = originjitter;
+	n.velocityjitter = velocityjitter;
+	n.lifetime = lifetime;
+	n.stretch = stretch;
+	n.staincolor[0] = staincolor1;
+	n.staincolor[1] = staincolor2;
+	n.staintex = staintex;
+	n.stainalpha = stainalpha;
+	n.stainsize = stainsize;
+	n.angle = angle;
+	n.spin = spin;
+	n.blendmode = blendmode;
+	n.orientation = orientation;
+	n.typeindex = (unsigned char)ptypeindex;
+	n.qualityreduction = pqualityreduction;
+	return xrs_particle_new(&particleenv, &n, tint);
+}
+#else
 particle_t *CL_NewParticle(
 	const vec3_t sortorigin,
 	unsigned short ptypeindex,
@@ -847,8 +1084,7 @@ particle_t *CL_NewParticle(
 
 	return part;
 }
-
-
+#endif
 
 /**
  * @brief      Creates a simple particle, a square like Quake, or a disc like GLQuake
@@ -932,6 +1168,44 @@ particle_t *CL_NewQuakeParticle(
 
 
 
+#ifdef XRS_RUST
+void CL_SpawnDecalParticleForSurface(int hitent, const vec3_t org, const vec3_t normal, int color1, int color2, int texnum, float size, float alpha)
+{
+	xrs_particle_decal(&particleenv, hitent, org, normal, color1, color2, texnum, size, alpha);
+}
+
+void CL_SpawnDecalParticleForPoint(const vec3_t org, float maxdist, float size, float alpha, int texnum, int color1, int color2)
+{
+	xrs_particle_decal_point(&particleenv, org, maxdist, size, alpha, texnum, color1, color2);
+}
+
+// effectinfo.txt's effects, or the built-in ones
+static void CL_NewParticlesFromEffectinfo(int effectnameindex, float pcount, const vec3_t originmins, const vec3_t originmaxs, const vec3_t velocitymins, const vec3_t velocitymaxs, entity_t *ent, int palettecolor, qbool spawndlight, qbool spawnparticles, float tintmins[4], float tintmaxs[4], float fade, qbool wanttrail)
+{
+	xrs_particlespawn_t s;
+	float tint[2][4];
+	VectorCopy(originmins, s.org[0]);
+	VectorCopy(originmaxs, s.org[1]);
+	VectorCopy(velocitymins, s.vel[0]);
+	VectorCopy(velocitymaxs, s.vel[1]);
+	s.tint = NULL;
+	if (tintmins)
+	{
+		Vector4Copy(tintmins, tint[0]);
+		Vector4Copy(tintmaxs, tint[1]);
+		s.tint = (const float (*)[4])tint;
+	}
+	s.trail_time = ent ? &ent->persistent.trail_time : NULL;
+	s.effect = effectnameindex;
+	s.count = pcount;
+	s.palettecolor = palettecolor;
+	s.fade = fade;
+	s.dlight = spawndlight;
+	s.particles = spawnparticles;
+	s.trail = wanttrail;
+	xrs_particle_effect(&particleenv, &s);
+}
+#else
 static void CL_ImmediateBloodStain(particle_t *part)
 {
 	vec3_t v;
@@ -1786,6 +2060,7 @@ static void CL_NewParticlesFromEffectinfo(int effectnameindex, float pcount, con
 	if (!found)
 		CL_ParticleEffect_Fallback(effectnameindex, pcount, originmins, originmaxs, velocitymins, velocitymaxs, ent, palettecolor, spawndlight, spawnparticles, wanttrail);
 }
+#endif
 
 void CL_ParticleTrail(int effectnameindex, float pcount, const vec3_t originmins, const vec3_t originmaxs, const vec3_t velocitymins, const vec3_t velocitymaxs, entity_t *ent, int palettecolor, qbool spawndlight, qbool spawnparticles, float tintmins[4], float tintmaxs[4], float fade)
 {
@@ -1808,6 +2083,14 @@ void CL_ParticleEffect(int effectnameindex, float pcount, const vec3_t originmin
 CL_EntityParticles
 ===============
 */
+#ifdef XRS_RUST
+void CL_EntityParticles (const entity_t *ent)
+{
+	vec3_t org;
+	Matrix4x4_OriginFromMatrix(&ent->render.matrix, org);
+	xrs_particle_entity(&particleenv, org);
+}
+#else
 void CL_EntityParticles (const entity_t *ent)
 {
 	int i, j;
@@ -1834,7 +2117,7 @@ void CL_EntityParticles (const entity_t *ent)
 		CL_NewParticle(org, pt_entityparticle, particlepalette[0x6f], particlepalette[0x6f], tex_particle, 1, 0, 255, 0, 0, 0, v[0], v[1], v[2], 0, 0, 0, 0, 0, 0, 0, true, 0, 1, PBLEND_ALPHA, PARTICLE_BILLBOARD, -1, -1, -1, 1, 1, 0, 0, NULL);
 	}
 }
-
+#endif
 
 void CL_ReadPointFile_f(cmd_state_t *cmd)
 {
@@ -1936,6 +2219,27 @@ CL_ParticleExplosion
 
 ===============
 */
+#ifdef XRS_RUST
+void CL_ParticleExplosion (const vec3_t org)
+{
+	xrs_particle_explosion(&particleenv, org);
+}
+
+void CL_ParticleExplosion2 (const vec3_t org, int colorStart, int colorLength)
+{
+	xrs_particle_explosion2(&particleenv, org, colorStart, colorLength);
+}
+
+void CL_ParticleCube (const vec3_t mins, const vec3_t maxs, const vec3_t dir, int count, int colorbase, vec_t gravity, vec_t randomvel)
+{
+	xrs_particle_cube(&particleenv, mins, maxs, dir, count, colorbase, gravity, randomvel);
+}
+
+void CL_ParticleRain (const vec3_t mins, const vec3_t maxs, const vec3_t dir, int count, int colorbase, int type)
+{
+	xrs_particle_rain(&particleenv, mins, maxs, dir, count, colorbase, type, cl.worldmodel ? &cl.worldmodel->normalmins[2] : NULL, cl.worldmodel ? &cl.worldmodel->normalmaxs[2] : NULL);
+}
+#else
 void CL_ParticleExplosion (const vec3_t org)
 {
 	int i;
@@ -2141,6 +2445,7 @@ void CL_ParticleRain (const vec3_t mins, const vec3_t maxs, const vec3_t dir, in
 		Con_Printf ("CL_ParticleRain: unknown type %i (0 = rain, 1 = snow)\n", type);
 	}
 }
+#endif
 
 cvar_t r_drawparticles = {CF_CLIENT, "r_drawparticles", "1", "enables drawing of particles"};
 static cvar_t r_drawparticles_drawdistance = {CF_CLIENT | CF_ARCHIVE, "r_drawparticles_drawdistance", "2000", "particles further than drawdistance*size will not be drawn"};
@@ -2152,6 +2457,12 @@ static cvar_t r_drawdecals_drawdistance = {CF_CLIENT | CF_ARCHIVE, "r_drawdecals
 #define PARTICLETEXTURESIZE 64
 #define PARTICLEFONTSIZE (PARTICLETEXTURESIZE*8)
 
+#ifdef XRS_RUST
+static rtexture_t *R_ParticleFont_LoadTexture(const char *name)
+{
+	return R_SkinFrame_LoadExternal(name, TEXF_ALPHA | TEXF_FORCELINEAR | TEXF_RGBMULTIPLYBYALPHA, true, true)->base; // note: this loads as sRGB if sRGB is active!
+}
+#else
 static unsigned char shadebubble(float dx, float dy, vec3_t light)
 {
 	float dz, f, dot;
@@ -2290,10 +2601,57 @@ static void R_InitBloodTextures (unsigned char *particletexturedata)
 
 	Mem_Free(data);
 }
+#endif
 
 //uncomment this to make engine save out particle font to a tga file when run
 //#define DUMPPARTICLEFONT
 
+#ifdef XRS_RUST
+static void R_InitParticleTexture (void)
+{
+	int width, height;
+	char *buf;
+	rtexture_t *beam;
+
+	decalskinframe = R_SkinFrame_LoadExternal("particles/particlefont.tga", TEXF_ALPHA | TEXF_FORCELINEAR | TEXF_RGBMULTIPLYBYALPHA, false, false);
+	if (decalskinframe)
+	{
+		width = image_width;
+		height = image_height;
+	}
+	else
+	{
+		unsigned char *particletexturedata = (unsigned char *)Mem_Alloc(tempmempool, PARTICLEFONTSIZE*PARTICLEFONTSIZE*4);
+		width = height = PARTICLEFONTSIZE;
+		xrs_particlefont_draw(particletexturedata, fractalnoise);
+		decalskinframe = R_SkinFrame_LoadInternalBGRA("particlefont", TEXF_ALPHA | TEXF_FORCELINEAR | TEXF_RGBMULTIPLYBYALPHA, particletexturedata, PARTICLEFONTSIZE, PARTICLEFONTSIZE, 0, 0, 0, false);
+		Mem_Free(particletexturedata);
+	}
+	particlefonttexture = decalskinframe->base;
+	xrs_particlefont_texcoords(particletexture, particlefonttexture, width, height);
+
+	beam = loadtextureimage(particletexturepool, "particles/nexbeam.tga", false, TEXF_ALPHA | TEXF_FORCELINEAR | TEXF_RGBMULTIPLYBYALPHA, true, vid.sRGB3D);
+	if (!beam)
+	{
+		unsigned char data[64][16][4];
+		xrs_particlefont_beam(&data[0][0][0], fractalnoise);
+		beam = R_LoadTexture2D(particletexturepool, "nexbeam", 16, 64, &data[0][0][0], TEXTYPE_BGRA, TEXF_ALPHA | TEXF_FORCELINEAR | TEXF_RGBMULTIPLYBYALPHA, -1, NULL);
+	}
+	particletexture[tex_beam].texture = beam;
+	particletexture[tex_beam].s1 = 0;
+	particletexture[tex_beam].t1 = 0;
+	particletexture[tex_beam].s2 = 1;
+	particletexture[tex_beam].t2 = 1;
+
+	// now load an texcoord/texture override file
+	buf = (char *) FS_LoadFile("particles/particlefont.txt", tempmempool, false, NULL);
+	if(buf)
+	{
+		xrs_particlefont_parse(particletexture, buf, R_ParticleFont_LoadTexture, Con_Printf);
+		Mem_Free(buf);
+	}
+}
+#else
 static void R_InitParticleTexture (void)
 {
 	int x, y, d, i, k, m;
@@ -2572,6 +2930,7 @@ static void R_InitParticleTexture (void)
 		Mem_Free(buf);
 	}
 }
+#endif
 
 static void r_part_start(void)
 {
@@ -2632,6 +2991,7 @@ typedef struct xrs_particleverts_s
 	const particletexture_t *textures;
 	const particletype_t *types;
 	float *vertex3f, *texcoord2f, *color4f;
+	int *batches, *num_batches; // where each run that can be drawn at once starts, and the end of the last one
 	float (*fog)(const float *v); // NULL without fog
 	void (*light)(const float *org, float *ambient, float *diffuse);
 	void (*edge)(float *start, float *end); // NULL unless r_showparticleedges
@@ -2666,7 +3026,7 @@ _Static_assert(offsetof(particle_t, alpha) == 40 && offsetof(particle_t, stretch
 _Static_assert(sizeof(particletype_t) == 12 && offsetof(particletype_t, lighting) == 8, "particletype_t layout (crates/xrs/src/particles.rs)");
 _Static_assert(sizeof(void *) != 8 || (sizeof(particletexture_t) == 24 && offsetof(particletexture_t, s1) == 8 && offsetof(particletexture_t, t1) == 12 && offsetof(particletexture_t, s2) == 16 && offsetof(particletexture_t, t2) == 20), "particletexture_t layout (crates/xrs/src/particles.rs)");
 _Static_assert(sizeof(void *) != 8 || (sizeof(trace_t) == 144 && offsetof(trace_t, fraction) == 8 && offsetof(trace_t, endpos) == 16 && offsetof(trace_t, plane) == 40 && offsetof(trace_t, startsupercontents) == 76 && offsetof(trace_t, hitsupercontents) == 80 && offsetof(trace_t, hitq3surfaceflags) == 84), "trace_t layout (crates/xrs/src/sys.rs)");
-_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particleverts_t) == 176 && offsetof(xrs_particleverts_t, num) == 80 && offsetof(xrs_particleverts_t, colormultiplier) == 144 && offsetof(xrs_particleverts_t, fadeend) == 172), "xrs_particleverts_t layout (crates/xrs/src/particles.rs)");
+_Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particleverts_t) == 192 && offsetof(xrs_particleverts_t, num) == 96 && offsetof(xrs_particleverts_t, colormultiplier) == 160 && offsetof(xrs_particleverts_t, fadeend) == 188), "xrs_particleverts_t layout (crates/xrs/src/particles.rs)");
 _Static_assert(sizeof(void *) != 8 || (sizeof(xrs_particlesim_t) == 184 && offsetof(xrs_particlesim_t, time) == 24 && offsetof(xrs_particlesim_t, frametime) == 120 && offsetof(xrs_particlesim_t, blood_scalemin) == 160 && offsetof(xrs_particlesim_t, update) == 172), "xrs_particlesim_t layout (crates/xrs/src/particles.rs)");
 _Static_assert(PARTICLE_BILLBOARD == 0 && PARTICLE_SPARK == 1 && PARTICLE_ORIENTED_DOUBLESIDED == 2 && PARTICLE_VBEAM == 3 && PARTICLE_HBEAM == 4 && PBLEND_ALPHA == 0 && PBLEND_ADD == 1 && PBLEND_INVMOD == 2, "constants crates/xrs/src/particles.rs relies on");
 _Static_assert(pt_static == 2 && pt_beam == 4 && pt_rain == 5 && pt_snow == 7 && pt_bubble == 8 && pt_blood == 9 && pt_entityparticle == 12 && pt_explode == 13 && pt_explode2 == 14 && pt_total == 15, "constants crates/xrs/src/particles.rs relies on");
@@ -2683,8 +3043,12 @@ static void R_Particle_Light(const float *org, float *ambient, float *diffuse)
 
 static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const rtlight_t *rtlight, int numsurfaces, int *surfacelist)
 {
+#ifdef XRS_RUST
+	int batches[MESHQUEUE_TRANSPARENT_BATCHSIZE + 1], num_batches, i;
+#else
 	int surfacelistindex;
 	int batchstart, batchcount;
+#endif
 	const particle_t *p;
 	rtexture_t *texture;
 	float spintime;
@@ -2729,6 +3093,8 @@ static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const
 		x.vertex3f = particle_vertex3f;
 		x.texcoord2f = particle_texcoord2f;
 		x.color4f = particle_color4f;
+		x.batches = batches;
+		x.num_batches = &num_batches;
 		x.fog = r_refdef.fogenabled ? RSurf_FogVertex : NULL;
 		x.light = R_Particle_Light;
 		x.edge = r_showparticleedges.integer ? R_DebugLine : NULL;
@@ -2947,6 +3313,25 @@ static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const
 #endif
 
 	// now render batches of particles based on blendmode and texture
+#ifdef XRS_RUST
+	texture = NULL;
+	R_Mesh_PrepareVertices_Generic_Arrays(numsurfaces * 4, particle_vertex3f, particle_color4f, particle_texcoord2f);
+	for (i = 0;i < num_batches;i++)
+	{
+		int start = batches[i], count = batches[i + 1] - start;
+		p = cl.particles + surfacelist[start];
+		if (texture != particletexture[p->texnum].texture)
+		{
+			texture = particletexture[p->texnum].texture;
+			R_SetupShader_Generic(texture, false, false, false);
+		}
+		if (p->blendmode == PBLEND_INVMOD)
+			GL_BlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+		else // additive or alpha blend (we can group these because we premultiplied the texture alpha)
+			GL_BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		R_Mesh_Draw(start * 4, count * 4, start * 2, count * 2, NULL, NULL, 0, particle_elements, NULL, 0);
+	}
+#else
 	texture = NULL;
 	batchstart = 0;
 	batchcount = 0;
@@ -2992,6 +3377,7 @@ static void R_DrawParticle_TransparentCallback(const entity_render_t *ent, const
 		batchcount = surfacelistindex - batchstart;
 		R_Mesh_Draw(batchstart * 4, batchcount * 4, batchstart * 2, batchcount * 2, NULL, NULL, 0, particle_elements, NULL, 0);
 	}
+#endif
 }
 
 #ifdef XRS_RUST

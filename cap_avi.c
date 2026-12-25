@@ -1,5 +1,8 @@
 #include "quakedef.h"
 #include "cap_avi.h"
+#ifdef XRS_RUST
+#include "xrs_screen.h" // the colors are in crates/xrs/src/screen/capture.rs
+#endif
 
 #define AVI_MASTER_INDEX_SIZE 640 // GB ought to be enough for anyone
 
@@ -337,6 +340,10 @@ static void SCR_CaptureVideo_RIFF_OverflowCheck(int framesize)
 // converts from BGRA32 to I420 colorspace (identical to YV12 except chroma plane order is reversed), this colorspace is handled by the Intel(r) 4:2:0 codec on Windows
 static void SCR_CaptureVideo_ConvertFrame_BGRA_to_I420_flip(int width, int height, unsigned char *instart, unsigned char *outstart)
 {
+#ifdef XRS_RUST
+	unsigned char *cb = outstart + width*height;
+	xrs_capture_yuv(instart, width, height, (const short (*)[3][256])cls.capturevideo.rgbtoyuvscaletable, (const unsigned char (*)[256])cls.capturevideo.yuvnormalizetable, outstart, width, cb, cb + (width/2)*(height/2), width/2);
+#else
 	int x, y;
 	int blockr, blockg, blockb;
 	int outoffset = (width/2)*(height/2);
@@ -368,6 +375,7 @@ static void SCR_CaptureVideo_ConvertFrame_BGRA_to_I420_flip(int width, int heigh
 			}
 		}
 	}
+#endif
 }
 
 static void SCR_CaptureVideo_Avi_VideoFrames(int num, u8 *in)
