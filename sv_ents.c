@@ -2,6 +2,7 @@
 #include "protocol.h"
 #ifdef XRS_RUST
 #include "xrs_ents.h"
+#include "xrs_svsend.h"
 #endif
 
 extern cvar_t sv_cullentities_trace_prediction_time;
@@ -356,6 +357,9 @@ qbool EntityFrame_WriteFrame(sizebuf_t *msg, int maxsize, entityframe_database_t
 
 void SV_WriteEntitiesToClient(client_t *client, prvm_edict_t *clent, sizebuf_t *msg, int maxsize)
 {
+#ifdef XRS_RUST
+	xrs_svsend_writeentities(client, clent, msg, maxsize);
+#else
 	prvm_prog_t *prog = SVVM_prog;
 	qbool need_empty = false;
 	int i, numsendstates, numcsqcsendstates;
@@ -485,4 +489,5 @@ void SV_WriteEntitiesToClient(client_t *client, prvm_edict_t *clent, sizebuf_t *
 		client->num_skippedentityframes = 0;
 	else
 		++client->num_skippedentityframes;
+#endif
 }
